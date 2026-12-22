@@ -2,7 +2,7 @@ FROM golang:1.24-bookworm AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
-COPY main.go .
+COPY main.go catalog.go ./
 RUN CGO_ENABLED=1 go build -trimpath -o /fc-sync .
 
 FROM debian:bookworm-slim

@@ -68,6 +68,7 @@ func (s save) valid(id string) bool {
 
 type service struct {
 	db       *sql.DB
+	catalog  *catalog
 	accounts map[[32]byte]string
 }
 
@@ -133,6 +134,8 @@ func (s service) handler() http.Handler {
 	mux.HandleFunc("GET /v1/account", s.authorize(func(w http.ResponseWriter, _ *http.Request, account string) {
 		writeJSON(w, 200, map[string]string{"account": account})
 	}))
+	mux.HandleFunc("GET /v1/games", s.authorize(s.listGames))
+	mux.HandleFunc("GET /v1/games/{id}/rom", s.authorize(s.downloadGame))
 	mux.HandleFunc("GET /v1/saves", s.authorize(s.list))
 	mux.HandleFunc("GET /v1/saves/{id}", s.authorize(s.get))
 	mux.HandleFunc("PUT /v1/saves/{id}", s.authorize(s.put))
@@ -284,12 +287,19 @@ func run() error {
 		return fmt.Errorf("open SQLite: %w", err)
 	}
 	defer db.Close()
+	games, err := loadCatalog(os.Getenv("FC_ROM_DIR"))
+	if err != nil {
+		return fmt.Errorf("load FC catalog: %w", err)
+	}
+	if games.root != nil {
+		defer games.root.Close()
+	}
 	addr := os.Getenv("FC_SYNC_ADDR")
 	if addr == "" {
 		addr = "127.0.0.1:8080"
 	}
 	server := &http.Server{
-		Addr: addr, Handler: (service{db, accounts}).handler(),
+		Addr: addr, Handler: (service{db: db, catalog: games, accounts: accounts}).handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second,
 		WriteTimeout: 25 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10,
 	}

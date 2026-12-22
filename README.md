@@ -1,6 +1,6 @@
 # FC 游戏库
 
-Android FC 卡带模拟器，使用 Kotlin、Jetpack Compose 和 FCEUmm。游戏由用户从系统文件选择器导入。
+Android FC 卡带模拟器，使用 Kotlin、Jetpack Compose 和 FCEUmm。游戏从自建服务器下载，下载后可离线游玩。
 触屏方向键支持斜向和多点触控，A、B 有各自的连发键，可在存档菜单设置频率。
 
 - `android/` 包含安卓客户端和 JNI。
@@ -20,10 +20,10 @@ cd android
 ```
 
 调试 APK 位于 `android/app/build/outputs/apk/debug/app-debug.apk`，包含 arm64-v8a 和 x86_64。
-导入合法取得的 `.nes` 文件后可离线游玩。手动档有五个槽位，自动档轮换两个槽位，游玩约每
+首次启动游戏时下载卡带。手动档有五个槽位，自动档轮换两个槽位，游玩约每
 60 秒及切后台、返回游戏库时写入。带电池的卡带会单独保存 SRAM。
 
-## 启动云存档服务
+## 启动云端游戏库和存档服务
 
 需要 Go 1.24 和 C 编译器。以下示例生成一个令牌并启动本机服务。
 
@@ -31,6 +31,8 @@ cd android
 cd backend
 token=$(openssl rand -hex 32)
 export FC_SYNC_ACCOUNTS="{\"player\":\"$token\"}"
+mkdir -p data/roms
+export FC_ROM_DIR="$PWD/data/roms"
 go run .
 ```
 
@@ -38,8 +40,13 @@ go run .
 `backend/data/`（从 `backend/` 启动时）。可用 `FC_SYNC_ADDR` 和 `FC_SYNC_DB` 更改位置。
 `backend/Dockerfile` 可构建容器，使用持久卷保存 `/data`，运行时配置账号令牌。
 
-在安卓游戏库进入「云存档」，输入 HTTPS 地址和令牌。连接后会排队上传本地存档。
-新设备用相同令牌连接，导入相同 ROM 后，可在游戏的「云端记录」选中版本恢复到本机。
+将有权用于该服务的 `.nes` 文件放入 `FC_ROM_DIR`。服务启动时读取该目录的顶层文件，
+以文件名显示游戏标题，并按 ROM 内容去重。添加或更换游戏后，重启服务并在手机上点「刷新」。
+容器部署可以把 ROM 目录只读挂载到 `/roms`，同时配置 `FC_ROM_DIR=/roms`。
+
+在安卓游戏库进入「连接云端」，输入 HTTPS 地址和令牌。点「开始游戏」会下载、校验并启动，
+连接后也会排队上传本地存档。
+新设备用相同令牌连接，下载相同 ROM 后，可在游戏的「云端记录」选中版本恢复到本机。
 本机 Android 模拟器调试可用 `http://10.0.2.2:8080`，调试 APK 也接受 ADB reverse 的回环地址。
 
 ## 核心来源

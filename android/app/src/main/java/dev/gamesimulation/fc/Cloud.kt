@@ -46,8 +46,24 @@ internal data class CloudProfile(val endpoint: String, val token: String) {
     }
 }
 
+internal data class CatalogGame(val id: String, val title: String, val size: Int)
+
 internal class CloudApi(private val profile: CloudProfile) {
     fun check() { request("/v1/account") }
+
+    fun games(): List<CatalogGame> {
+        val list = JSONObject(request("/v1/games").toString(Charsets.UTF_8)).getJSONArray("games")
+        return (0 until list.length()).map { index ->
+            val item = list.getJSONObject(index)
+            val id = item.getString("id")
+            val size = item.getInt("size")
+            require(id.matches(Regex("[0-9a-f]{64}")) && size in 16..MaxRomBytes) { "云端游戏目录无效" }
+            CatalogGame(id, item.getString("title"), size)
+        }.distinctBy { it.id }
+    }
+
+    fun rom(game: CatalogGame): ByteArray =
+        request("/v1/games/${game.id}/rom", limit = game.size, accept = "application/octet-stream")
 
     fun list(game: Game, slot: String): List<SaveInfo> {
         val document = request("/v1/saves?romSha256=${game.id}&slot=$slot")
@@ -59,14 +75,16 @@ internal class CloudApi(private val profile: CloudProfile) {
 
     fun put(data: ByteArray, id: String) { request("/v1/saves/$id", data) }
 
-    private fun request(path: String, upload: ByteArray? = null): ByteArray {
+    private fun request(
+        path: String, upload: ByteArray? = null, limit: Int = MaxSaveDocument, accept: String = "application/json",
+    ): ByteArray {
         val connection = URI(profile.endpoint + path).toURL().openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 10_000
             connection.readTimeout = 15_000
             connection.setRequestProperty("Authorization", "Bearer ${profile.token}")
-            connection.setRequestProperty("Accept", "application/json")
+            connection.setRequestProperty("Accept", accept)
             if (upload != null) {
                 connection.requestMethod = "PUT"
                 connection.doOutput = true
@@ -77,7 +95,7 @@ internal class CloudApi(private val profile: CloudProfile) {
             val status = connection.responseCode
             if (status == 401) error("云端访问令牌无效")
             if (status !in 200..299) error("云端请求失败（$status）")
-            return connection.inputStream.use { it.readLimited(MaxSaveDocument) }
+            return connection.inputStream.use { it.readLimited(limit) }
         } finally {
             connection.disconnect()
         }

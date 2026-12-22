@@ -1,0 +1,138 @@
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+)
+
+const maxROM = 32 * 1024 * 1024
+
+type catalogGame struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Size  int    `json:"size"`
+	file  string
+}
+
+type catalog struct {
+	root  *os.Root
+	games []catalogGame
+	byID  map[string]catalogGame
+}
+
+func loadCatalog(dir string) (*catalog, error) {
+	result := &catalog{games: []catalogGame{}, byID: map[string]catalogGame{}}
+	if dir == "" {
+		return result, nil
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	result.root = root
+	scan, err := root.Open(".")
+	if err != nil {
+		root.Close()
+		return nil, err
+	}
+	entries, err := scan.ReadDir(-1)
+	scan.Close()
+	if err != nil {
+		root.Close()
+		return nil, err
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		return strings.ToLower(entries[i].Name()) < strings.ToLower(entries[j].Name())
+	})
+	for _, entry := range entries {
+		name := entry.Name()
+		extension := filepath.Ext(name)
+		if !entry.Type().IsRegular() || !strings.EqualFold(extension, ".nes") ||
+			strings.HasPrefix(name, ".") {
+			continue
+		}
+		data, err := result.readROM(name)
+		if err != nil {
+			root.Close()
+			return nil, fmt.Errorf("%s: %w", name, err)
+		}
+		id := romID(data)
+		if _, exists := result.byID[id]; exists {
+			continue
+		}
+		title := strings.TrimSpace(strings.TrimSuffix(name, extension))
+		if title == "" {
+			title = "FC 卡带"
+		}
+		game := catalogGame{ID: id, Title: title, Size: len(data), file: name}
+		result.games = append(result.games, game)
+		result.byID[id] = game
+	}
+	return result, nil
+}
+
+func romID(data []byte) string {
+	digest := sha256.Sum256(data)
+	return hex.EncodeToString(digest[:])
+}
+
+func (c *catalog) readROM(name string) ([]byte, error) {
+	file, err := c.root.Open(name)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() || info.Size() < 16 || info.Size() > maxROM {
+		return nil, fmt.Errorf("expected a regular .nes file between 16 bytes and 32 MiB")
+	}
+	data, err := io.ReadAll(io.LimitReader(file, maxROM+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) < 16 || len(data) > maxROM || !bytes.HasPrefix(data, []byte{'N', 'E', 'S', 0x1a}) {
+		return nil, fmt.Errorf("invalid iNES or NES 2.0 header or file size")
+	}
+	return data, nil
+}
+
+func (s service) listGames(w http.ResponseWriter, _ *http.Request, _ string) {
+	games := []catalogGame{}
+	if s.catalog != nil {
+		games = s.catalog.games
+	}
+	writeJSON(w, http.StatusOK, map[string][]catalogGame{"games": games})
+}
+
+func (s service) downloadGame(w http.ResponseWriter, r *http.Request, _ string) {
+	id := r.PathValue("id")
+	if !romPattern.MatchString(id) || s.catalog == nil {
+		fail(w, http.StatusNotFound, "game not found")
+		return
+	}
+	game, exists := s.catalog.byID[id]
+	if !exists {
+		fail(w, http.StatusNotFound, "game not found")
+		return
+	}
+	data, err := s.catalog.readROM(game.file)
+	if err != nil || romID(data) != id {
+		fail(w, http.StatusConflict, "catalog changed; reload the service")
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	http.ServeContent(w, r, "game.nes", time.Time{}, bytes.NewReader(data))
+}

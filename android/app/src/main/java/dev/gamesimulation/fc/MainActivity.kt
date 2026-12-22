@@ -8,9 +8,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -101,6 +99,10 @@ class MainActivity : ComponentActivity() {
         var games by remember { mutableStateOf(store.games()) }
         var selected by remember { mutableStateOf<Game?>(null) }
         var loading by remember { mutableStateOf(false) }
+        var downloading by remember { mutableStateOf<String?>(null) }
+        var catalog by remember { mutableStateOf<List<CatalogGame>?>(null) }
+        var catalogError by remember { mutableStateOf<String?>(null) }
+        var refresh by remember { mutableIntStateOf(0) }
         var saveMenu by remember { mutableStateOf(false) }
         var cloudSettings by remember { mutableStateOf(false) }
         var cloudGame by remember { mutableStateOf<Game?>(null) }
@@ -122,17 +124,29 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        val importer = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) {
-                loading = true
-                scope.launch {
-                    val result = withContext(Dispatchers.IO) { runCatching { store.import(uri) } }
-                    loading = false
-                    result.onSuccess {
-                        games = store.games()
-                        message = "已导入 ${it.title}"
-                    }.onFailure { message = it.message ?: "导入失败" }
+        fun downloadAndPlay(entry: CatalogGame) {
+            val profile = cloudProfile ?: return
+            if (loading || downloading != null) return
+            downloading = entry.id
+            scope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching { store.cacheROM(entry, CloudApi(profile).rom(entry)) }
                 }
+                downloading = null
+                result.onSuccess {
+                    games = store.games()
+                    play(it, true)
+                }.onFailure { message = it.message ?: "下载失败，请重试" }
+            }
+        }
+
+        LaunchedEffect(cloudProfile, refresh) {
+            val profile = cloudProfile
+            catalog = null
+            catalogError = null
+            if (profile != null) {
+                val result = withContext(Dispatchers.IO) { runCatching { CloudApi(profile).games() } }
+                result.onSuccess { catalog = it }.onFailure { catalogError = it.message ?: "无法读取云端游戏库" }
             }
         }
 
@@ -157,8 +171,8 @@ class MainActivity : ComponentActivity() {
         Box(Modifier.fillMaxSize().safeContentPadding()) {
             val game = selected
             if (game == null) {
-                Library(games, loading, cloudProfile != null, { importer.launch(arrayOf("*/*")) },
-                    { cloudSettings = true }, ::play, { cloudGame = it })
+                Library(games, catalog, catalogError, cloudProfile != null, loading, downloading,
+                    { cloudSettings = true }, { refresh++ }, ::play, ::downloadAndPlay, { cloudGame = it })
             } else {
                 Player(game, emulator, { saveMenu = true }, ::leave)
             }
@@ -186,39 +200,54 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun Library(
-    games: List<Game>, loading: Boolean, cloud: Boolean,
-    import: () -> Unit, settings: () -> Unit, play: (Game, Boolean) -> Unit, cloudSaves: (Game) -> Unit,
+    games: List<Game>, catalog: List<CatalogGame>?, catalogError: String?, connected: Boolean,
+    loading: Boolean, downloading: String?, settings: () -> Unit, refresh: () -> Unit,
+    play: (Game, Boolean) -> Unit, download: (CatalogGame) -> Unit, cloudSaves: (Game) -> Unit,
 ) {
+    val cached = games.associateBy { it.id }
+    val remote = catalog.orEmpty().associateBy { it.id }
+    val ids = (cached.keys + remote.keys).toList()
+    val busy = loading || downloading != null
     Column(Modifier.fillMaxSize().widthIn(max = 720.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("FC 游戏库", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f))
-            TextButton(onClick = settings) { Text("云存档") }
-            Button(onClick = import, enabled = !loading) { Text("导入游戏") }
+            if (connected) TextButton(onClick = refresh, enabled = !busy) { Text("刷新") }
+            TextButton(onClick = settings, enabled = !busy) { Text(if (connected) "云端设置" else "连接云端") }
         }
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-        if (games.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("游戏库为空", style = MaterialTheme.typography.titleLarge)
-                    Text("导入 .nes 卡带即可开始游玩", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        } else {
-            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(games, key = { it.id }) { game ->
-                    Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
-                        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                            Text(game.title, style = MaterialTheme.typography.titleMedium, maxLines = 2,
-                                overflow = TextOverflow.Ellipsis)
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                TextButton(onClick = { play(game, true) }, enabled = !loading) {
-                                    Text(if (game.lastPlayed > 0) "继续" else "启动")
+        if (busy || (connected && catalog == null && catalogError == null)) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
+        val notice = when {
+            catalogError != null -> "云端游戏库加载失败：$catalogError"
+            !connected && ids.isEmpty() -> "连接云端后即可浏览并游玩游戏"
+            connected && catalog?.isEmpty() == true && ids.isEmpty() -> "云端暂无游戏"
+            else -> null
+        }
+        if (notice != null) Text(notice, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(ids, key = { it }) { id ->
+                val game = cached[id]
+                val entry = remote[id]
+                Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+                        Text(entry?.title ?: game?.title.orEmpty(), style = MaterialTheme.typography.titleMedium,
+                            maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (game != null) {
+                                TextButton(onClick = { play(game, true) }, enabled = !busy) {
+                                    Text(if (game.lastPlayed > 0) "继续" else "开始游戏")
                                 }
                                 if (game.lastPlayed > 0) {
-                                    TextButton(onClick = { play(game, false) }, enabled = !loading) { Text("重新开始") }
+                                    TextButton(onClick = { play(game, false) }, enabled = !busy) { Text("重新开始") }
                                 }
-                                if (cloud) TextButton(onClick = { cloudSaves(game) }) { Text("云端记录") }
+                                if (connected) {
+                                    TextButton(onClick = { cloudSaves(game) }, enabled = !busy) { Text("云端记录") }
+                                }
+                            } else if (entry != null) {
+                                TextButton(onClick = { download(entry) }, enabled = !busy) {
+                                    Text(if (downloading == id) "下载中…" else "开始游戏")
+                                }
                             }
                         }
                     }
@@ -455,10 +484,10 @@ private fun CloudSettings(
     var token by remember { mutableStateOf(current?.token.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
-    AlertDialog(onDismissRequest = { if (!busy) close() }, title = { Text("云存档") },
+    AlertDialog(onDismissRequest = { if (!busy) close() }, title = { Text("云端设置") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("使用自建服务的地址和访问令牌。连接后会同步本机存档。")
+                Text("输入服务地址和访问令牌，连接后可浏览游戏和同步存档。")
                 OutlinedTextField(url, { url = it }, label = { Text("服务地址") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
                 OutlinedTextField(token, { token = it }, label = { Text("访问令牌") }, singleLine = true,

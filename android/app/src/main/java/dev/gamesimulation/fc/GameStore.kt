@@ -1,8 +1,6 @@
 package dev.gamesimulation.fc
 
 import android.content.Context
-import android.net.Uri
-import android.provider.OpenableColumns
 import android.util.AtomicFile
 import android.util.Base64
 import org.json.JSONObject
@@ -13,7 +11,7 @@ import java.util.UUID
 
 internal const val MaxSaveBytes = 4 * 1024 * 1024
 internal const val MaxSaveDocument = 6 * 1024 * 1024
-private const val MaxRomBytes = 32 * 1024 * 1024
+internal const val MaxRomBytes = 32 * 1024 * 1024
 private val hexId = Regex("[0-9a-f]{64}")
 private val revisionId = Regex("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 internal val manualSlots = (1..5).map { "manual-$it" }
@@ -109,19 +107,13 @@ internal class GameStore(private val context: Context) {
         }.getOrNull()
     }.sortedWith(compareByDescending<Game> { it.lastPlayed }.thenBy { it.title })
 
-    fun import(uri: Uri): Game {
-        val title = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-            ?.substringBeforeLast('.')?.take(100)?.ifBlank { "FC 卡带" } ?: "FC 卡带"
-        val bytes = checkNotNull(context.contentResolver.openInputStream(uri)) { "无法打开文件" }
-            .use { it.readLimited(MaxRomBytes) }
-        require(bytes.size >= 16 && bytes.copyOfRange(0, 4).contentEquals(byteArrayOf(0x4e, 0x45, 0x53, 0x1a))) {
-            "请选择有效的 .nes 卡带文件"
-        }
-        val id = sha256(bytes)
-        games().firstOrNull { it.id == id }?.let { return it }
-        val directory = File(root, id).apply { mkdirs() }
-        val game = Game(id, title, File(directory, "game.nes"), 0)
+    fun cacheROM(entry: CatalogGame, bytes: ByteArray): Game {
+        require(bytes.size == entry.size && bytes.size in 16..MaxRomBytes &&
+            bytes.copyOfRange(0, 4).contentEquals(byteArrayOf(0x4e, 0x45, 0x53, 0x1a)) &&
+            sha256(bytes) == entry.id) { "下载的游戏校验失败，请重试" }
+        games().firstOrNull { it.id == entry.id }?.let { return it }
+        val directory = File(root, entry.id).apply { mkdirs() }
+        val game = Game(entry.id, entry.title, File(directory, "game.nes"), 0)
         atomicWrite(game.rom, bytes)
         writeGame(game)
         return game
