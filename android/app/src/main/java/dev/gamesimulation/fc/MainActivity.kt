@@ -95,6 +95,9 @@ class MainActivity : ComponentActivity() {
         var catalogError by remember { mutableStateOf<String?>(null) }
         var refresh by remember { mutableIntStateOf(0) }
         var saveMenu by remember { mutableStateOf(false) }
+        val layoutStore = remember { ControlLayoutStore(this) }
+        var lockedLayout by remember { mutableStateOf(layoutStore.load()) }
+        var draftLayout by remember { mutableStateOf<ControlLayout?>(null) }
         var cloudSettings by remember { mutableStateOf(false) }
         var cloudGame by remember { mutableStateOf<Game?>(null) }
         var cloudProfile by remember { mutableStateOf(CloudProfile.read(this)) }
@@ -103,6 +106,7 @@ class MainActivity : ComponentActivity() {
         fun leave() {
             emulator.leave()
             saveMenu = false
+            draftLayout = null
             selected = null
             games = store.games()
         }
@@ -157,8 +161,9 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        LaunchedEffect(active, selected, saveMenu) {
-            emulator.setPlaying(active && selected != null && !saveMenu)
+        val editingLayout = draftLayout != null
+        LaunchedEffect(active, selected, saveMenu, editingLayout) {
+            emulator.setPlaying(active && selected != null && !saveMenu && !editingLayout)
         }
         LaunchedEffect(turbo) {
             emulator.turboHz = turbo
@@ -172,7 +177,11 @@ class MainActivity : ComponentActivity() {
         }
 
         BackHandler(enabled = selected != null) {
-            if (saveMenu) saveMenu = false else leave()
+            when {
+                editingLayout -> draftLayout = null
+                saveMenu -> saveMenu = false
+                else -> saveMenu = true
+            }
         }
 
         Box(Modifier.fillMaxSize()) {
@@ -183,7 +192,30 @@ class MainActivity : ComponentActivity() {
                         { cloudSettings = true }, { refresh++ }, ::play, ::downloadAndPlay, { cloudGame = it })
                 }
             } else {
-                LandscapePlayer(game, emulator, { saveMenu = true }, ::leave)
+                val draft = draftLayout
+                LandscapePlayer(
+                    game = game,
+                    emulator = emulator,
+                    layout = draft ?: lockedLayout ?: ControlLayout.Default,
+                    canEdit = lockedLayout == null,
+                    editing = draft != null,
+                    saves = { saveMenu = true },
+                    leave = ::leave,
+                    edit = { draftLayout = ControlLayout.Default },
+                    discard = { draftLayout = null },
+                    update = { key, transform ->
+                        draftLayout = draftLayout?.let { it.update(key, transform(it[key])) }
+                    },
+                    lock = {
+                        if (draft != null && layoutStore.saveOnce(draft)) {
+                            lockedLayout = layoutStore.load()
+                            draftLayout = null
+                            message = "键位布局已锁定"
+                        } else {
+                            message = "无法保存键位布局"
+                        }
+                    },
+                )
             }
             message?.let {
                 Snackbar(Modifier.align(Alignment.TopCenter).safeContentPadding().padding(horizontal = 16.dp, vertical = 56.dp)) {
@@ -192,7 +224,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         selected?.takeIf { saveMenu }?.let { game ->
-            SavesDialog(game, store, emulator, turbo, { turbo = it }, { saveMenu = false }) {
+            SavesDialog(game, store, emulator, turbo, { turbo = it }, { saveMenu = false }, ::leave) {
                 message = it
             }
         }
@@ -269,7 +301,7 @@ private fun Library(
 @Composable
 private fun SavesDialog(
     game: Game, store: GameStore, emulator: Emulator, turbo: Int,
-    setTurbo: (Int) -> Unit, close: () -> Unit, report: (String) -> Unit,
+    setTurbo: (Int) -> Unit, close: () -> Unit, leave: () -> Unit, report: (String) -> Unit,
 ) {
     var generation by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
@@ -322,7 +354,9 @@ private fun SavesDialog(
                         valueRange = 4f..15f, steps = 10)
                 }
             }
-        }, confirmButton = { TextButton(onClick = close, enabled = !busy) { Text("返回游戏") } })
+        },
+        confirmButton = { TextButton(onClick = close, enabled = !busy) { Text("返回游戏") } },
+        dismissButton = { TextButton(onClick = leave, enabled = !busy) { Text("返回游戏库") } })
     confirm?.let { slot ->
         AlertDialog(onDismissRequest = { confirm = null }, title = { Text("覆盖 ${slotLabel(slot)}？") },
             confirmButton = { TextButton(onClick = { confirm = null; save(slot) }) { Text("覆盖") } },
