@@ -6,4 +6,5 @@
 local.properties
 *.iml
 backend/data/
+backend/.env
 .cxx/

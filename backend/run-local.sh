@@ -5,6 +5,12 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
 umask 077
 mkdir -p data/roms
 
+if [[ -f .env ]]; then
+    set -a
+    source ./.env
+    set +a
+fi
+
 export FC_SYNC_ADDR="${FC_SYNC_ADDR:-127.0.0.1:18766}"
 export FC_SYNC_DB="${FC_SYNC_DB:-$PWD/data/usb-play.sqlite}"
 export FC_ROM_DIR="${FC_ROM_DIR:-$PWD/data/roms}"
@@ -28,7 +34,7 @@ if [[ -z "${FC_SYNC_ACCOUNTS:-}" ]]; then
     fi
 
     # A previous USB test server may already be serving this account.
-    if [[ "$prepare_debug" == false && "$FC_SYNC_ADDR" =~ ^127\.0\.0\.1:[0-9]+$ ]] && command -v curl >/dev/null &&
+    if [[ "$prepare_debug" == false && -z "${FC_CATALOG_MYSQL_DSN:-}" && "$FC_SYNC_ADDR" =~ ^127\.0\.0\.1:[0-9]+$ ]] && command -v curl >/dev/null &&
         printf 'Authorization: Bearer %s\n' "$token" |
             curl --noproxy '*' --silent --fail --max-time 2 --header @- \
                 "http://$FC_SYNC_ADDR/v1/account" > /dev/null; then
@@ -42,7 +48,15 @@ fi
 
 if [[ "$prepare_debug" == true ]]; then
     env_file="$(mktemp data/vscode-debug.env.XXXXXX)"
-    printf "FC_SYNC_ACCOUNTS='%s'\n" "${FC_SYNC_ACCOUNTS//$'\n'/ }" > "$env_file"
+    for name in FC_SYNC_ADDR FC_SYNC_DB FC_ROM_DIR FC_SYNC_ACCOUNTS \
+        FC_CATALOG_MYSQL_DSN FC_ADMIN_TOKEN FC_OSS_BUCKET FC_OSS_REGION \
+        OSS_ACCESS_KEY_ID OSS_ACCESS_KEY_SECRET OSS_SESSION_TOKEN \
+        FC_OSS_ENDPOINT FC_OSS_USE_CNAME FC_OSS_DOWNLOAD_ENDPOINT FC_OSS_DOWNLOAD_USE_CNAME; do
+        if [[ ${!name+x} ]]; then
+            value="${!name}"
+            printf "%s='%s'\n" "$name" "${value//$'\n'/ }"
+        fi
+    done > "$env_file"
     mv -- "$env_file" data/vscode-debug.env
     exit 0
 fi

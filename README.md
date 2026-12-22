@@ -30,7 +30,9 @@ cd android
 ### Web 管理模式（MySQL + 阿里云 OSS）
 
 准备一个 MySQL 8 数据库和一个私有 OSS Bucket。首次启动会创建 FC 目录的两张表。
-服务端读取下面的环境变量。
+首次配置时，把 `backend/.env.example` 复制到 `backend/.env` 并填写。保留变量值外层的单引号。
+VS Code 的启动任务、F5 调试和 `./backend/run-local.sh` 都会读取 `backend/.env`。
+该文件存放本机凭据，已加入 Git 忽略规则。
 
 | 变量 | 用途 |
 | --- | --- |
@@ -42,7 +44,8 @@ cd android
 | `FC_OSS_DOWNLOAD_ENDPOINT`、`FC_OSS_DOWNLOAD_USE_CNAME` | 可选的客户端可访问 HTTPS 入口，适用于服务端通过内网上传的部署 |
 | `FC_SYNC_ACCOUNTS` | 现有客户端账号令牌 JSON，例如 `{"player":"一枚单独生成的令牌"}` |
 
-配置后在 `backend/` 执行 `go run .`。服务通过 HTTPS 反向代理开放后，访问 `/admin`，
+本地默认访问 `http://127.0.0.1:18766/admin`。生产环境通过部署环境注入变量，
+在 `backend/` 执行 `go run .`，并通过 HTTPS 反向代理访问 `/admin`。
 使用用户名 `admin` 和管理员密码。新建游戏并填写名称，
 上传 NES、封面和可选的 EmuCheat 文件，检查解析预览后点「发布」。
 已发布游戏的名称、封面和金手指可直接更新。更换 ROM 后通过「发布」明确上架新版本。
