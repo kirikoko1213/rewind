@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/aliyun/alibabacloud-oss-go-sdk-v2/oss"
@@ -84,7 +85,8 @@ type managedCatalog struct {
 }
 
 func loadManagedCatalog(ctx context.Context, dsn string) (*managedCatalog, error) {
-	bucket, region := os.Getenv("FC_OSS_BUCKET"), os.Getenv("FC_OSS_REGION")
+	bucket := os.Getenv("FC_OSS_BUCKET")
+	region := strings.TrimPrefix(strings.TrimSpace(os.Getenv("FC_OSS_REGION")), "oss-")
 	if bucket == "" || region == "" {
 		return nil, errors.New("configure FC_OSS_BUCKET and FC_OSS_REGION with FC_CATALOG_MYSQL_DSN")
 	}

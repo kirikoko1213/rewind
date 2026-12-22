@@ -14,7 +14,9 @@ import (
 	"io"
 	"log"
 	"mime/multipart"
+	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -96,9 +98,15 @@ func catalogFailure(w http.ResponseWriter, err error) {
 	var storageErr *oss.ServiceError
 	var dbErr *mysql.MySQLError
 	var operationErr *oss.OperationError
+	var dnsErr *net.DNSError
+	var urlErr *url.Error
 	switch {
 	case errors.As(err, &storageErr):
 		log.Printf("catalog OSS request failed: HTTP %d, code %q, request %q", storageErr.StatusCode, storageErr.Code, storageErr.RequestID)
+	case errors.As(err, &operationErr) && errors.As(err, &dnsErr):
+		log.Printf("catalog OSS operation %s failed: DNS lookup for %q: %s", operationErr.Operation(), dnsErr.Name, dnsErr.Err)
+	case errors.As(err, &operationErr) && errors.As(err, &urlErr):
+		log.Printf("catalog OSS operation %s failed: transport error %T (timeout: %t)", operationErr.Operation(), urlErr.Unwrap(), urlErr.Timeout())
 	case errors.As(err, &operationErr):
 		log.Printf("catalog OSS operation %s failed: %T", operationErr.Operation(), operationErr.Unwrap())
 	case errors.As(err, &dbErr):
