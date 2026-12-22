@@ -49,7 +49,7 @@ internal fun AccountSignIn(onSignedIn: (CloudProfile) -> Unit) {
     Box(Modifier.fillMaxSize().safeContentPadding().imePadding().padding(20.dp), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 400.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("FC 游戏库", style = MaterialTheme.typography.headlineSmall)
+            Text("Rewind", style = MaterialTheme.typography.headlineSmall)
             Text(if (registering) "注册账号" else "登录账号", style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(username, { username = it }, Modifier.fillMaxWidth(),
                 enabled = !busy, singleLine = true, label = { Text("用户名") },

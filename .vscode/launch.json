@@ -2,15 +2,15 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "调试 FC 后端",
+      "name": "调试 Rewind 后端",
       "type": "go",
       "request": "launch",
       "mode": "debug",
       "program": "${workspaceFolder}/backend",
       "cwd": "${workspaceFolder}/backend",
-      "preLaunchTask": "准备 FC 后端调试环境",
+      "preLaunchTask": "准备 Rewind 后端调试环境",
       "envFile": "${workspaceFolder}/backend/data/vscode-debug.env",
-      "output": "${workspaceFolder}/backend/data/fc-sync-debug"
+      "output": "${workspaceFolder}/backend/data/rewind-server-debug"
     }
   ]
 }

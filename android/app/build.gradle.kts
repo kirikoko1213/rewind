@@ -9,30 +9,30 @@ plugins {
 val coreCommit = rootProject.file("../native/fceumm.commit").readText().trim()
 require(coreCommit.matches(Regex("[0-9a-f]{40}")))
 
-val updateServer = providers.environmentVariable("FC_UPDATE_BASE_URL")
+val updateServer = providers.environmentVariable("REWIND_UPDATE_BASE_URL")
     .orElse("http://123.57.3.96:10107").get().trim().trimEnd('/')
 val updateUri = URI(updateServer)
 require(updateUri.scheme in setOf("http", "https") && updateUri.host != null &&
     updateUri.rawPath.isEmpty() && updateUri.rawUserInfo == null &&
     updateUri.rawQuery == null && updateUri.rawFragment == null) {
-    "FC_UPDATE_BASE_URL 必须填写 kr-stack 的 HTTP 或 HTTPS 服务根地址"
+    "REWIND_UPDATE_BASE_URL 必须填写 kr-stack 的 HTTP 或 HTTPS 服务根地址"
 }
-val releaseVersionCode = providers.environmentVariable("FC_ANDROID_VERSION_CODE").map {
-    requireNotNull(it.toIntOrNull()?.takeIf { code -> code > 0 }) { "FC_ANDROID_VERSION_CODE 必须是正整数" }
+val releaseVersionCode = providers.environmentVariable("REWIND_ANDROID_VERSION_CODE").map {
+    requireNotNull(it.toIntOrNull()?.takeIf { code -> code > 0 }) { "REWIND_ANDROID_VERSION_CODE 必须是正整数" }
 }
-val releaseVersionName = providers.environmentVariable("FC_ANDROID_VERSION_NAME")
-val releaseKeystore = providers.environmentVariable("FC_ANDROID_KEYSTORE").orNull
-val cloudServer = providers.environmentVariable("FC_CLOUD_BASE_URL").orNull
+val releaseVersionName = providers.environmentVariable("REWIND_ANDROID_VERSION_NAME")
+val releaseKeystore = providers.environmentVariable("REWIND_ANDROID_KEYSTORE").orNull
+val cloudServer = providers.environmentVariable("REWIND_CLOUD_BASE_URL").orNull
     ?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }?.let { configured ->
         val uri = URI(configured)
         require(uri.scheme?.lowercase() in setOf("http", "https") && uri.host != null &&
             (uri.port == -1 || uri.port in 1..65535) && uri.rawUserInfo == null &&
             uri.rawQuery == null && uri.rawFragment == null) {
-            "FC_CLOUD_BASE_URL 必须填写游戏后端的 HTTP 或 HTTPS 服务地址"
+            "REWIND_CLOUD_BASE_URL 必须填写游戏后端的 HTTP 或 HTTPS 服务地址"
         }
         uri.toASCIIString()
     }
-require(releaseKeystore == null || cloudServer != null) { "签名正式版需要配置 FC_CLOUD_BASE_URL" }
+require(releaseKeystore == null || cloudServer != null) { "签名正式版需要配置 REWIND_CLOUD_BASE_URL" }
 
 android {
     namespace = "dev.gamesimulation.fc"
@@ -43,8 +43,8 @@ android {
         applicationId = "dev.gamesimulation.fc"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "0.9.0"
+        versionCode = 10
+        versionName = "0.10.0"
         ndk { abiFilters += setOf("arm64-v8a", "x86_64") }
         externalNativeBuild {
             ndkBuild { arguments += "CORE_COMMIT=$coreCommit" }
@@ -52,21 +52,21 @@ android {
         buildConfigField("String", "CORE_COMMIT", "\"$coreCommit\"")
         buildConfigField("String", "UPDATE_BASE_URL", "\"\"")
         buildConfigField("String", "CLOUD_BASE_URL", "\"${cloudServer ?: "http://127.0.0.1:18766"}\"")
-        manifestPlaceholders["appLabel"] = "FC 游戏库（测试版）"
+        manifestPlaceholders["appLabel"] = "Rewind 测试版"
     }
 
     if (releaseKeystore != null) {
         signingConfigs.create("production") {
             storeFile = rootProject.file(releaseKeystore)
-            storePassword = providers.environmentVariable("FC_ANDROID_KEYSTORE_PASSWORD").get()
-            keyAlias = providers.environmentVariable("FC_ANDROID_KEY_ALIAS").get()
-            keyPassword = providers.environmentVariable("FC_ANDROID_KEY_PASSWORD").get()
+            storePassword = providers.environmentVariable("REWIND_ANDROID_KEYSTORE_PASSWORD").get()
+            keyAlias = providers.environmentVariable("REWIND_ANDROID_KEY_ALIAS").get()
+            keyPassword = providers.environmentVariable("REWIND_ANDROID_KEY_PASSWORD").get()
         }
     }
 
     buildTypes.named("release") {
         applicationIdSuffix = ".release"
-        manifestPlaceholders["appLabel"] = "FC 游戏库"
+        manifestPlaceholders["appLabel"] = "Rewind"
         buildConfigField("String", "UPDATE_BASE_URL", "\"$updateServer\"")
         buildConfigField("String", "CLOUD_BASE_URL", "\"${cloudServer.orEmpty()}\"")
         signingConfig = signingConfigs.findByName("production")

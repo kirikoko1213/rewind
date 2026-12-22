@@ -11,9 +11,9 @@ if [[ -f .env ]]; then
     set +a
 fi
 
-export FC_SYNC_ADDR="${FC_SYNC_ADDR:-127.0.0.1:18766}"
-export FC_SYNC_DB="${FC_SYNC_DB:-$PWD/data/usb-play.sqlite}"
-export FC_ROM_DIR="${FC_ROM_DIR:-$PWD/data/roms}"
+export REWIND_SYNC_ADDR="${REWIND_SYNC_ADDR:-127.0.0.1:18766}"
+export REWIND_SYNC_DB="${REWIND_SYNC_DB:-$PWD/data/usb-play.sqlite}"
+export REWIND_ROM_DIR="${REWIND_ROM_DIR:-$PWD/data/roms}"
 
 prepare_debug=false
 case "${1:-}" in
@@ -24,10 +24,10 @@ esac
 
 if [[ "$prepare_debug" == true ]]; then
     env_file="$(mktemp data/vscode-debug.env.XXXXXX)"
-    for name in FC_SYNC_ADDR FC_SYNC_DB FC_ROM_DIR \
-        FC_CATALOG_MYSQL_DSN FC_ADMIN_TOKEN FC_OSS_BUCKET FC_OSS_REGION \
+    for name in REWIND_SYNC_ADDR REWIND_SYNC_DB REWIND_ROM_DIR \
+        REWIND_CATALOG_MYSQL_DSN REWIND_ADMIN_TOKEN REWIND_OSS_BUCKET REWIND_OSS_REGION \
         OSS_ACCESS_KEY_ID OSS_ACCESS_KEY_SECRET OSS_SESSION_TOKEN \
-        FC_OSS_ENDPOINT FC_OSS_USE_CNAME FC_OSS_DOWNLOAD_ENDPOINT FC_OSS_DOWNLOAD_USE_CNAME; do
+        REWIND_OSS_ENDPOINT REWIND_OSS_USE_CNAME REWIND_OSS_DOWNLOAD_ENDPOINT REWIND_OSS_DOWNLOAD_USE_CNAME; do
         if [[ ${!name+x} ]]; then
             value="${!name}"
             printf "%s='%s'\n" "$name" "${value//$'\n'/ }"
@@ -37,6 +37,6 @@ if [[ "$prepare_debug" == true ]]; then
     exit 0
 fi
 
-printf '游戏目录 %s\n数据库 %s\n' "$FC_ROM_DIR" "$FC_SYNC_DB"
-go build -o data/fc-sync-local .
-exec ./data/fc-sync-local
+printf '游戏目录 %s\n数据库 %s\n' "$REWIND_ROM_DIR" "$REWIND_SYNC_DB"
+go build -o data/rewind-server-local .
+exec ./data/rewind-server-local

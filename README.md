@@ -1,6 +1,7 @@
-# FC 游戏库
+# Rewind
 
-Android FC 卡带模拟器，使用 Kotlin、Jetpack Compose 和 FCEUmm。游戏从自建服务器下载，下载后可离线游玩。
+Rewind 是一个模拟器游戏平台。当前提供 FC 游戏分类，安卓版使用 Kotlin、Jetpack Compose 和 FCEUmm。
+游戏从自建服务器下载，下载后可离线游玩。
 进入游戏后自动横屏，半透明触屏按键覆盖在游戏画面上。方向键支持斜向和多点触控，A、B 有各自的连发键，可在存档菜单设置频率。
 连发键 AA、BB 分别与 A、B 共用大小。首次可以从「键位」拖动按键、拖动右下角调整大小，
 或输入屏幕百分比坐标和 dp 尺寸。确认「保存并锁定」后，布局会用于本机所有 FC 游戏。
@@ -30,7 +31,7 @@ cd android
 | 版本 | 安装包名 | 更新方式 |
 | --- | --- | --- |
 | 测试版 `assembleDebug` | `dev.gamesimulation.fc` | 使用原测试包签名覆盖安装 |
-| 正式版 `assembleRelease` | `dev.gamesimulation.fc.release` | 在 kr-stack 的 `fc-android` 通道检查更新 |
+| 正式版 `assembleRelease` | `dev.gamesimulation.fc.release` | 在 kr-stack 的 `rewind-android` 通道检查更新 |
 
 两版可同时安装。游戏后端地址在构建 APK 时固定。首次打开应用时注册或登录，登录后进入游戏库。
 两版在同一个游戏后端登录同一个账号时，可以通过云端记录恢复存档。
@@ -38,22 +39,22 @@ cd android
 首次发版可以用 JDK 的 `keytool` 创建签名，后续升级沿用同一份密钥。
 
 ```sh
-keytool -genkeypair -keystore "$HOME/fc-android-release.p12" -storetype PKCS12 \
+keytool -genkeypair -keystore "$HOME/rewind-android-release.p12" -storetype PKCS12 \
   -alias fc-release -keyalg RSA -keysize 2048 -validity 10000
 ```
 
 把 [签名模板](android/release.env.example) 复制到 `android/release.env`，填写签名文件、密码和版本。
-`FC_CLOUD_BASE_URL` 必填，填写游戏后端地址，例如 `http://服务器IP:18766`。
+`REWIND_CLOUD_BASE_URL` 必填，填写游戏后端地址，例如 `http://服务器IP:18766`。
 签名文件路径相对于 `android/`，也可以填绝对路径。使用上述 PKCS12 文件时，两个密码字段填写同一个密码。
-`FC_UPDATE_BASE_URL` 默认指向现有 kr-stack 服务，也可在构建时改为其他服务根地址。
+`REWIND_UPDATE_BASE_URL` 默认指向现有 kr-stack 服务，也可在构建时改为其他服务根地址。
 
 ```sh
 ./android/build-release.sh
 ```
 
 构建产物为 `android/app/build/outputs/apk/release/app-release.apk`。在 kr-stack Web 的
-「个人空间 → 应用升级 → 发布版本」中上传该 APK，应用标识填写 `fc-android`，
-数字版本和展示版本分别填写构建时的 `FC_ANDROID_VERSION_CODE` 和 `FC_ANDROID_VERSION_NAME`。
+「个人空间 → 应用升级 → 发布版本」中上传该 APK，应用标识填写 `rewind-android`，
+数字版本和展示版本分别填写构建时的 `REWIND_ANDROID_VERSION_CODE` 和 `REWIND_ANDROID_VERSION_NAME`。
 发布新版本时递增数字版本。正式版启动时会检查更新，也可以在「云端设置」中手动检查。
 下载后，客户端校验包大小、摘要、应用包名、版本号和签名，再由系统安装器安装。
 
@@ -62,6 +63,7 @@ keytool -genkeypair -keystore "$HOME/fc-android-release.p12" -storetype PKCS12 \
 ### 服务器 Docker Compose 部署
 
 在安装了 Docker Engine 和 Compose v2 的服务器上准备仓库文件，保留现有 MySQL 和 OSS。
+如果已有旧版环境文件，把原来的 `FC_` 配置键前缀改为 `REWIND_`，保留原有值。
 在 MySQL 创建目录数据库，例如 `game_catalog`。后端启动时创建所需的表，MySQL 账号需要
 对该数据库具备建表和读写权限。MySQL 若运行在 Docker 宿主机，可在 DSN 中使用
 `host.docker.internal:3306`，并让 MySQL 监听容器可访问的地址。
@@ -72,7 +74,7 @@ keytool -genkeypair -keystore "$HOME/fc-android-release.p12" -storetype PKCS12 \
 ./deploy.sh
 ```
 
-[部署模板](deploy/.env.example) 中的 `FC_HTTP_BIND` 和 `FC_HTTP_PORT` 控制宿主机映射，默认对外端口为 18766。
+[部署模板](deploy/.env.example) 中的 `REWIND_HTTP_BIND` 和 `REWIND_HTTP_PORT` 控制宿主机映射，默认对外端口为 18766。
 管理页地址为 `http://服务器地址:18766/admin`，安卓连接地址为 `http://服务器地址:18766`。
 脚本会构建后端镜像、更新容器并等待健康检查。重复运行使用同一个 `saves` 卷保存 SQLite 云存档。
 查看容器状态用 `./deploy.sh status`，查看日志用 `./deploy.sh logs`。
@@ -80,7 +82,7 @@ keytool -genkeypair -keystore "$HOME/fc-android-release.p12" -storetype PKCS12 \
 旧令牌账号的存档仍保存在数据库中。确认归属并让用户注册新账号后，可在服务器上执行：
 
 ```sh
-docker compose --env-file deploy/.env exec backend fc-sync import-legacy-saves 旧账号 新用户名
+docker compose --env-file deploy/.env exec backend rewind-server import-legacy-saves 旧账号 新用户名
 ```
 
 该命令复制旧版本到新账号，保留旧记录和新账号已有的存档，同一映射可重复执行。
@@ -94,12 +96,12 @@ VS Code 的启动任务、F5 调试和 `./backend/run-local.sh` 都会读取 `ba
 
 | 变量 | 用途 |
 | --- | --- |
-| `FC_CATALOG_MYSQL_DSN` | 目录数据库，例如 `user:password@tcp(host:3306)/game_catalog?tls=true` |
-| `FC_ADMIN_TOKEN` | Web 管理员密码，本地与生产环境均支持 1–128 位字母、数字、下划线和连字符 |
-| `FC_OSS_BUCKET`、`FC_OSS_REGION` | 私有桶名称和所在地域，例如 `cn-hangzhou` |
+| `REWIND_CATALOG_MYSQL_DSN` | 目录数据库，例如 `user:password@tcp(host:3306)/game_catalog?tls=true` |
+| `REWIND_ADMIN_TOKEN` | Web 管理员密码，本地与生产环境均支持 1–128 位字母、数字、下划线和连字符 |
+| `REWIND_OSS_BUCKET`、`REWIND_OSS_REGION` | 私有桶名称和所在地域，例如 `cn-hangzhou` |
 | `OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET` | OSS 服务端凭据；使用临时凭据时再设置 `OSS_SESSION_TOKEN` |
-| `FC_OSS_ENDPOINT`、`FC_OSS_USE_CNAME` | 可选 OSS HTTP 或 HTTPS 入口，使用自定义域名时将后者设为 `1` |
-| `FC_OSS_DOWNLOAD_ENDPOINT`、`FC_OSS_DOWNLOAD_USE_CNAME` | 可选的客户端可访问 HTTP 或 HTTPS 入口，适用于服务端通过内网上传的部署 |
+| `REWIND_OSS_ENDPOINT`、`REWIND_OSS_USE_CNAME` | 可选 OSS HTTP 或 HTTPS 入口，使用自定义域名时将后者设为 `1` |
+| `REWIND_OSS_DOWNLOAD_ENDPOINT`、`REWIND_OSS_DOWNLOAD_USE_CNAME` | 可选的客户端可访问 HTTP 或 HTTPS 入口，适用于服务端通过内网上传的部署 |
 
 本地默认访问 `http://127.0.0.1:18766/admin`。通过部署环境注入变量并在 `backend/` 执行 `go run .` 后，
 可直接通过后端 HTTP 地址访问 `/admin`，也可在已有的反向代理下访问。
@@ -115,10 +117,10 @@ ROM 和封面以内容哈希为对象名上传，下载链接由后端鉴权后�
 
 ### 本地文件目录模式
 
-用 VS Code 打开仓库根目录，从「终端 → 运行任务」选择「启动 FC 后端」，或在终端运行
+用 VS Code 打开仓库根目录，从「终端 → 运行任务」选择「启动 Rewind 后端」，或在终端运行
 `./backend/run-local.sh`。本地任务沿用手机 USB 测试的地址 `127.0.0.1:18766` 和数据库。
 如果手机重新连接后需要恢复转发，可运行 `adb -d reverse tcp:18766 tcp:18766`。
-在 VS Code 安装 Go 扩展后，也可以在「运行和调试」选择「调试 FC 后端」并按 F5。
+在 VS Code 安装 Go 扩展后，也可以在「运行和调试」选择「调试 Rewind 后端」并按 F5。
 调试启动沿用相同的游戏目录和存档数据库。
 
 需要 Go 1.24 和 C 编译器。也可以直接启动本机服务：
@@ -126,28 +128,28 @@ ROM 和封面以内容哈希为对象名上传，下载链接由后端鉴权后�
 ```sh
 cd backend
 mkdir -p data/roms
-export FC_ROM_DIR="$PWD/data/roms"
+export REWIND_ROM_DIR="$PWD/data/roms"
 go run .
 ```
 
 直接运行 `go run .` 默认监听 `127.0.0.1:8080`，默认数据目录为
-`backend/data/`（从 `backend/` 启动时）。可用 `FC_SYNC_ADDR` 和 `FC_SYNC_DB` 更改位置。
+`backend/data/`（从 `backend/` 启动时）。可用 `REWIND_SYNC_ADDR` 和 `REWIND_SYNC_DB` 更改位置。
 `backend/Dockerfile` 可构建容器，使用持久卷保存 `/data`。
 
-将有权用于该服务的 `.nes` 文件放入 `FC_ROM_DIR`。服务启动时读取该目录的顶层文件，
+将有权用于该服务的 `.nes` 文件放入 `REWIND_ROM_DIR`。服务启动时读取该目录的顶层文件，
 以文件名显示游戏标题，并按 ROM 内容去重。添加或更换游戏后，重启服务并在手机上点「刷新」。
-容器部署可以把 ROM 目录只读挂载到 `/roms`，同时配置 `FC_ROM_DIR=/roms`。
+容器部署可以把 ROM 目录只读挂载到 `/roms`，同时配置 `REWIND_ROM_DIR=/roms`。
 
 首次打开安卓应用时注册或登录。测试版默认连接 `http://127.0.0.1:18766`，
 可通过 ADB reverse 访问电脑上的服务。
-通过局域网连接时，后端设置 `FC_SYNC_ADDR=0.0.0.0:18766`，然后用电脑的局域网地址构建测试版：
+通过局域网连接时，后端设置 `REWIND_SYNC_ADDR=0.0.0.0:18766`，然后用电脑的局域网地址构建测试版：
 
 ```sh
 cd android
-FC_CLOUD_BASE_URL=http://192.168.1.10:18766 ./gradlew :app:assembleDebug
+REWIND_CLOUD_BASE_URL=http://192.168.1.10:18766 ./gradlew :app:assembleDebug
 ```
 
-模拟器可在构建时配置 `FC_CLOUD_BASE_URL=http://10.0.2.2:18766`。
+模拟器可在构建时配置 `REWIND_CLOUD_BASE_URL=http://10.0.2.2:18766`。
 旧版全局本机存档会保留在原目录，升级后各注册账号从自己的目录读取。
 点「开始游戏」会下载、校验并启动，
 当前账号产生的存档会排队上传。

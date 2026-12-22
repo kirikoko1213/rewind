@@ -268,11 +268,11 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 }
 
 func run() error {
-	addr := os.Getenv("FC_SYNC_ADDR")
+	addr := os.Getenv("REWIND_SYNC_ADDR")
 	if addr == "" {
 		addr = "127.0.0.1:8080"
 	}
-	adminToken := os.Getenv("FC_ADMIN_TOKEN")
+	adminToken := os.Getenv("REWIND_ADMIN_TOKEN")
 	db, err := openDB(saveDBPath())
 	if err != nil {
 		return fmt.Errorf("open SQLite: %w", err)
@@ -280,9 +280,9 @@ func run() error {
 	defer db.Close()
 	var games *catalog
 	var managed *managedCatalog
-	if dsn := os.Getenv("FC_CATALOG_MYSQL_DSN"); dsn != "" {
+	if dsn := os.Getenv("REWIND_CATALOG_MYSQL_DSN"); dsn != "" {
 		if !adminPasswordPattern.MatchString(adminToken) {
-			return errors.New("FC_ADMIN_TOKEN must be 1–128 letters, digits, underscores or hyphens")
+			return errors.New("REWIND_ADMIN_TOKEN must be 1–128 letters, digits, underscores or hyphens")
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		managed, err = loadManagedCatalog(ctx, dsn)
@@ -292,7 +292,7 @@ func run() error {
 		}
 		defer managed.db.Close()
 	} else {
-		games, err = loadCatalog(os.Getenv("FC_ROM_DIR"))
+		games, err = loadCatalog(os.Getenv("REWIND_ROM_DIR"))
 		if err != nil {
 			return fmt.Errorf("load FC catalog: %w", err)
 		}
@@ -305,12 +305,12 @@ func run() error {
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 90 * time.Second,
 		WriteTimeout: 95 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10,
 	}
-	log.Printf("FC cloud save service listening on %s", addr)
+	log.Printf("Rewind service listening on %s", addr)
 	return server.ListenAndServe()
 }
 
 func saveDBPath() string {
-	if path := os.Getenv("FC_SYNC_DB"); path != "" {
+	if path := os.Getenv("REWIND_SYNC_DB"); path != "" {
 		return path
 	}
 	return "data/saves.sqlite"
@@ -321,7 +321,7 @@ func command(args []string) error {
 		return run()
 	}
 	if len(args) != 3 || args[0] != "import-legacy-saves" {
-		return errors.New("usage: fc-sync [import-legacy-saves OLD_ACCOUNT NEW_USERNAME]")
+		return errors.New("usage: rewind-server [import-legacy-saves OLD_ACCOUNT NEW_USERNAME]")
 	}
 	db, err := openDB(saveDBPath())
 	if err != nil {

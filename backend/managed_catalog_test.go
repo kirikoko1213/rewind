@@ -43,9 +43,9 @@ func TestCatalogEmuCheatTranslation(t *testing.T) {
 }
 
 func TestManagedCatalogPublication(t *testing.T) {
-	dsn := os.Getenv("FC_TEST_MYSQL_DSN")
+	dsn := os.Getenv("REWIND_TEST_MYSQL_DSN")
 	if dsn == "" {
-		t.Skip("set FC_TEST_MYSQL_DSN to an isolated catalog database")
+		t.Skip("set REWIND_TEST_MYSQL_DSN to an isolated catalog database")
 	}
 	db, err := sql.Open("mysql", dsn)
 	if err != nil {

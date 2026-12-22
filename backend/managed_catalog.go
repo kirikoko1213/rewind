@@ -85,10 +85,10 @@ type managedCatalog struct {
 }
 
 func loadManagedCatalog(ctx context.Context, dsn string) (*managedCatalog, error) {
-	bucket := os.Getenv("FC_OSS_BUCKET")
-	region := strings.TrimPrefix(strings.TrimSpace(os.Getenv("FC_OSS_REGION")), "oss-")
+	bucket := os.Getenv("REWIND_OSS_BUCKET")
+	region := strings.TrimPrefix(strings.TrimSpace(os.Getenv("REWIND_OSS_REGION")), "oss-")
 	if bucket == "" || region == "" {
-		return nil, errors.New("configure FC_OSS_BUCKET and FC_OSS_REGION with FC_CATALOG_MYSQL_DSN")
+		return nil, errors.New("configure REWIND_OSS_BUCKET and REWIND_OSS_REGION with REWIND_CATALOG_MYSQL_DSN")
 	}
 	provider := credentials.NewEnvironmentVariableCredentialsProvider()
 	if _, err := provider.GetCredentials(ctx); err != nil {
@@ -107,13 +107,13 @@ func loadManagedCatalog(ctx context.Context, dsn string) (*managedCatalog, error
 		}
 		return oss.NewClient(config), nil
 	}
-	upload, err := newClient(os.Getenv("FC_OSS_ENDPOINT"), os.Getenv("FC_OSS_USE_CNAME"))
+	upload, err := newClient(os.Getenv("REWIND_OSS_ENDPOINT"), os.Getenv("REWIND_OSS_USE_CNAME"))
 	if err != nil {
 		return nil, err
 	}
 	download := upload
-	if endpoint := os.Getenv("FC_OSS_DOWNLOAD_ENDPOINT"); endpoint != "" {
-		download, err = newClient(endpoint, os.Getenv("FC_OSS_DOWNLOAD_USE_CNAME"))
+	if endpoint := os.Getenv("REWIND_OSS_DOWNLOAD_ENDPOINT"); endpoint != "" {
+		download, err = newClient(endpoint, os.Getenv("REWIND_OSS_DOWNLOAD_USE_CNAME"))
 		if err != nil {
 			return nil, err
 		}
@@ -121,7 +121,7 @@ func loadManagedCatalog(ctx context.Context, dsn string) (*managedCatalog, error
 
 	config, err := mysql.ParseDSN(dsn)
 	if err != nil {
-		return nil, errors.New("FC_CATALOG_MYSQL_DSN is invalid")
+		return nil, errors.New("REWIND_CATALOG_MYSQL_DSN is invalid")
 	}
 	config.Timeout, config.ReadTimeout, config.WriteTimeout = 5*time.Second, 10*time.Second, 10*time.Second
 	if config.Params == nil {

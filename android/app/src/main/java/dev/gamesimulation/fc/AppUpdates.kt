@@ -18,7 +18,7 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.security.MessageDigest
 
-private const val UpdateAppKey = "fc-android"
+private const val UpdateAppKey = "rewind-android"
 private const val UpdateDownloadHost = "oss.kinokoko.online"
 private const val MaxApkBytes = 512L * 1024 * 1024
 private val DownloadPath = Regex("/service/updates/download/[a-z0-9][a-z0-9._~-]*")

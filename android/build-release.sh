@@ -8,11 +8,11 @@ if [[ -f release.env ]]; then
     set +a
 fi
 
-: "${FC_ANDROID_KEYSTORE:?请在 android/release.env 配置正式版签名文件}"
-: "${FC_ANDROID_KEYSTORE_PASSWORD:?请配置签名文件密码}"
-: "${FC_ANDROID_KEY_ALIAS:?请配置签名密钥别名}"
-: "${FC_ANDROID_KEY_PASSWORD:?请配置签名密钥密码}"
-: "${FC_CLOUD_BASE_URL:?请在 android/release.env 配置游戏后端地址}"
+: "${REWIND_ANDROID_KEYSTORE:?请在 android/release.env 配置正式版签名文件}"
+: "${REWIND_ANDROID_KEYSTORE_PASSWORD:?请配置签名文件密码}"
+: "${REWIND_ANDROID_KEY_ALIAS:?请配置签名密钥别名}"
+: "${REWIND_ANDROID_KEY_PASSWORD:?请配置签名密钥密码}"
+: "${REWIND_CLOUD_BASE_URL:?请在 android/release.env 配置游戏后端地址}"
 
 ./gradlew :app:assembleRelease "$@"
 printf '正式版 APK 位于 android/app/build/outputs/apk/release/app-release.apk\n'

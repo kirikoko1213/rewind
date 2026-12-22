@@ -328,11 +328,12 @@ private fun Library(
     val busy = loading || downloading != null
     Column(Modifier.fillMaxSize().widthIn(max = 720.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("FC 游戏库", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
+            Text("Rewind", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f))
             TextButton(onClick = refresh, enabled = !busy) { Text("刷新") }
             TextButton(onClick = settings, enabled = !busy) { Text("账号") }
         }
+        Text("FC", style = MaterialTheme.typography.titleMedium)
         if (busy || (catalog == null && catalogError == null)) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
         }

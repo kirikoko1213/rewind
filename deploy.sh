@@ -2,7 +2,7 @@
 set -euo pipefail
 
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
-env_file="${FC_DEPLOY_ENV:-deploy/.env}"
+env_file="${REWIND_DEPLOY_ENV:-deploy/.env}"
 if [[ ! -f "$env_file" ]]; then
     printf '请先复制 deploy/.env.example 到 %s 并填写部署配置。\n' "$env_file" >&2
     exit 1
