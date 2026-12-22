@@ -57,7 +57,7 @@ private data class ControlViewport(val width: Float, val height: Float) {
 @Composable
 internal fun LandscapePlayer(
     game: Game, emulator: Emulator, layout: ControlLayout, canEdit: Boolean, editing: Boolean,
-    saves: () -> Unit, leave: () -> Unit, edit: () -> Unit, discard: () -> Unit,
+    saves: () -> Unit, cheats: () -> Unit, leave: () -> Unit, edit: () -> Unit, discard: () -> Unit,
     update: (TouchKey, (KeyPlacement) -> KeyPlacement) -> Unit, lock: () -> Unit,
 ) {
     Box(Modifier.fillMaxSize().background(Color.Black)) {
@@ -72,7 +72,7 @@ internal fun LandscapePlayer(
             } else {
                 val headerWidth = minOf(maxWidth, (maxHeight * emulator.videoAspectRatio.toFloat() + 82.dp)
                     .coerceAtLeast(288.dp))
-                PlayerHeader(game, saves, leave, edit.takeIf { canEdit },
+                PlayerHeader(game, saves, cheats, leave, edit.takeIf { canEdit },
                     Modifier.align(Alignment.TopCenter).width(headerWidth))
                 TouchKey.entries.forEach { key ->
                     val bounds = viewport.bounds(key, layout[key])
@@ -84,7 +84,9 @@ internal fun LandscapePlayer(
 }
 
 @Composable
-private fun PlayerHeader(game: Game, saves: () -> Unit, leave: () -> Unit, edit: (() -> Unit)?, modifier: Modifier) {
+private fun PlayerHeader(
+    game: Game, saves: () -> Unit, cheats: () -> Unit, leave: () -> Unit, edit: (() -> Unit)?, modifier: Modifier,
+) {
     val colors = ButtonDefaults.textButtonColors(containerColor = KeyFill, contentColor = KeyLabel)
     Row(
         modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
@@ -96,6 +98,7 @@ private fun PlayerHeader(game: Game, saves: () -> Unit, leave: () -> Unit, edit:
             .background(KeyFill, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
             color = KeyLabel, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (edit != null) TextButton(onClick = edit, colors = colors) { Text("键位") }
+        TextButton(onClick = cheats, colors = colors) { Text("金手指") }
         TextButton(onClick = saves, colors = colors) { Text("存档") }
     }
 }

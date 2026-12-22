@@ -63,4 +63,8 @@ FCEUmm 固定提交记录在 [native/fceumm.commit](native/fceumm.commit)，对�
 [Libretro FCEUmm](https://github.com/libretro/libretro-fceumm)。
 上游版权和 GPLv2 文本随源码保留，见 [Authors](native/fceumm/Authors) 和 [Copying](native/fceumm/Copying)。
 
-第一版使用触屏操作，PC 端待实现，EmuCheat `.cht` 导入等样本到位后接入。
+游戏内「金手指 → 导入 .cht」支持 EmuCheat FC 文件，兼容带 BOM 的 UTF-16、UTF-8 和 GB18030。
+每行读取等号右侧的写入序列，多段可以用分号连接。导入结果按 ROM 指纹存在本机，新增条目默认关闭。
+启用后模拟器每帧写入工作 RAM 或卡带存档 RAM，关闭后停止写入。
+
+安卓版使用触屏操作，PC 端待实现。

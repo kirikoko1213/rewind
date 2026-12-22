@@ -3,6 +3,7 @@ package dev.gamesimulation.fc
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Base64
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.InputStream
@@ -117,6 +118,35 @@ internal class GameStore(private val context: Context) {
         atomicWrite(game.rom, bytes)
         writeGame(game)
         return game
+    }
+
+    fun readCheats(game: Game): List<Cheat> = synchronized(fileLock) {
+        val file = File(game.rom.parentFile, "cheats.json")
+        if (!file.exists() && !File(file.path + ".bak").exists()) return@synchronized emptyList()
+        val data = AtomicFile(file).openRead().use { it.readLimited(1024 * 1024) }
+        val saved = JSONArray(data.toString(Charsets.UTF_8))
+        require(saved.length() <= MaxCheatEntries) { "金手指配置超出大小限制" }
+        List(saved.length()) { index ->
+            val entry = saved.getJSONObject(index)
+            val writes = entry.getJSONArray("writes")
+            require(writes.length() in 1..MaxWritesPerCheat) { "金手指配置无效" }
+            Cheat(entry.getString("group"), entry.getString("title"), List(writes.length()) {
+                val packed = writes.getInt(it)
+                CheatWrite(packed ushr 8, packed and 255)
+            }, entry.getBoolean("enabled"))
+        }
+    }
+
+    fun writeCheats(game: Game, cheats: List<Cheat>) {
+        require(cheats.size <= MaxCheatEntries) { "金手指最多保存 $MaxCheatEntries 项" }
+        val saved = JSONArray()
+        for (entry in cheats) {
+            val writes = JSONArray()
+            entry.writes.forEach { writes.put(it.packed) }
+            saved.put(JSONObject().put("group", entry.group).put("title", entry.title)
+                .put("enabled", entry.enabled).put("writes", writes))
+        }
+        atomicWrite(File(game.rom.parentFile, "cheats.json"), saved.toString().toByteArray())
     }
 
     fun markPlayed(game: Game) = writeGame(game.copy(lastPlayed = System.currentTimeMillis()))

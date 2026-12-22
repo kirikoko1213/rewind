@@ -66,3 +66,14 @@ JNIEXPORT jboolean JNICALL JNI_METHOD(writeSave)(JNIEnv *env, UNUSED jobject sel
     (*env)->ReleaseByteArrayElements(env, bytes, data, JNI_ABORT);
     return ok;
 }
+
+JNIEXPORT jboolean JNICALL JNI_METHOD(setCheats)(JNIEnv *env, UNUSED jobject self, jintArray writes) {
+    jsize count = (*env)->GetArrayLength(env, writes);
+    if (count == 0) return fc_set_cheats(NULL, 0);
+    if (count > FC_MAX_CHEAT_WRITES) return JNI_FALSE;
+    jint *values = (*env)->GetIntArrayElements(env, writes, NULL);
+    if (!values) return JNI_FALSE;
+    bool ok = fc_set_cheats(values, (size_t)count);
+    (*env)->ReleaseIntArrayElements(env, writes, values, JNI_ABORT);
+    return ok;
+}

@@ -8,6 +8,8 @@ static uint16_t input_mask;
 static uint32_t frame[FC_WIDTH * FC_HEIGHT];
 static int16_t *audio_output;
 static size_t audio_count;
+static int32_t cheat_writes[FC_MAX_CHEAT_WRITES];
+static size_t cheat_count;
 
 static bool environment(unsigned cmd, void *data) {
     switch (cmd) {
@@ -109,9 +111,43 @@ bool fc_open(const void *rom, size_t size, struct retro_system_av_info *av) {
 
 void fc_close(void) {
     if (!loaded) return;
+    cheat_count = 0;
     retro_unload_game();
     retro_deinit();
     loaded = false;
+}
+
+bool fc_set_cheats(const int32_t *writes, size_t count) {
+    if (!loaded || count > FC_MAX_CHEAT_WRITES || (count && !writes)) return false;
+    size_t work_size = retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM);
+    size_t cart_size = retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
+    for (size_t i = 0; i < count; ++i) {
+        if (writes[i] < 0 || (writes[i] >> 8) >= FC_MAX_CHEAT_WRITES) return false;
+        size_t offset = (size_t)(writes[i] >> 8);
+        if (offset < FC_WORK_RAM_BYTES ? offset >= work_size : offset - FC_WORK_RAM_BYTES >= cart_size)
+            return false;
+    }
+    if (count) memcpy(cheat_writes, writes, count * sizeof(*writes));
+    cheat_count = count;
+    return true;
+}
+
+static void apply_cheats(void) {
+    if (!cheat_count) return;
+    uint8_t *work = retro_get_memory_data(RETRO_MEMORY_SYSTEM_RAM);
+    uint8_t *cart = retro_get_memory_data(RETRO_MEMORY_SAVE_RAM);
+    size_t work_size = retro_get_memory_size(RETRO_MEMORY_SYSTEM_RAM);
+    size_t cart_size = retro_get_memory_size(RETRO_MEMORY_SAVE_RAM);
+    for (size_t i = 0; i < cheat_count; ++i) {
+        uint32_t packed = (uint32_t)cheat_writes[i];
+        size_t offset = packed >> 8;
+        if (offset < FC_WORK_RAM_BYTES) {
+            if (work && offset < work_size) work[offset] = (uint8_t)packed;
+        } else {
+            offset -= FC_WORK_RAM_BYTES;
+            if (cart && offset < cart_size) cart[offset] = (uint8_t)packed;
+        }
+    }
 }
 
 size_t fc_frame(uint16_t buttons, uint32_t *rgba, size_t stride, int16_t *audio) {
@@ -119,6 +155,7 @@ size_t fc_frame(uint16_t buttons, uint32_t *rgba, size_t stride, int16_t *audio)
     input_mask = buttons;
     audio_output = audio;
     audio_count = 0;
+    apply_cheats();
     retro_run();
     if (rgba) {
         for (unsigned y = 0; y < FC_HEIGHT; ++y)

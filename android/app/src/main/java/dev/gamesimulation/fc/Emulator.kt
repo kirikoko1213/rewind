@@ -22,6 +22,7 @@ internal object NativeCore {
     external fun frame(buttons: Int, bitmap: Bitmap, audio: ShortArray): Int
     external fun readSave(state: Boolean): ByteArray?
     external fun writeSave(state: Boolean, bytes: ByteArray): Boolean
+    external fun setCheats(writes: IntArray): Boolean
 }
 
 internal object Buttons {
@@ -58,6 +59,7 @@ internal class Emulator(
         private set
 
     private var game: Game? = null
+    private var cheats: List<Cheat> = emptyList()
     private var track: AudioTrack? = null
     private var playing = false
     private var shouldPlay = false
@@ -100,6 +102,12 @@ internal class Emulator(
                     }
                 }.onFailure { notify(it.message ?: "读取卡带存档失败") }
                 if (resume) restoreAutosave(selected)
+                runCatching {
+                    val saved = store.readCheats(selected)
+                    // Keep imported entries available for editing even if their active addresses fail.
+                    cheats = saved
+                    check(NativeCore.setCheats(enabledWrites(saved))) { "已启用的金手指超出卡带 RAM 范围" }
+                }.onFailure { notify(it.message ?: "读取金手指失败") }
                 track = createAudio(timing[1].toInt())
                 store.markPlayed(selected)
                 frameNumber = 0
@@ -124,6 +132,38 @@ internal class Emulator(
                 if (saveOnPause && frameNumber > 0) saveAuto()
             }
         }
+    }
+
+    fun getCheats(onReady: (List<Cheat>) -> Unit) {
+        worker.post {
+            val current = cheats
+            main.post { onReady(current) }
+        }
+    }
+
+    fun updateCheats(selected: Game, entries: List<Cheat>, onDone: (Result<Unit>) -> Unit) {
+        worker.post {
+            val result = runCatching {
+                check(game?.id == selected.id) { "当前运行的游戏已更换" }
+                check(NativeCore.setCheats(enabledWrites(entries))) { "该条目的地址超出此卡带可写 RAM 范围" }
+                try {
+                    store.writeCheats(selected, entries)
+                    cheats = entries
+                } catch (failure: Exception) {
+                    NativeCore.setCheats(enabledWrites(cheats))
+                    throw failure
+                }
+            }
+            main.post { onDone(result) }
+        }
+    }
+
+    private fun enabledWrites(entries: List<Cheat>): IntArray {
+        val writes = linkedMapOf<Int, Int>()
+        for (entry in entries) if (entry.enabled) {
+            entry.writes.forEach { writes[it.offset] = it.packed }
+        }
+        return writes.values.toIntArray()
     }
 
     fun save(slot: String, onDone: (Boolean) -> Unit) {
@@ -231,6 +271,7 @@ internal class Emulator(
         track = null
         NativeCore.close()
         game = null
+        cheats = emptyList()
         frameNumber = 0
     }
 

@@ -95,6 +95,7 @@ class MainActivity : ComponentActivity() {
         var catalogError by remember { mutableStateOf<String?>(null) }
         var refresh by remember { mutableIntStateOf(0) }
         var saveMenu by remember { mutableStateOf(false) }
+        var cheatMenu by remember { mutableStateOf(false) }
         val layoutStore = remember { ControlLayoutStore(this) }
         var lockedLayout by remember { mutableStateOf(layoutStore.load()) }
         var draftLayout by remember { mutableStateOf<ControlLayout?>(null) }
@@ -106,6 +107,7 @@ class MainActivity : ComponentActivity() {
         fun leave() {
             emulator.leave()
             saveMenu = false
+            cheatMenu = false
             draftLayout = null
             selected = null
             games = store.games()
@@ -162,8 +164,8 @@ class MainActivity : ComponentActivity() {
         }
 
         val editingLayout = draftLayout != null
-        LaunchedEffect(active, selected, saveMenu, editingLayout) {
-            emulator.setPlaying(active && selected != null && !saveMenu && !editingLayout)
+        LaunchedEffect(active, selected, saveMenu, cheatMenu, editingLayout) {
+            emulator.setPlaying(active && selected != null && !saveMenu && !cheatMenu && !editingLayout)
         }
         LaunchedEffect(turbo) {
             emulator.turboHz = turbo
@@ -180,6 +182,7 @@ class MainActivity : ComponentActivity() {
             when {
                 editingLayout -> draftLayout = null
                 saveMenu -> saveMenu = false
+                cheatMenu -> cheatMenu = false
                 else -> saveMenu = true
             }
         }
@@ -200,6 +203,7 @@ class MainActivity : ComponentActivity() {
                     canEdit = lockedLayout == null,
                     editing = draft != null,
                     saves = { saveMenu = true },
+                    cheats = { cheatMenu = true },
                     leave = ::leave,
                     edit = { draftLayout = ControlLayout.Default },
                     discard = { draftLayout = null },
@@ -224,9 +228,13 @@ class MainActivity : ComponentActivity() {
             }
         }
         selected?.takeIf { saveMenu }?.let { game ->
-            SavesDialog(game, store, emulator, turbo, { turbo = it }, { saveMenu = false }, ::leave) {
-                message = it
-            }
+            SavesDialog(
+                game, store, emulator, turbo, { turbo = it }, { saveMenu = false }, ::leave,
+                { saveMenu = false; cheatMenu = true },
+            ) { message = it }
+        }
+        selected?.takeIf { cheatMenu }?.let { game ->
+            CheatsDialog(game, emulator) { cheatMenu = false }
         }
         if (cloudSettings) CloudSettings(cloudProfile, store, { cloudSettings = false }) { profile ->
             cloudProfile = profile
@@ -301,7 +309,8 @@ private fun Library(
 @Composable
 private fun SavesDialog(
     game: Game, store: GameStore, emulator: Emulator, turbo: Int,
-    setTurbo: (Int) -> Unit, close: () -> Unit, leave: () -> Unit, report: (String) -> Unit,
+    setTurbo: (Int) -> Unit, close: () -> Unit, leave: () -> Unit, cheats: () -> Unit,
+    report: (String) -> Unit,
 ) {
     var generation by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
@@ -356,7 +365,12 @@ private fun SavesDialog(
             }
         },
         confirmButton = { TextButton(onClick = close, enabled = !busy) { Text("返回游戏") } },
-        dismissButton = { TextButton(onClick = leave, enabled = !busy) { Text("返回游戏库") } })
+        dismissButton = {
+            Row {
+                TextButton(onClick = leave, enabled = !busy) { Text("返回游戏库") }
+                TextButton(onClick = cheats, enabled = !busy) { Text("金手指") }
+            }
+        })
     confirm?.let { slot ->
         AlertDialog(onDismissRequest = { confirm = null }, title = { Text("覆盖 ${slotLabel(slot)}？") },
             confirmButton = { TextButton(onClick = { confirm = null; save(slot) }) { Text("覆盖") } },
