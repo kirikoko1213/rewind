@@ -1,0 +1,268 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"database/sql"
+	"embed"
+	"errors"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
+	"log"
+	"mime/multipart"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/aliyun/alibabacloud-oss-go-sdk-v2/oss"
+	"github.com/go-sql-driver/mysql"
+	_ "golang.org/x/image/webp"
+)
+
+//go:embed admin/*
+var adminAssets embed.FS
+
+const maxCover = 5 * 1024 * 1024
+
+func (s service) adminAuth(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if s.managed == nil || s.adminToken == "" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		user, password, ok := r.BasicAuth()
+		expected, actual := sha256.Sum256([]byte(s.adminToken)), sha256.Sum256([]byte(password))
+		if !ok || user != "admin" || subtle.ConstantTimeCompare(expected[:], actual[:]) != 1 {
+			w.Header().Set("WWW-Authenticate", `Basic realm="FC catalog", charset="UTF-8"`)
+			fail(w, 401, "需要管理员身份")
+			return
+		}
+		if r.Method == http.MethodPost && r.Header.Get("X-FC-Admin") != "1" {
+			fail(w, 403, "该请求只能从管理页提交")
+			return
+		}
+		next(w, r)
+	}
+}
+
+func adminAsset(name, contentType string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		data, err := adminAssets.ReadFile("admin/" + name)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", contentType)
+		w.Write(data)
+	}
+}
+
+func (s service) registerAdmin(mux *http.ServeMux) {
+	mux.HandleFunc("GET /admin", s.adminAuth(adminAsset("index.html", "text/html; charset=utf-8")))
+	mux.HandleFunc("GET /admin/style.css", s.adminAuth(adminAsset("style.css", "text/css; charset=utf-8")))
+	mux.HandleFunc("GET /admin/app.js", s.adminAuth(adminAsset("app.js", "text/javascript; charset=utf-8")))
+	mux.HandleFunc("GET /admin/api/games", s.adminAuth(func(w http.ResponseWriter, r *http.Request) {
+		games, err := s.managed.list(r.Context(), false)
+		if err != nil {
+			catalogFailure(w, err)
+			return
+		}
+		writeJSON(w, 200, map[string][]managedGame{"games": games})
+	}))
+	mux.HandleFunc("POST /admin/api/games", s.adminAuth(s.adminSave))
+	mux.HandleFunc("POST /admin/api/cheats/preview", s.adminAuth(adminPreview))
+	mux.HandleFunc("GET /admin/api/games/{id}/cover", s.adminAuth(func(w http.ResponseWriter, r *http.Request) {
+		if !gameIDPattern.MatchString(r.PathValue("id")) {
+			fail(w, 404, "cover not found")
+			return
+		}
+		var key string
+		err := s.managed.db.QueryRowContext(r.Context(), "SELECT cover_key FROM fc_catalog_games WHERE id=?", r.PathValue("id")).Scan(&key)
+		s.redirectCatalogAsset(w, r, key, err)
+	}))
+}
+
+func catalogFailure(w http.ResponseWriter, err error) {
+	var storageErr *oss.ServiceError
+	var dbErr *mysql.MySQLError
+	var operationErr *oss.OperationError
+	switch {
+	case errors.As(err, &storageErr):
+		log.Printf("catalog OSS request failed: HTTP %d, code %q, request %q", storageErr.StatusCode, storageErr.Code, storageErr.RequestID)
+	case errors.As(err, &operationErr):
+		log.Printf("catalog OSS operation %s failed: %T", operationErr.Operation(), operationErr.Unwrap())
+	case errors.As(err, &dbErr):
+		log.Printf("catalog MySQL operation failed: error %d", dbErr.Number)
+	default:
+		log.Printf("catalog request failed: %T", err)
+	}
+	fail(w, 500, "目录服务操作失败，请检查 MySQL 或 OSS 配置")
+}
+
+func uploadBytes(form *multipart.Form, key string, limit int) ([]byte, error) {
+	files := form.File[key]
+	if len(files) == 0 {
+		return nil, nil
+	}
+	if len(files) != 1 || files[0].Size == 0 || files[0].Size > int64(limit) {
+		return nil, errors.New("文件为空、重复上传或超过大小限制")
+	}
+	file, err := files[0].Open()
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > limit {
+		return nil, errors.New("文件超过大小限制")
+	}
+	return data, nil
+}
+
+func validateNES(data []byte) bool {
+	if len(data) < 16 || len(data) > maxROM || !bytes.HasPrefix(data, []byte("NES\x1a")) {
+		return false
+	}
+	prg, chr := uint64(data[4])*16384, uint64(data[5])*8192
+	if data[7]&12 == 8 {
+		size := func(low, high byte, unit uint64) uint64 {
+			if high != 15 {
+				return (uint64(high)<<8 | uint64(low)) * unit
+			}
+			if low>>2 >= 26 {
+				return maxROM + 1
+			}
+			return uint64(2*(low&3)+1) << (low >> 2)
+		}
+		prg, chr = size(data[4], data[9]&15, 16384), size(data[5], data[9]>>4, 8192)
+	}
+	extra := uint64(16)
+	if data[6]&4 != 0 {
+		extra += 512
+	}
+	return prg > 0 && prg+chr+extra <= uint64(len(data))
+}
+
+func coverFormat(data []byte) (string, string, error) {
+	cfg, name, err := image.DecodeConfig(bytes.NewReader(data))
+	if err != nil || cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 4096 || cfg.Height > 4096 {
+		return "", "", errors.New("封面需使用尺寸不超过 4096×4096 的 PNG、JPEG 或 WebP")
+	}
+	if _, _, err := image.Decode(bytes.NewReader(data)); err != nil {
+		return "", "", errors.New("封面图片无法解码")
+	}
+	switch name {
+	case "png":
+		return ".png", "image/png", nil
+	case "jpeg":
+		return ".jpg", "image/jpeg", nil
+	case "webp":
+		return ".webp", "image/webp", nil
+	default:
+		return "", "", errors.New("不支持的封面格式")
+	}
+}
+
+func adminPreview(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxCHT)
+	data, err := io.ReadAll(r.Body)
+	if err != nil {
+		fail(w, 400, "金手指文件超过 128 KiB")
+		return
+	}
+	preview, err := parseCHT(data)
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	writeJSON(w, 200, preview)
+}
+
+func (s service) adminSave(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxROM+maxCover+maxCHT+64*1024)
+	if err := r.ParseMultipartForm(1024 * 1024); err != nil {
+		fail(w, 400, "上传数据无效或超过大小限制")
+		return
+	}
+	defer r.MultipartForm.RemoveAll()
+	edit := managedEdit{
+		id: r.PostForm.Get("id"), title: strings.TrimSpace(r.PostForm.Get("title")),
+		action: r.PostForm.Get("action"),
+	}
+	if edit.title == "" || !utf8.ValidString(edit.title) || utf8.RuneCountInString(edit.title) > 160 ||
+		(edit.action != "save" && edit.action != "publish" && edit.action != "unpublish") {
+		fail(w, 400, "游戏名称或发布操作无效")
+		return
+	}
+	if edit.id != "" {
+		var err error
+		edit.revision, err = strconv.ParseUint(r.PostForm.Get("revision"), 10, 64)
+		if !gameIDPattern.MatchString(edit.id) || err != nil {
+			fail(w, 400, "游戏版本无效")
+			return
+		}
+	}
+	var err error
+	edit.rom, err = uploadBytes(r.MultipartForm, "rom", maxROM)
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	if len(edit.rom) > 0 && !validateNES(edit.rom) {
+		fail(w, 400, "NES 文件无效或已截断")
+		return
+	}
+	edit.cover, err = uploadBytes(r.MultipartForm, "cover", maxCover)
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	if len(edit.cover) > 0 {
+		edit.coverExt, edit.coverType, err = coverFormat(edit.cover)
+		if err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+	}
+	cht, err := uploadBytes(r.MultipartForm, "cht", maxCHT)
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	if len(cht) > 0 {
+		value, err := parseCHT(cht)
+		if err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		edit.cheats = &value
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 75*time.Second)
+	defer cancel()
+	id, err := s.managed.save(ctx, edit)
+	switch {
+	case errors.Is(err, errCatalogConflict), errors.Is(err, errDuplicateROM):
+		fail(w, 409, err.Error())
+	case errors.Is(err, errMissingROM):
+		fail(w, 400, err.Error())
+	case errors.Is(err, sql.ErrNoRows):
+		fail(w, 404, "游戏不存在")
+	case err != nil:
+		catalogFailure(w, err)
+	default:
+		writeJSON(w, 200, map[string]string{"gameId": id})
+	}
+}

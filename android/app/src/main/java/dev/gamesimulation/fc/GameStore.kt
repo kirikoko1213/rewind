@@ -34,7 +34,38 @@ internal fun InputStream.readLimited(limit: Int): ByteArray {
     return output.toByteArray()
 }
 
-internal data class Game(val id: String, val title: String, val rom: File, val lastPlayed: Long)
+internal data class Game(
+    val id: String, val title: String, val rom: File, val lastPlayed: Long,
+    val coverSha256: String = "",
+)
+
+internal fun decodeCheatEntries(saved: JSONArray): List<Cheat> {
+    require(saved.length() <= MaxCheatEntries) { "金手指配置超出大小限制" }
+    return List(saved.length()) { index ->
+        val entry = saved.getJSONObject(index)
+        val writes = entry.getJSONArray("writes")
+        require(writes.length() in 1..MaxWritesPerCheat) { "金手指配置无效" }
+        Cheat(entry.getString("group"), entry.getString("title"), List(writes.length()) {
+            val packed = writes.getInt(it)
+            CheatWrite(packed ushr 8, packed and 255)
+        }, entry.optBoolean("enabled"))
+    }
+}
+
+private fun encodeCheatEntries(entries: List<Cheat>): JSONArray = JSONArray().apply {
+    for (entry in entries) {
+        val writes = JSONArray()
+        entry.writes.forEach { writes.put(it.packed) }
+        put(JSONObject().put("group", entry.group).put("title", entry.title)
+            .put("enabled", entry.enabled).put("writes", writes))
+    }
+}
+
+private data class CheatSettings(
+    val entries: List<Cheat> = emptyList(),
+    val cloudRevision: String = "",
+    val cloudOwned: List<Cheat> = emptyList(),
+)
 
 internal data class SaveInfo(
     val id: String,
@@ -104,7 +135,8 @@ internal class GameStore(private val context: Context) {
             val metadata = JSONObject(AtomicFile(File(folder, "game.json")).readFully().toString(Charsets.UTF_8))
             val rom = File(folder, "game.nes")
             check(rom.isFile)
-            Game(folder.name, metadata.getString("title"), rom, metadata.optLong("lastPlayed"))
+            Game(folder.name, metadata.getString("title"), rom, metadata.optLong("lastPlayed"),
+                metadata.optString("coverSha256"))
         }.getOrNull()
     }.sortedWith(compareByDescending<Game> { it.lastPlayed }.thenBy { it.title })
 
@@ -112,40 +144,79 @@ internal class GameStore(private val context: Context) {
         require(bytes.size == entry.size && bytes.size in 16..MaxRomBytes &&
             bytes.copyOfRange(0, 4).contentEquals(byteArrayOf(0x4e, 0x45, 0x53, 0x1a)) &&
             sha256(bytes) == entry.id) { "下载的游戏校验失败，请重试" }
-        games().firstOrNull { it.id == entry.id }?.let { return it }
+        games().firstOrNull { it.id == entry.id }?.let { return updateMetadata(it, entry) }
         val directory = File(root, entry.id).apply { mkdirs() }
-        val game = Game(entry.id, entry.title, File(directory, "game.nes"), 0)
+        val game = Game(entry.id, entry.title, File(directory, "game.nes"), 0, entry.coverSha256)
         atomicWrite(game.rom, bytes)
         writeGame(game)
         return game
     }
 
-    fun readCheats(game: Game): List<Cheat> = synchronized(fileLock) {
-        val file = File(game.rom.parentFile, "cheats.json")
-        if (!file.exists() && !File(file.path + ".bak").exists()) return@synchronized emptyList()
-        val data = AtomicFile(file).openRead().use { it.readLimited(1024 * 1024) }
-        val saved = JSONArray(data.toString(Charsets.UTF_8))
-        require(saved.length() <= MaxCheatEntries) { "金手指配置超出大小限制" }
-        List(saved.length()) { index ->
-            val entry = saved.getJSONObject(index)
-            val writes = entry.getJSONArray("writes")
-            require(writes.length() in 1..MaxWritesPerCheat) { "金手指配置无效" }
-            Cheat(entry.getString("group"), entry.getString("title"), List(writes.length()) {
-                val packed = writes.getInt(it)
-                CheatWrite(packed ushr 8, packed and 255)
-            }, entry.getBoolean("enabled"))
-        }
+    fun refreshCatalog(entries: List<CatalogGame>): List<Game> = synchronized(fileLock) {
+        val published = entries.associateBy { it.id }
+        games().map { game -> published[game.id]?.let { updateMetadata(game, it) } ?: game }
     }
 
-    fun writeCheats(game: Game, cheats: List<Cheat>) {
-        require(cheats.size <= MaxCheatEntries) { "金手指最多保存 $MaxCheatEntries 项" }
-        val saved = JSONArray()
-        for (entry in cheats) {
-            val writes = JSONArray()
-            entry.writes.forEach { writes.put(it.packed) }
-            saved.put(JSONObject().put("group", entry.group).put("title", entry.title)
-                .put("enabled", entry.enabled).put("writes", writes))
+    private fun updateMetadata(game: Game, info: CatalogGame): Game {
+        val updated = game.copy(title = info.title, coverSha256 = info.coverSha256)
+        if (updated != game) writeGame(updated)
+        return updated
+    }
+
+    fun cover(sha: String): ByteArray? = synchronized(fileLock) {
+        if (!hexId.matches(sha)) return@synchronized null
+        runCatching {
+            AtomicFile(coverFile(sha)).openRead().use { it.readLimited(MaxCoverBytes) }
+        }.getOrNull()
+    }
+
+    fun cacheCover(sha: String, bytes: ByteArray) {
+        require(bytes.size in 1..MaxCoverBytes && sha256(bytes) == sha) { "封面校验失败" }
+        atomicWrite(coverFile(sha), bytes)
+    }
+
+    private fun coverFile(sha: String) = File(File(context.cacheDir, "game-covers").apply { mkdirs() }, sha)
+
+    fun readCheats(game: Game): List<Cheat> = synchronized(fileLock) {
+        readCheatSettings(game).entries
+    }
+
+    fun cloudCheatRevision(game: Game): String = synchronized(fileLock) { readCheatSettings(game).cloudRevision }
+
+    fun writeCheats(game: Game, cheats: List<Cheat>) = synchronized(fileLock) {
+        val existing = runCatching { readCheatSettings(game) }.getOrDefault(CheatSettings())
+        writeCheatSettings(game, existing.copy(entries = cheats))
+    }
+
+    fun syncCloudCheats(game: Game, pack: CloudCheats) = synchronized(fileLock) {
+        val previous = readCheatSettings(game)
+        if (previous.cloudRevision == pack.revision) return@synchronized
+        val local = previous.entries.filterNot { old -> previous.cloudOwned.any { it.sameCode(old) } }
+        val offered = pack.entries.filterNot { cloud -> local.any { it.sameCode(cloud) } }
+        val effective = offered.map { incoming ->
+            incoming.copy(enabled = previous.entries.firstOrNull { it.sameCode(incoming) }?.enabled ?: false)
         }
+        val combined = local + effective
+        writeCheatSettings(game, CheatSettings(combined, pack.revision, offered))
+    }
+
+    private fun readCheatSettings(game: Game): CheatSettings {
+        val file = File(game.rom.parentFile, "cheats.json")
+        if (!file.exists() && !File(file.path + ".bak").exists()) return CheatSettings()
+        val data = AtomicFile(file).openRead().use { it.readLimited(1024 * 1024) }.toString(Charsets.UTF_8)
+        if (data.trimStart().startsWith("[")) return CheatSettings(decodeCheatEntries(JSONArray(data)))
+        val json = JSONObject(data)
+        require(json.getInt("schema") == 1) { "金手指配置版本不受支持" }
+        return CheatSettings(decodeCheatEntries(json.getJSONArray("entries")),
+            json.getString("cloudRevision"), decodeCheatEntries(json.getJSONArray("cloudOwned")))
+    }
+
+    private fun writeCheatSettings(game: Game, settings: CheatSettings) {
+        require(settings.entries.size <= MaxCheatEntries) { "金手指最多保存 $MaxCheatEntries 项" }
+        val saved = JSONObject().put("schema", 1)
+            .put("entries", encodeCheatEntries(settings.entries))
+            .put("cloudRevision", settings.cloudRevision)
+            .put("cloudOwned", encodeCheatEntries(settings.cloudOwned))
         atomicWrite(File(game.rom.parentFile, "cheats.json"), saved.toString().toByteArray())
     }
 
@@ -226,7 +297,8 @@ internal class GameStore(private val context: Context) {
         File(context.filesDir, "cloud-outbox/${profile.scope}").apply { mkdirs() }
 
     private fun writeGame(game: Game) = atomicWrite(File(game.rom.parentFile, "game.json"),
-        JSONObject().put("title", game.title).put("lastPlayed", game.lastPlayed).toString().toByteArray())
+        JSONObject().put("title", game.title).put("lastPlayed", game.lastPlayed)
+            .put("coverSha256", game.coverSha256).toString().toByteArray())
 
     private fun slotFile(game: Game, slot: String): File {
         require(slot in manualSlots || slot in autoSlots || slot == CartridgeSlot)

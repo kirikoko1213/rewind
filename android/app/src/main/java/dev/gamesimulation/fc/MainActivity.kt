@@ -10,6 +10,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -20,6 +22,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -121,19 +125,35 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        fun downloadAndPlay(entry: CatalogGame) {
-            val profile = cloudProfile ?: return
+        fun launchGame(entry: CatalogGame?, cached: Game?, resume: Boolean) {
             if (loading || downloading != null) return
+            val profile = cloudProfile
+            if (entry == null || profile == null) {
+                cached?.let { play(it, resume) }
+                return
+            }
             downloading = entry.id
             scope.launch {
-                val result = withContext(Dispatchers.IO) {
-                    runCatching { store.cacheROM(entry, CloudApi(profile).rom(entry)) }
+                val prepared = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val api = CloudApi(profile)
+                        val game = cached ?: store.cacheROM(entry, api.rom(entry))
+                        if (entry.gameId.isNotEmpty() && store.cloudCheatRevision(game) != entry.cheatRevision) {
+                            store.syncCloudCheats(game, api.cheats(entry))
+                        }
+                        game
+                    }
                 }
                 downloading = null
-                result.onSuccess {
-                    games = store.games()
-                    play(it, true)
-                }.onFailure { message = it.message ?: "下载失败，请重试" }
+                games = store.games()
+                prepared.onSuccess { play(it, resume) }.onFailure {
+                    if (cached != null) {
+                        message = "云端配置暂未更新，已使用本机游戏"
+                        play(cached, resume)
+                    } else {
+                        message = it.message ?: "下载失败，请重试"
+                    }
+                }
             }
         }
 
@@ -142,8 +162,14 @@ class MainActivity : ComponentActivity() {
             catalog = null
             catalogError = null
             if (profile != null) {
-                val result = withContext(Dispatchers.IO) { runCatching { CloudApi(profile).games() } }
-                result.onSuccess { catalog = it }.onFailure { catalogError = it.message ?: "无法读取云端游戏库" }
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val list = CloudApi(profile).games()
+                        list to store.refreshCatalog(list)
+                    }
+                }
+                result.onSuccess { (list, cached) -> catalog = list; games = cached }
+                    .onFailure { catalogError = it.message ?: "无法读取云端游戏库" }
             }
         }
 
@@ -191,8 +217,8 @@ class MainActivity : ComponentActivity() {
             val game = selected
             if (game == null) {
                 Box(Modifier.fillMaxSize().safeContentPadding()) {
-                    Library(games, catalog, catalogError, cloudProfile != null, loading, downloading,
-                        { cloudSettings = true }, { refresh++ }, ::play, ::downloadAndPlay, { cloudGame = it })
+                    Library(games, catalog, catalogError, cloudProfile, store, loading, downloading,
+                        { cloudSettings = true }, { refresh++ }, ::launchGame, { cloudGame = it })
                 }
             } else {
                 val draft = draftLayout
@@ -249,10 +275,11 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun Library(
-    games: List<Game>, catalog: List<CatalogGame>?, catalogError: String?, connected: Boolean,
+    games: List<Game>, catalog: List<CatalogGame>?, catalogError: String?, profile: CloudProfile?, store: GameStore,
     loading: Boolean, downloading: String?, settings: () -> Unit, refresh: () -> Unit,
-    play: (Game, Boolean) -> Unit, download: (CatalogGame) -> Unit, cloudSaves: (Game) -> Unit,
+    play: (CatalogGame?, Game?, Boolean) -> Unit, cloudSaves: (Game) -> Unit,
 ) {
+    val connected = profile != null
     val cached = games.associateBy { it.id }
     val remote = catalog.orEmpty().associateBy { it.id }
     val ids = (cached.keys + remote.keys).toList()
@@ -279,23 +306,28 @@ private fun Library(
                 val game = cached[id]
                 val entry = remote[id]
                 Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
-                    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                        Text(entry?.title ?: game?.title.orEmpty(), style = MaterialTheme.typography.titleMedium,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (game != null) {
-                                TextButton(onClick = { play(game, true) }, enabled = !busy) {
-                                    Text(if (game.lastPlayed > 0) "继续" else "开始游戏")
+                    Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        GameCover(entry?.coverSha256 ?: game?.coverSha256.orEmpty(), entry, profile, store)
+                        Column(Modifier.weight(1f)) {
+                            Text(entry?.title ?: game?.title.orEmpty(), style = MaterialTheme.typography.titleMedium,
+                                maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                                TextButton(onClick = { play(entry, game, true) }, enabled = !busy) {
+                                    Text(when {
+                                        downloading == id -> "准备中…"
+                                        game != null && game.lastPlayed > 0 -> "继续"
+                                        else -> "开始游戏"
+                                    }, maxLines = 1)
                                 }
-                                if (game.lastPlayed > 0) {
-                                    TextButton(onClick = { play(game, false) }, enabled = !busy) { Text("重新开始") }
+                                if (game != null && game.lastPlayed > 0) {
+                                    TextButton(onClick = { play(entry, game, false) }, enabled = !busy) {
+                                        Text("重新开始", maxLines = 1)
+                                    }
                                 }
-                                if (connected) {
-                                    TextButton(onClick = { cloudSaves(game) }, enabled = !busy) { Text("云端记录") }
-                                }
-                            } else if (entry != null) {
-                                TextButton(onClick = { download(entry) }, enabled = !busy) {
-                                    Text(if (downloading == id) "下载中…" else "开始游戏")
+                                if (connected && game != null) {
+                                    TextButton(onClick = { cloudSaves(game) }, enabled = !busy) {
+                                        Text("云端记录", maxLines = 1)
+                                    }
                                 }
                             }
                         }
@@ -303,6 +335,33 @@ private fun Library(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun GameCover(hash: String, entry: CatalogGame?, profile: CloudProfile?, store: GameStore) {
+    val cover by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, hash, entry?.id, profile) {
+        value = null
+        if (hash.isEmpty()) return@produceState
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                val bytes = store.cover(hash) ?: if (entry != null && profile != null) {
+                    CloudApi(profile).cover(entry).also { store.cacheCover(hash, it) }
+                } else return@runCatching null
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                var sample = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 512) sample *= 2
+                val options = BitmapFactory.Options().apply { inSampleSize = sample }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
+            }.getOrNull()
+        }
+    }
+    val modifier = Modifier.size(60.dp).clip(RoundedCornerShape(6.dp))
+    val image = cover
+    if (image != null) Image(image, contentDescription = "游戏封面", modifier = modifier, contentScale = ContentScale.Crop)
+    else Box(modifier.background(Ink), contentAlignment = Alignment.Center) {
+        Text("FC", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
     }
 }
 

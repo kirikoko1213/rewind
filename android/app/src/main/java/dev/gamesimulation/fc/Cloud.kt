@@ -46,7 +46,14 @@ internal data class CloudProfile(val endpoint: String, val token: String) {
     }
 }
 
-internal data class CatalogGame(val id: String, val title: String, val size: Int)
+internal data class CatalogGame(
+    val id: String, val title: String, val size: Int,
+    val gameId: String = "", val coverSha256: String = "", val cheatRevision: String = "",
+)
+
+internal data class CloudCheats(val revision: String, val entries: List<Cheat>)
+
+internal const val MaxCoverBytes = 5 * 1024 * 1024
 
 internal class CloudApi(private val profile: CloudProfile) {
     fun check() { request("/v1/account") }
@@ -58,12 +65,31 @@ internal class CloudApi(private val profile: CloudProfile) {
             val id = item.getString("id")
             val size = item.getInt("size")
             require(id.matches(Regex("[0-9a-f]{64}")) && size in 16..MaxRomBytes) { "云端游戏目录无效" }
-            CatalogGame(id, item.getString("title"), size)
+            val gameId = item.optString("gameId")
+            val cover = item.optString("coverSha256")
+            val cheats = item.optString("cheatRevision")
+            require(gameId.isEmpty() || gameId.matches(Regex("[0-9a-f]{32}"))) { "云端游戏 ID 无效" }
+            require(listOf(cover, cheats).all { it.isEmpty() || it.matches(Regex("[0-9a-f]{64}")) }) {
+                "云端游戏资源版本无效"
+            }
+            CatalogGame(id, item.getString("title"), size, gameId, cover, cheats)
         }.distinctBy { it.id }
     }
 
     fun rom(game: CatalogGame): ByteArray =
-        request("/v1/games/${game.id}/rom", limit = game.size, accept = "application/octet-stream")
+        request("/v1/games/${game.id}/rom", limit = game.size, accept = "application/octet-stream", asset = true)
+
+    fun cover(game: CatalogGame): ByteArray =
+        request("/v1/games/${game.id}/cover", limit = MaxCoverBytes, accept = "image/*", asset = true)
+
+    fun cheats(game: CatalogGame): CloudCheats {
+        if (game.cheatRevision.isEmpty()) return CloudCheats("", emptyList())
+        val document = request("/v1/games/${game.id}/cheats", limit = 1024 * 1024)
+        val json = JSONObject(document.toString(Charsets.UTF_8))
+        val revision = json.getString("revision")
+        require(revision == game.cheatRevision) { "金手指版本已更新，请刷新游戏库" }
+        return CloudCheats(revision, decodeCheatEntries(json.getJSONArray("entries")).map { it.copy(enabled = false) })
+    }
 
     fun list(game: Game, slot: String): List<SaveInfo> {
         val document = request("/v1/saves?romSha256=${game.id}&slot=$slot")
@@ -77,6 +103,7 @@ internal class CloudApi(private val profile: CloudProfile) {
 
     private fun request(
         path: String, upload: ByteArray? = null, limit: Int = MaxSaveDocument, accept: String = "application/json",
+        asset: Boolean = false,
     ): ByteArray {
         val connection = URI(profile.endpoint + path).toURL().openConnection() as HttpURLConnection
         try {
@@ -93,11 +120,35 @@ internal class CloudApi(private val profile: CloudProfile) {
                 connection.outputStream.use { it.write(upload) }
             }
             val status = connection.responseCode
+            if (asset && status == 307) {
+                val location = checkNotNull(connection.getHeaderField("Location")) { "下载地址缺失" }
+                return readAsset(location, limit, accept)
+            }
             if (status == 401) error("云端访问令牌无效")
             if (status !in 200..299) error("云端请求失败（$status）")
             return connection.inputStream.use { it.readLimited(limit) }
         } finally {
             connection.disconnect()
+        }
+    }
+
+    private fun readAsset(location: String, limit: Int, accept: String): ByteArray {
+        val uri = URI(location)
+        val debugLocal = BuildConfig.DEBUG && uri.scheme == "http" &&
+            uri.host in setOf("localhost", "127.0.0.1", "10.0.2.2")
+        require((uri.scheme == "https" || debugLocal) && uri.host != null &&
+            uri.rawUserInfo == null && uri.rawFragment == null) { "云端资源的下载地址无效" }
+        val download = uri.toURL().openConnection() as HttpURLConnection
+        try {
+            download.instanceFollowRedirects = false
+            download.connectTimeout = 10_000
+            download.readTimeout = 30_000
+            download.setRequestProperty("Accept", accept)
+            val status = download.responseCode
+            check(status == 200) { "资源下载失败（$status）" }
+            return download.inputStream.use { it.readLimited(limit) }
+        } finally {
+            download.disconnect()
         }
     }
 }

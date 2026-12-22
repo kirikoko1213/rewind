@@ -27,6 +27,33 @@ cd android
 
 ## 启动云端游戏库和存档服务
 
+### Web 管理模式（MySQL + 阿里云 OSS）
+
+准备一个 MySQL 8 数据库和一个私有 OSS Bucket。首次启动会创建 FC 目录的两张表。
+服务端读取下面的环境变量。
+
+| 变量 | 用途 |
+| --- | --- |
+| `FC_CATALOG_MYSQL_DSN` | 目录数据库，例如 `user:password@tcp(host:3306)/game_catalog?tls=true` |
+| `FC_ADMIN_TOKEN` | Web 管理员密码，32–128 位，可用 `openssl rand -hex 32` 生成 |
+| `FC_OSS_BUCKET`、`FC_OSS_REGION` | 私有桶名称和所在地域，例如 `cn-hangzhou` |
+| `OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET` | OSS 服务端凭据；使用临时凭据时再设置 `OSS_SESSION_TOKEN` |
+| `FC_OSS_ENDPOINT`、`FC_OSS_USE_CNAME` | 可选 OSS HTTPS 入口，使用自定义域名时将后者设为 `1` |
+| `FC_OSS_DOWNLOAD_ENDPOINT`、`FC_OSS_DOWNLOAD_USE_CNAME` | 可选的客户端可访问 HTTPS 入口，适用于服务端通过内网上传的部署 |
+| `FC_SYNC_ACCOUNTS` | 现有客户端账号令牌 JSON，例如 `{"player":"一枚单独生成的令牌"}` |
+
+配置后在 `backend/` 执行 `go run .`。服务通过 HTTPS 反向代理开放后，访问 `/admin`，
+使用用户名 `admin` 和管理员密码。新建游戏并填写名称，
+上传 NES、封面和可选的 EmuCheat 文件，检查解析预览后点「发布」。
+已发布游戏的名称、封面和金手指可直接更新。更换 ROM 后通过「发布」明确上架新版本。
+ROM 和封面以内容哈希为对象名上传，下载链接由后端鉴权后签发，有效期为 5 分钟。
+库中草稿和下架游戏可以在管理页继续编辑。MySQL 保存游戏与 ROM 的关联和转译后的金手指。
+
+安卓端使用原有的云端地址和客户端令牌。游戏列表以服务端的名称和封面为准，首次启动时
+下载 ROM 和金手指，校验 ROM 后启动。已缓存游戏可离线继续，配置更新时保留相同条目的开关。
+
+### 本地文件目录模式
+
 用 VS Code 打开仓库根目录，从「终端 → 运行任务」选择「启动 FC 后端」，或在终端运行
 `./backend/run-local.sh`。本地任务沿用手机 USB 测试的地址 `127.0.0.1:18766`、令牌和数据库。
 如果手机重新连接后需要恢复转发，可运行 `adb -d reverse tcp:18766 tcp:18766`。

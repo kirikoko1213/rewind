@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -67,9 +68,11 @@ func (s save) valid(id string) bool {
 }
 
 type service struct {
-	db       *sql.DB
-	catalog  *catalog
-	accounts map[[32]byte]string
+	db         *sql.DB
+	catalog    *catalog
+	managed    *managedCatalog
+	adminToken string
+	accounts   map[[32]byte]string
 }
 
 func parseAccounts(raw string) (map[[32]byte]string, error) {
@@ -129,6 +132,12 @@ func (s service) handler() http.Handler {
 			fail(w, 503, "database unavailable")
 			return
 		}
+		if s.managed != nil {
+			if err := s.managed.db.PingContext(r.Context()); err != nil {
+				fail(w, 503, "catalog database unavailable")
+				return
+			}
+		}
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
 	mux.HandleFunc("GET /v1/account", s.authorize(func(w http.ResponseWriter, _ *http.Request, account string) {
@@ -136,6 +145,9 @@ func (s service) handler() http.Handler {
 	}))
 	mux.HandleFunc("GET /v1/games", s.authorize(s.listGames))
 	mux.HandleFunc("GET /v1/games/{id}/rom", s.authorize(s.downloadGame))
+	mux.HandleFunc("GET /v1/games/{id}/cover", s.authorize(s.managedCover))
+	mux.HandleFunc("GET /v1/games/{id}/cheats", s.authorize(s.managedCheats))
+	s.registerAdmin(mux)
 	mux.HandleFunc("GET /v1/saves", s.authorize(s.list))
 	mux.HandleFunc("GET /v1/saves/{id}", s.authorize(s.get))
 	mux.HandleFunc("PUT /v1/saves/{id}", s.authorize(s.put))
@@ -287,21 +299,33 @@ func run() error {
 		return fmt.Errorf("open SQLite: %w", err)
 	}
 	defer db.Close()
-	games, err := loadCatalog(os.Getenv("FC_ROM_DIR"))
-	if err != nil {
-		return fmt.Errorf("load FC catalog: %w", err)
-	}
-	if games.root != nil {
-		defer games.root.Close()
+	var games *catalog
+	var managed *managedCatalog
+	if dsn := os.Getenv("FC_CATALOG_MYSQL_DSN"); dsn != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		managed, err = loadManagedCatalog(ctx, dsn)
+		cancel()
+		if err != nil {
+			return err
+		}
+		defer managed.db.Close()
+	} else {
+		games, err = loadCatalog(os.Getenv("FC_ROM_DIR"))
+		if err != nil {
+			return fmt.Errorf("load FC catalog: %w", err)
+		}
+		if games.root != nil {
+			defer games.root.Close()
+		}
 	}
 	addr := os.Getenv("FC_SYNC_ADDR")
 	if addr == "" {
 		addr = "127.0.0.1:8080"
 	}
 	server := &http.Server{
-		Addr: addr, Handler: (service{db: db, catalog: games, accounts: accounts}).handler(),
-		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second,
-		WriteTimeout: 25 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10,
+		Addr: addr, Handler: (service{db: db, catalog: games, managed: managed, adminToken: os.Getenv("FC_ADMIN_TOKEN"), accounts: accounts}).handler(),
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 90 * time.Second,
+		WriteTimeout: 95 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10,
 	}
 	log.Printf("FC cloud save service listening on %s", addr)
 	return server.ListenAndServe()

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FC 游戏管理</title>
+  <link rel="stylesheet" href="/admin/style.css">
+  <script defer src="/admin/app.js"></script>
+</head>
+<body>
+  <main>
+    <header class="top">
+      <h1>FC 游戏管理</h1>
+      <button id="create" type="button" class="primary">新建游戏</button>
+    </header>
+    <p id="notice" role="status" hidden></p>
+    <div class="layout">
+      <section class="panel library" aria-labelledby="catalog-title">
+        <header class="panel-head">
+          <h2 id="catalog-title">游戏库</h2>
+          <button id="refresh" type="button" class="quiet">刷新</button>
+        </header>
+        <label for="search" class="sr-only">按名称搜索</label>
+        <input id="search" type="search" placeholder="按名称搜索">
+        <p id="empty" class="muted" hidden></p>
+        <ul id="games"></ul>
+      </section>
+      <section class="panel editor" aria-labelledby="editor-title">
+        <header class="panel-head">
+          <h2 id="editor-title">新建游戏</h2>
+          <span id="game-status" class="status" hidden></span>
+        </header>
+        <form id="editor">
+          <label for="title">游戏名称</label>
+          <input id="title" name="title" required maxlength="160" autocomplete="off">
+          <div class="file-grid">
+            <div class="file">
+              <label for="rom">NES 文件</label>
+              <p id="rom-info" class="muted">最多 32 MiB</p>
+              <input id="rom" name="rom" type="file" accept=".nes,application/octet-stream">
+            </div>
+            <div class="file cover-file">
+              <div>
+                <label for="cover">游戏封面</label>
+                <p class="muted">PNG、JPEG 或 WebP，最多 5 MiB</p>
+                <input id="cover" name="cover" type="file" accept="image/png,image/jpeg,image/webp">
+              </div>
+              <img id="cover-preview" alt="封面预览" hidden>
+            </div>
+          </div>
+          <div class="file cheats">
+            <label for="cht">EmuCheat 金手指</label>
+            <p id="cht-info" class="muted">可选，支持 .cht 文件</p>
+            <input id="cht" name="cht" type="file" accept=".cht">
+            <details id="cheat-preview" hidden>
+              <summary id="cheat-summary"></summary>
+              <p id="cheat-game" class="muted"></p>
+              <ul id="cheat-entries"></ul>
+            </details>
+          </div>
+          <div class="actions">
+            <button id="unpublish" type="submit" value="unpublish" hidden>下架</button>
+            <div class="right">
+              <button id="save" type="submit" value="save">保存</button>
+              <button type="submit" value="publish" class="primary">发布</button>
+            </div>
+          </div>
+        </form>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

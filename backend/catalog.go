@@ -3,7 +3,9 @@ package main
 import (
 	"bytes"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -17,10 +19,13 @@ import (
 const maxROM = 32 * 1024 * 1024
 
 type catalogGame struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	Size  int    `json:"size"`
-	file  string
+	ID            string `json:"id"`
+	Title         string `json:"title"`
+	Size          int    `json:"size"`
+	GameID        string `json:"gameId,omitempty"`
+	CoverSHA      string `json:"coverSha256,omitempty"`
+	CheatRevision string `json:"cheatRevision,omitempty"`
+	file          string
 }
 
 type catalog struct {
@@ -108,7 +113,21 @@ func (c *catalog) readROM(name string) ([]byte, error) {
 	return data, nil
 }
 
-func (s service) listGames(w http.ResponseWriter, _ *http.Request, _ string) {
+func (s service) listGames(w http.ResponseWriter, r *http.Request, _ string) {
+	if s.managed != nil {
+		records, err := s.managed.list(r.Context(), true)
+		if err != nil {
+			catalogFailure(w, err)
+			return
+		}
+		games := make([]catalogGame, 0, len(records))
+		for _, game := range records {
+			games = append(games, catalogGame{ID: game.ROM, Title: game.Title, Size: game.Size,
+				GameID: game.ID, CoverSHA: game.CoverSHA, CheatRevision: game.CheatRevision})
+		}
+		writeJSON(w, 200, map[string][]catalogGame{"games": games})
+		return
+	}
 	games := []catalogGame{}
 	if s.catalog != nil {
 		games = s.catalog.games
@@ -118,6 +137,17 @@ func (s service) listGames(w http.ResponseWriter, _ *http.Request, _ string) {
 
 func (s service) downloadGame(w http.ResponseWriter, r *http.Request, _ string) {
 	id := r.PathValue("id")
+	if s.managed != nil && romPattern.MatchString(id) {
+		var key string
+		err := s.managed.db.QueryRowContext(r.Context(), `SELECT r.object_key FROM fc_catalog_games g
+			JOIN fc_catalog_roms r ON r.sha=g.current_rom WHERE r.sha=? AND g.published`, id).Scan(&key)
+		if errors.Is(err, sql.ErrNoRows) {
+			fail(w, 404, "game not found")
+			return
+		}
+		s.redirectCatalogAsset(w, r, key, err)
+		return
+	}
 	if !romPattern.MatchString(id) || s.catalog == nil {
 		fail(w, http.StatusNotFound, "game not found")
 		return

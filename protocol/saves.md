@@ -41,9 +41,13 @@ PC 可用同一提交和相同核心选项，按双向存档样本确认兼容�
 
 | 请求 | 返回 |
 | --- | --- |
-| `GET /v1/games` | `{"games":[{"id":"…","title":"…","size":24592}]}`，ID 为 ROM 的 SHA-256 |
-| `GET /v1/games/{id}/rom` | 此 ID 对应的原始 `.nes` 字节 |
+| `GET /v1/games` | 已发布游戏，`id` 为 ROM SHA-256，`gameId` 为可跨 ROM 版本的目录 ID；另有 `title`、`size`、可选的 `coverSha256` 和 `cheatRevision` |
+| `GET /v1/games/{id}/rom` | 原始 `.nes` 字节，OSS 模式下返回 307 和短期下载地址 |
+| `GET /v1/games/{id}/cover` | 封面图片的短期 OSS 下载地址 |
+| `GET /v1/games/{id}/cheats` | `{"revision":"…","entries":[…]}`，条目包含 `group`、`title`、`writes` |
 
-客户端在缓存前核对文件大小、ROM 指纹和卡带头。旧的本地游戏和对应存档仍按同一指纹读取。
+客户端访问短期下载地址时只发送资源请求，账号令牌用于后端 API。缓存前核对文件大小、ROM 指纹和卡带头，
+封面按 `coverSha256` 校验。金手指按 FC 线性 RAM 偏移打包，每个 `writes` 元素为 `(offset << 8) | value`；
+云端条目由客户端默认关闭。更名、换封面和更新金手指不改变 ROM 指纹或存档关联。
 
 新机型应新增 `system`、核心和格式定义，已有 FC v1 记录仍以同样的字段和字节表示处理。
