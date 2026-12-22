@@ -9,6 +9,13 @@ export FC_SYNC_ADDR="${FC_SYNC_ADDR:-127.0.0.1:18766}"
 export FC_SYNC_DB="${FC_SYNC_DB:-$PWD/data/usb-play.sqlite}"
 export FC_ROM_DIR="${FC_ROM_DIR:-$PWD/data/roms}"
 
+prepare_debug=false
+case "${1:-}" in
+    --prepare-debug) prepare_debug=true ;;
+    "") ;;
+    *) printf '用法：%s [--prepare-debug]\n' "$0" >&2; exit 2 ;;
+esac
+
 if [[ -z "${FC_SYNC_ACCOUNTS:-}" ]]; then
     token_file=data/usb-test.token
     if [[ ! -f "$token_file" ]]; then
@@ -21,7 +28,7 @@ if [[ -z "${FC_SYNC_ACCOUNTS:-}" ]]; then
     fi
 
     # A previous USB test server may already be serving this account.
-    if [[ "$FC_SYNC_ADDR" =~ ^127\.0\.0\.1:[0-9]+$ ]] && command -v curl >/dev/null &&
+    if [[ "$prepare_debug" == false && "$FC_SYNC_ADDR" =~ ^127\.0\.0\.1:[0-9]+$ ]] && command -v curl >/dev/null &&
         printf 'Authorization: Bearer %s\n' "$token" |
             curl --noproxy '*' --silent --fail --max-time 2 --header @- \
                 "http://$FC_SYNC_ADDR/v1/account" > /dev/null; then
@@ -31,6 +38,13 @@ if [[ -z "${FC_SYNC_ACCOUNTS:-}" ]]; then
 
     printf -v FC_SYNC_ACCOUNTS '{"phone-test":"%s"}' "$token"
     export FC_SYNC_ACCOUNTS
+fi
+
+if [[ "$prepare_debug" == true ]]; then
+    env_file="$(mktemp data/vscode-debug.env.XXXXXX)"
+    printf "FC_SYNC_ACCOUNTS='%s'\n" "${FC_SYNC_ACCOUNTS//$'\n'/ }" > "$env_file"
+    mv -- "$env_file" data/vscode-debug.env
+    exit 0
 fi
 
 printf '游戏目录 %s\n数据库 %s\n' "$FC_ROM_DIR" "$FC_SYNC_DB"

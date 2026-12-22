@@ -1,0 +1,21 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "调试 FC 后端",
+      "type": "go",
+      "request": "launch",
+      "mode": "debug",
+      "program": "${workspaceFolder}/backend",
+      "cwd": "${workspaceFolder}/backend",
+      "preLaunchTask": "准备 FC 后端调试环境",
+      "envFile": "${workspaceFolder}/backend/data/vscode-debug.env",
+      "env": {
+        "FC_SYNC_ADDR": "127.0.0.1:18766",
+        "FC_SYNC_DB": "${workspaceFolder}/backend/data/usb-play.sqlite",
+        "FC_ROM_DIR": "${workspaceFolder}/backend/data/roms"
+      },
+      "output": "${workspaceFolder}/backend/data/fc-sync-debug"
+    }
+  ]
+}

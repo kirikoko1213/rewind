@@ -2,6 +2,14 @@
   "version": "2.0.0",
   "tasks": [
     {
+      "label": "准备 FC 后端调试环境",
+      "type": "process",
+      "command": "bash",
+      "args": ["${workspaceFolder}/backend/run-local.sh", "--prepare-debug"],
+      "problemMatcher": [],
+      "hide": true
+    },
+    {
       "label": "启动 FC 后端",
       "type": "process",
       "command": "bash",
