@@ -25,7 +25,7 @@ PC 可用同一提交和相同核心选项，按双向存档样本确认兼容�
 
 ## 云端接口
 
-`Authorization: Bearer <token>` 识别自建后端配置的账号。不同账号的数据分开保存。
+接口支持 HTTP 和 HTTPS。`Authorization: Bearer <token>` 识别自建后端配置的账号。不同账号的数据分开保存。
 
 | 请求 | 返回 |
 | --- | --- |

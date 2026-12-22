@@ -461,6 +461,7 @@ private fun CloudSettings(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("输入服务地址和访问令牌，连接后可浏览游戏和同步存档。")
                 OutlinedTextField(url, { url = it }, label = { Text("服务地址") }, singleLine = true,
+                    placeholder = { Text("http://192.168.1.10:18766") },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
                 OutlinedTextField(token, { token = it }, label = { Text("访问令牌") }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),

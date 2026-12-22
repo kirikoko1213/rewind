@@ -40,12 +40,12 @@ VS Code 的启动任务、F5 调试和 `./backend/run-local.sh` 都会读取 `ba
 | `FC_ADMIN_TOKEN` | Web 管理员密码。本地启动脚本和 VS Code 调试监听回环地址时可用 1–128 位，部署时要求 32–128 位。支持字母、数字、下划线和连字符 |
 | `FC_OSS_BUCKET`、`FC_OSS_REGION` | 私有桶名称和所在地域，例如 `cn-hangzhou` |
 | `OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET` | OSS 服务端凭据；使用临时凭据时再设置 `OSS_SESSION_TOKEN` |
-| `FC_OSS_ENDPOINT`、`FC_OSS_USE_CNAME` | 可选 OSS HTTPS 入口，使用自定义域名时将后者设为 `1` |
-| `FC_OSS_DOWNLOAD_ENDPOINT`、`FC_OSS_DOWNLOAD_USE_CNAME` | 可选的客户端可访问 HTTPS 入口，适用于服务端通过内网上传的部署 |
+| `FC_OSS_ENDPOINT`、`FC_OSS_USE_CNAME` | 可选 OSS HTTP 或 HTTPS 入口，使用自定义域名时将后者设为 `1` |
+| `FC_OSS_DOWNLOAD_ENDPOINT`、`FC_OSS_DOWNLOAD_USE_CNAME` | 可选的客户端可访问 HTTP 或 HTTPS 入口，适用于服务端通过内网上传的部署 |
 | `FC_SYNC_ACCOUNTS` | 现有客户端账号令牌 JSON，例如 `{"player":"一枚单独生成的令牌"}` |
 
-本地默认访问 `http://127.0.0.1:18766/admin`。生产环境通过部署环境注入变量，
-在 `backend/` 执行 `go run .`，并通过 HTTPS 反向代理访问 `/admin`。
+本地默认访问 `http://127.0.0.1:18766/admin`。通过部署环境注入变量并在 `backend/` 执行 `go run .` 后，
+可直接通过后端 HTTP 地址访问 `/admin`，也可在已有的反向代理下访问。
 使用用户名 `admin` 和管理员密码。新建游戏并填写名称，
 上传 NES、封面和可选的 EmuCheat 文件，检查解析预览后点「发布」。
 已发布游戏的名称、封面和金手指可直接更新。更换 ROM 后通过「发布」明确上架新版本。
@@ -74,7 +74,7 @@ export FC_ROM_DIR="$PWD/data/roms"
 go run .
 ```
 
-生产环境通过 HTTPS 反向代理暴露服务。默认监听 `127.0.0.1:8080`，默认数据目录为
+直接运行 `go run .` 默认监听 `127.0.0.1:8080`，默认数据目录为
 `backend/data/`（从 `backend/` 启动时）。可用 `FC_SYNC_ADDR` 和 `FC_SYNC_DB` 更改位置。
 `backend/Dockerfile` 可构建容器，使用持久卷保存 `/data`，运行时配置账号令牌。
 
@@ -82,10 +82,12 @@ go run .
 以文件名显示游戏标题，并按 ROM 内容去重。添加或更换游戏后，重启服务并在手机上点「刷新」。
 容器部署可以把 ROM 目录只读挂载到 `/roms`，同时配置 `FC_ROM_DIR=/roms`。
 
-在安卓游戏库进入「连接云端」，输入 HTTPS 地址和令牌。点「开始游戏」会下载、校验并启动，
+在安卓游戏库进入「连接云端」，输入服务地址和令牌。通过局域网连接时，后端可设置
+`FC_SYNC_ADDR=0.0.0.0:18766`，手机填写电脑的局域网地址，例如 `http://192.168.1.10:18766`。
+点「开始游戏」会下载、校验并启动，
 连接后也会排队上传本地存档。
 新设备用相同令牌连接，下载相同 ROM 后，可在游戏的「云端记录」选中版本恢复到本机。
-本机 Android 模拟器调试可用 `http://10.0.2.2:8080`，调试 APK 也接受 ADB reverse 的回环地址。
+本机 Android 模拟器可用 `http://10.0.2.2:8080`。通过 ADB reverse 连接的手机可填写 `http://127.0.0.1:18766`。
 
 ## 核心来源
 

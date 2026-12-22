@@ -12,6 +12,10 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.util.concurrent.FutureTask
 
+private fun URI.isWebAddress(): Boolean =
+    (scheme.equals("http", ignoreCase = true) || scheme.equals("https", ignoreCase = true)) &&
+        host != null && rawUserInfo == null && rawFragment == null
+
 internal data class CloudProfile(val endpoint: String, val token: String) {
     val scope: String get() = sha256("$endpoint\n$token".toByteArray())
 
@@ -20,12 +24,9 @@ internal data class CloudProfile(val endpoint: String, val token: String) {
 
     companion object {
         fun create(endpoint: String, token: String): CloudProfile {
-            val uri = URI(endpoint.trim().trimEnd('/'))
-            val debugLocal = BuildConfig.DEBUG && uri.scheme == "http" &&
-                uri.host in setOf("localhost", "127.0.0.1", "10.0.2.2")
-            require((uri.scheme == "https" || debugLocal) && uri.host != null &&
-                uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null) {
-                "请输入有效的 HTTPS 服务地址"
+            val uri = runCatching { URI(endpoint.trim().trimEnd('/')) }.getOrNull()
+            require(uri != null && uri.isWebAddress() && uri.rawQuery == null) {
+                "请输入有效的服务地址，例如 http://192.168.1.10:18766"
             }
             val secret = token.trim()
             require(secret.matches(Regex("[A-Za-z0-9_-]{32,128}"))) { "访问令牌格式不正确" }
@@ -134,10 +135,7 @@ internal class CloudApi(private val profile: CloudProfile) {
 
     private fun readAsset(location: String, limit: Int, accept: String): ByteArray {
         val uri = URI(location)
-        val debugLocal = BuildConfig.DEBUG && uri.scheme == "http" &&
-            uri.host in setOf("localhost", "127.0.0.1", "10.0.2.2")
-        require((uri.scheme == "https" || debugLocal) && uri.host != null &&
-            uri.rawUserInfo == null && uri.rawFragment == null) { "云端资源的下载地址无效" }
+        require(uri.isWebAddress()) { "云端资源的下载地址无效" }
         val download = uri.toURL().openConnection() as HttpURLConnection
         try {
             download.instanceFollowRedirects = false

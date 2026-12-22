@@ -98,10 +98,10 @@ func loadManagedCatalog(ctx context.Context, dsn string) (*managedCatalog, error
 		config := oss.LoadDefaultConfig().WithRegion(region).WithCredentialsProvider(provider)
 		if endpoint != "" {
 			parsed, err := url.Parse(endpoint)
-			if err != nil || parsed.Scheme != "https" || parsed.Host == "" ||
+			if err != nil || (parsed.Scheme != "http" && parsed.Scheme != "https") || parsed.Hostname() == "" ||
 				parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" ||
 				(parsed.Path != "" && parsed.Path != "/") {
-				return nil, errors.New("OSS endpoints must use a plain HTTPS origin")
+				return nil, errors.New("OSS endpoints must use an HTTP or HTTPS origin")
 			}
 			config.WithEndpoint(endpoint).WithUseCName(cname == "1")
 		}
