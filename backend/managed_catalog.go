@@ -85,11 +85,8 @@ type managedCatalog struct {
 
 func loadManagedCatalog(ctx context.Context, dsn string) (*managedCatalog, error) {
 	bucket, region := os.Getenv("FC_OSS_BUCKET"), os.Getenv("FC_OSS_REGION")
-	if bucket == "" || region == "" || os.Getenv("FC_ADMIN_TOKEN") == "" {
-		return nil, errors.New("configure FC_OSS_BUCKET, FC_OSS_REGION and FC_ADMIN_TOKEN with FC_CATALOG_MYSQL_DSN")
-	}
-	if !tokenPattern.MatchString(os.Getenv("FC_ADMIN_TOKEN")) {
-		return nil, errors.New("FC_ADMIN_TOKEN must be 32–128 letters, digits, underscores or hyphens")
+	if bucket == "" || region == "" {
+		return nil, errors.New("configure FC_OSS_BUCKET and FC_OSS_REGION with FC_CATALOG_MYSQL_DSN")
 	}
 	provider := credentials.NewEnvironmentVariableCredentialsProvider()
 	if _, err := provider.GetCredentials(ctx); err != nil {

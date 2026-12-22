@@ -12,6 +12,26 @@ import (
 	"testing"
 )
 
+func TestAdminPasswordPolicy(t *testing.T) {
+	for _, test := range []struct {
+		name, password, addr string
+		localDev, allowed    bool
+	}{
+		{"local IPv4", "fcplay", "127.0.0.1:18766", true, true},
+		{"local IPv6", "fcplay", "[::1]:18766", true, true},
+		{"network listener", "fcplay", "0.0.0.0:18766", true, false},
+		{"deployment behind proxy", "fcplay", "127.0.0.1:8080", false, false},
+		{"missing password", "", "127.0.0.1:18766", true, false},
+		{"deployment password", strings.Repeat("a", 32), "0.0.0.0:8080", false, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := validAdminPassword(test.password, test.addr, test.localDev); got != test.allowed {
+				t.Fatalf("password accepted = %t, want %t", got, test.allowed)
+			}
+		})
+	}
+}
+
 func TestSaveRevisionsAndAccountIsolation(t *testing.T) {
 	const tokenA = "test_only_owner_a_012345678901234567"
 	const tokenB = "test_only_owner_b_012345678901234567"

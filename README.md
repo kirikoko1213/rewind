@@ -37,7 +37,7 @@ VS Code 的启动任务、F5 调试和 `./backend/run-local.sh` 都会读取 `ba
 | 变量 | 用途 |
 | --- | --- |
 | `FC_CATALOG_MYSQL_DSN` | 目录数据库，例如 `user:password@tcp(host:3306)/game_catalog?tls=true` |
-| `FC_ADMIN_TOKEN` | Web 管理员密码，32–128 位，可用 `openssl rand -hex 32` 生成 |
+| `FC_ADMIN_TOKEN` | Web 管理员密码。本地启动脚本和 VS Code 调试监听回环地址时可用 1–128 位，部署时要求 32–128 位。支持字母、数字、下划线和连字符 |
 | `FC_OSS_BUCKET`、`FC_OSS_REGION` | 私有桶名称和所在地域，例如 `cn-hangzhou` |
 | `OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET` | OSS 服务端凭据；使用临时凭据时再设置 `OSS_SESSION_TOKEN` |
 | `FC_OSS_ENDPOINT`、`FC_OSS_USE_CNAME` | 可选 OSS HTTPS 入口，使用自定义域名时将后者设为 `1` |
