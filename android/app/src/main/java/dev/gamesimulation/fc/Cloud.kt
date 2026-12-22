@@ -16,28 +16,27 @@ private fun URI.isWebAddress(): Boolean =
     (scheme.equals("http", ignoreCase = true) || scheme.equals("https", ignoreCase = true)) &&
         host != null && rawUserInfo == null && rawFragment == null
 
-internal data class CloudProfile(val endpoint: String, val token: String) {
+@ConsistentCopyVisibility
+internal data class CloudProfile private constructor(val token: String) {
+    val endpoint: String get() = BuildConfig.CLOUD_BASE_URL
     val scope: String get() = sha256("$endpoint\n$token".toByteArray())
 
     fun write(context: Context) = context.getSharedPreferences("cloud", Context.MODE_PRIVATE).edit()
         .putString("url", endpoint).putString("token", token).commit()
 
     companion object {
-        fun create(endpoint: String, token: String): CloudProfile {
-            val uri = runCatching { URI(endpoint.trim().trimEnd('/')) }.getOrNull()
-            require(uri != null && uri.isWebAddress() && uri.rawQuery == null) {
-                "请输入有效的服务地址，例如 http://192.168.1.10:18766"
-            }
+        fun create(token: String): CloudProfile {
+            check(BuildConfig.CLOUD_BASE_URL.isNotEmpty()) { "当前安装包未配置云端服务" }
             val secret = token.trim()
             require(secret.matches(Regex("[A-Za-z0-9_-]{32,128}"))) { "访问令牌格式不正确" }
-            return CloudProfile(uri.toASCIIString(), secret)
+            return CloudProfile(secret)
         }
 
         fun read(context: Context): CloudProfile? {
             val storage = context.getSharedPreferences("cloud", Context.MODE_PRIVATE)
-            val endpoint = storage.getString("url", null) ?: return null
+            if (storage.getString("url", null) != BuildConfig.CLOUD_BASE_URL) return null
             val token = storage.getString("token", null) ?: return null
-            return runCatching { create(endpoint, token) }.getOrNull()
+            return runCatching { create(token) }.getOrNull()
         }
 
         fun disconnect(context: Context) {

@@ -22,6 +22,17 @@ val releaseVersionCode = providers.environmentVariable("FC_ANDROID_VERSION_CODE"
 }
 val releaseVersionName = providers.environmentVariable("FC_ANDROID_VERSION_NAME")
 val releaseKeystore = providers.environmentVariable("FC_ANDROID_KEYSTORE").orNull
+val cloudServer = providers.environmentVariable("FC_CLOUD_BASE_URL").orNull
+    ?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }?.let { configured ->
+        val uri = URI(configured)
+        require(uri.scheme?.lowercase() in setOf("http", "https") && uri.host != null &&
+            (uri.port == -1 || uri.port in 1..65535) && uri.rawUserInfo == null &&
+            uri.rawQuery == null && uri.rawFragment == null) {
+            "FC_CLOUD_BASE_URL 必须填写游戏后端的 HTTP 或 HTTPS 服务地址"
+        }
+        uri.toASCIIString()
+    }
+require(releaseKeystore == null || cloudServer != null) { "签名正式版需要配置 FC_CLOUD_BASE_URL" }
 
 android {
     namespace = "dev.gamesimulation.fc"
@@ -32,14 +43,15 @@ android {
         applicationId = "dev.gamesimulation.fc"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.7.0"
+        versionCode = 8
+        versionName = "0.8.0"
         ndk { abiFilters += setOf("arm64-v8a", "x86_64") }
         externalNativeBuild {
             ndkBuild { arguments += "CORE_COMMIT=$coreCommit" }
         }
         buildConfigField("String", "CORE_COMMIT", "\"$coreCommit\"")
         buildConfigField("String", "UPDATE_BASE_URL", "\"\"")
+        buildConfigField("String", "CLOUD_BASE_URL", "\"${cloudServer ?: "http://127.0.0.1:18766"}\"")
         manifestPlaceholders["appLabel"] = "FC 游戏库（测试版）"
     }
 
@@ -56,6 +68,7 @@ android {
         applicationIdSuffix = ".release"
         manifestPlaceholders["appLabel"] = "FC 游戏库"
         buildConfigField("String", "UPDATE_BASE_URL", "\"$updateServer\"")
+        buildConfigField("String", "CLOUD_BASE_URL", "\"${cloudServer.orEmpty()}\"")
         signingConfig = signingConfigs.findByName("production")
     }
 

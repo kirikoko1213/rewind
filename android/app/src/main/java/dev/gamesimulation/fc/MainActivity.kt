@@ -466,32 +466,33 @@ private fun CloudSettings(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var url by remember { mutableStateOf(current?.endpoint.orEmpty()) }
+    val cloudConfigured = BuildConfig.CLOUD_BASE_URL.isNotEmpty()
     var token by remember { mutableStateOf(current?.token.orEmpty()) }
     var busy by remember { mutableStateOf(false) }
     var failure by remember { mutableStateOf<String?>(null) }
     AlertDialog(onDismissRequest = { if (!busy) close() }, title = { Text("云端设置") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("输入服务地址和访问令牌，连接后可浏览游戏和同步存档。")
-                OutlinedTextField(url, { url = it }, label = { Text("服务地址") }, singleLine = true,
-                    placeholder = { Text("http://192.168.1.10:18766") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
-                OutlinedTextField(token, { token = it }, label = { Text("访问令牌") }, singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    visualTransformation = PasswordVisualTransformation())
+                if (cloudConfigured) {
+                    Text("输入访问令牌，连接后可浏览游戏和同步存档。")
+                    OutlinedTextField(token, { token = it }, label = { Text("访问令牌") }, singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        visualTransformation = PasswordVisualTransformation())
+                } else {
+                    Text("当前安装包未配置云端服务。")
+                }
                 failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 if (checkForUpdates != null) {
                     TextButton(onClick = checkForUpdates, enabled = !busy) { Text("检查更新 · ${BuildConfig.VERSION_NAME}") }
                 }
             }
         }, confirmButton = {
-            TextButton(enabled = !busy, onClick = {
+            TextButton(enabled = cloudConfigured && !busy, onClick = {
                 busy = true
                 scope.launch {
                     val result = withContext(Dispatchers.IO) {
                         runCatching {
-                            val profile = CloudProfile.create(url, token)
+                            val profile = CloudProfile.create(token)
                             CloudApi(profile).check()
                             store.enqueueCurrent(profile)
                             check(profile.write(context)) { "无法保存服务配置" }
