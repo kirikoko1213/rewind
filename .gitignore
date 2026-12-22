@@ -12,3 +12,4 @@ android/release.env
 *.jks
 *.keystore
 .cxx/
+scripts/build-and-push.sh

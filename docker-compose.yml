@@ -1,6 +1,6 @@
 services:
   backend:
-    build: ./backend
+    image: "${REWIND_IMAGE:-xy.cn-beijing.personal.cr.aliyuncs.com/xxx/rewind-backend:latest}"
     restart: unless-stopped
     ports:
       - "${REWIND_HTTP_BIND:-0.0.0.0}:${REWIND_HTTP_PORT:-18766}:8080"

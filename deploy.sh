@@ -12,7 +12,8 @@ compose=(docker compose --env-file "$env_file" -f docker-compose.yml)
 "${compose[@]}" config --quiet
 case "${1:-up}" in
     up)
-        if ! "${compose[@]}" up -d --build --wait --wait-timeout 90; then
+        "${compose[@]}" pull backend
+        if ! "${compose[@]}" up -d --no-build --pull never --wait --wait-timeout 90; then
             "${compose[@]}" ps
             "${compose[@]}" logs --tail 60 backend
             exit 1
