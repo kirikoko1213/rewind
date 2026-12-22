@@ -13,3 +13,4 @@ android/release.env
 *.keystore
 .cxx/
 scripts/build-and-push.sh
+rewind-android-release.p12
