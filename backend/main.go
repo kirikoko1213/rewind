@@ -12,7 +12,6 @@ import (
 	"io"
 	"log"
 	"net/http"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -26,13 +25,13 @@ const maxSave = 4 * 1024 * 1024
 const maxDocument = 6 * 1024 * 1024
 
 var (
-	romPattern                = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	uuidPattern               = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
-	commitPattern             = regexp.MustCompile(`^[0-9a-f]{40}$`)
-	slotPattern               = regexp.MustCompile(`^(manual-[1-5]|auto-[12]|sram)$`)
-	tokenPattern              = regexp.MustCompile(`^[A-Za-z0-9_-]{32,128}$`)
-	localAdminPasswordPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
-	accountPattern            = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+	romPattern           = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	uuidPattern          = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
+	commitPattern        = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	slotPattern          = regexp.MustCompile(`^(manual-[1-5]|auto-[12]|sram)$`)
+	tokenPattern         = regexp.MustCompile(`^[A-Za-z0-9_-]{32,128}$`)
+	adminPasswordPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
+	accountPattern       = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 )
 
 type saveInfo struct {
@@ -309,8 +308,8 @@ func run() error {
 	var games *catalog
 	var managed *managedCatalog
 	if dsn := os.Getenv("FC_CATALOG_MYSQL_DSN"); dsn != "" {
-		if !validAdminPassword(adminToken, addr, os.Getenv("FC_LOCAL_DEV") == "1") {
-			return errors.New("FC_ADMIN_TOKEN must be 32–128 letters, digits, underscores or hyphens (1–128 with the local launcher on loopback)")
+		if !adminPasswordPattern.MatchString(adminToken) {
+			return errors.New("FC_ADMIN_TOKEN must be 1–128 letters, digits, underscores or hyphens")
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		managed, err = loadManagedCatalog(ctx, dsn)
@@ -335,14 +334,6 @@ func run() error {
 	}
 	log.Printf("FC cloud save service listening on %s", addr)
 	return server.ListenAndServe()
-}
-
-func validAdminPassword(password, addr string, localDev bool) bool {
-	if tokenPattern.MatchString(password) {
-		return true
-	}
-	localAddr, err := netip.ParseAddrPort(addr)
-	return localDev && err == nil && localAddr.Addr().IsLoopback() && localAdminPasswordPattern.MatchString(password)
 }
 
 func main() {

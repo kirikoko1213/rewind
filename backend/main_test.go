@@ -14,18 +14,16 @@ import (
 
 func TestAdminPasswordPolicy(t *testing.T) {
 	for _, test := range []struct {
-		name, password, addr string
-		localDev, allowed    bool
+		name, password string
+		allowed        bool
 	}{
-		{"local IPv4", "fcplay", "127.0.0.1:18766", true, true},
-		{"local IPv6", "fcplay", "[::1]:18766", true, true},
-		{"network listener", "fcplay", "0.0.0.0:18766", true, false},
-		{"deployment behind proxy", "fcplay", "127.0.0.1:8080", false, false},
-		{"missing password", "", "127.0.0.1:18766", true, false},
-		{"deployment password", strings.Repeat("a", 32), "0.0.0.0:8080", false, true},
+		{"short password", "fcplay", true},
+		{"existing long password", strings.Repeat("a", 32), true},
+		{"missing password", "", false},
+		{"too long", strings.Repeat("a", 129), false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if got := validAdminPassword(test.password, test.addr, test.localDev); got != test.allowed {
+			if got := adminPasswordPattern.MatchString(test.password); got != test.allowed {
 				t.Fatalf("password accepted = %t, want %t", got, test.allowed)
 			}
 		})
