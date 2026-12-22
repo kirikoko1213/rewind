@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")"
+if [[ -f release.env ]]; then
+    set -a
+    source ./release.env
+    set +a
+fi
+
+: "${FC_ANDROID_KEYSTORE:?请在 android/release.env 配置正式版签名文件}"
+: "${FC_ANDROID_KEYSTORE_PASSWORD:?请配置签名文件密码}"
+: "${FC_ANDROID_KEY_ALIAS:?请配置签名密钥别名}"
+: "${FC_ANDROID_KEY_PASSWORD:?请配置签名密钥密码}"
+
+./gradlew :app:assembleRelease "$@"
+printf '正式版 APK 位于 android/app/build/outputs/apk/release/app-release.apk\n'

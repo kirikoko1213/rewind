@@ -25,7 +25,57 @@ cd android
 首次启动游戏时下载卡带。手动档有五个槽位，自动档轮换两个槽位，游玩约每
 60 秒及切后台、返回游戏库时写入。带电池的卡带会单独保存 SRAM。
 
+### 测试版与正式版
+
+| 版本 | 安装包名 | 更新方式 |
+| --- | --- | --- |
+| 测试版 `assembleDebug` | `dev.gamesimulation.fc` | 使用原测试包签名覆盖安装 |
+| 正式版 `assembleRelease` | `dev.gamesimulation.fc.release` | 在 kr-stack 的 `fc-android` 通道检查更新 |
+
+两版可同时安装。正式版首次连接游戏后端时填写服务地址和访问令牌。
+两版在同一个游戏后端使用同一账号时，可以通过云端记录恢复存档。
+
+首次发版可以用 JDK 的 `keytool` 创建签名，后续升级沿用同一份密钥。
+
+```sh
+keytool -genkeypair -keystore "$HOME/fc-android-release.p12" -storetype PKCS12 \
+  -alias fc-release -keyalg RSA -keysize 2048 -validity 10000
+```
+
+把 [签名模板](android/release.env.example) 复制到 `android/release.env`，填写签名文件、密码和版本。
+签名文件路径相对于 `android/`，也可以填绝对路径。使用上述 PKCS12 文件时，两个密码字段填写同一个密码。
+`FC_UPDATE_BASE_URL` 默认指向现有 kr-stack 服务，也可在构建时改为其他服务根地址。
+
+```sh
+./android/build-release.sh
+```
+
+构建产物为 `android/app/build/outputs/apk/release/app-release.apk`。在 kr-stack Web 的
+「个人空间 → 应用升级 → 发布版本」中上传该 APK，应用标识填写 `fc-android`，
+数字版本和展示版本分别填写构建时的 `FC_ANDROID_VERSION_CODE` 和 `FC_ANDROID_VERSION_NAME`。
+发布新版本时递增数字版本。正式版启动时会检查更新，也可以在「云端设置」中手动检查。
+下载后，客户端校验包大小、摘要、应用包名、版本号和签名，再由系统安装器安装。
+
 ## 启动云端游戏库和存档服务
+
+### 服务器 Docker Compose 部署
+
+在安装了 Docker Engine 和 Compose v2 的服务器上准备仓库文件，保留现有 MySQL 和 OSS。
+在 MySQL 创建目录数据库，例如 `game_catalog`。后端启动时创建所需的表，MySQL 账号需要
+对该数据库具备建表和读写权限。MySQL 若运行在 Docker 宿主机，可在 DSN 中使用
+`host.docker.internal:3306`，并让 MySQL 监听容器可访问的地址。
+
+```sh
+(umask 077; cp -n deploy/.env.example deploy/.env)
+# 编辑 deploy/.env，填入 MySQL、OSS、管理员密码和客户端令牌
+./deploy.sh
+```
+
+[部署模板](deploy/.env.example) 中的 `FC_HTTP_BIND` 和 `FC_HTTP_PORT` 控制宿主机映射，默认对外端口为 18766。
+管理页地址为 `http://服务器地址:18766/admin`，安卓连接地址为 `http://服务器地址:18766`。
+脚本会构建后端镜像、更新容器并等待健康检查。重复运行使用同一个 `saves` 卷保存 SQLite 云存档。
+查看容器状态用 `./deploy.sh status`，查看日志用 `./deploy.sh logs`。
+已有云存档需要一并迁移时，应先备份原 SQLite 文件，再把一致性备份导入 Compose 的存档卷。
 
 ### Web 管理模式（MySQL + 阿里云 OSS）
 

@@ -104,6 +104,7 @@ class MainActivity : ComponentActivity() {
         var lockedLayout by remember { mutableStateOf(layoutStore.load()) }
         var draftLayout by remember { mutableStateOf<ControlLayout?>(null) }
         var cloudSettings by remember { mutableStateOf(false) }
+        var updateCheck by remember { mutableIntStateOf(0) }
         var cloudGame by remember { mutableStateOf<Game?>(null) }
         var cloudProfile by remember { mutableStateOf(CloudProfile.read(this)) }
         var turbo by remember { mutableIntStateOf(getPreferences(MODE_PRIVATE).getInt("turbo", 12)) }
@@ -262,9 +263,21 @@ class MainActivity : ComponentActivity() {
         selected?.takeIf { cheatMenu }?.let { game ->
             CheatsDialog(game, emulator) { cheatMenu = false }
         }
-        if (cloudSettings) CloudSettings(cloudProfile, store, { cloudSettings = false }) { profile ->
-            cloudProfile = profile
+        fun checkForUpdates() {
             cloudSettings = false
+            message = "正在检查更新…"
+            updateCheck++
+        }
+        if (cloudSettings) {
+            CloudSettings(cloudProfile, store, { cloudSettings = false }, if (AppUpdates.enabled) ::checkForUpdates else null) { profile ->
+                cloudProfile = profile
+                cloudSettings = false
+            }
+        }
+        if (AppUpdates.enabled) {
+            AppUpdatePrompt(updateCheck, selected == null && !loading && downloading == null && !cloudSettings && cloudGame == null) {
+                message = it
+            }
         }
         val profile = cloudProfile
         cloudGame?.takeIf { profile != null }?.let { game ->
@@ -448,7 +461,8 @@ private fun formattedTime(time: Long): String =
 
 @Composable
 private fun CloudSettings(
-    current: CloudProfile?, store: GameStore, close: () -> Unit, changed: (CloudProfile?) -> Unit,
+    current: CloudProfile?, store: GameStore, close: () -> Unit, checkForUpdates: (() -> Unit)?,
+    changed: (CloudProfile?) -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -467,6 +481,9 @@ private fun CloudSettings(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     visualTransformation = PasswordVisualTransformation())
                 failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (checkForUpdates != null) {
+                    TextButton(onClick = checkForUpdates, enabled = !busy) { Text("检查更新 · ${BuildConfig.VERSION_NAME}") }
+                }
             }
         }, confirmButton = {
             TextButton(enabled = !busy, onClick = {

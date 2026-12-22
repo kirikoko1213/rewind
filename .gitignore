@@ -7,4 +7,8 @@ local.properties
 *.iml
 backend/data/
 backend/.env
+deploy/.env
+android/release.env
+*.jks
+*.keystore
 .cxx/
