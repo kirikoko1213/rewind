@@ -60,9 +60,21 @@ keytool -genkeypair -keystore "$HOME/rewind-android-release.p12" -storetype PKCS
 
 ## 启动云端游戏库和存档服务
 
-### 服务器 Docker Compose 部署
+### 发布到 ACR 和服务器部署
 
-在安装了 Docker Engine 和 Compose v2 的服务器上准备仓库文件，保留现有 MySQL 和 OSS。
+在有 Docker Buildx 的构建机上，使用 KLC 同一个阿里云 ACR 登录并发布 `linux/amd64` 后端镜像：
+
+```sh
+docker login crpi-txxkm6qto6iw97by.cn-beijing.personal.cr.aliyuncs.com
+./scripts/build-and-push.sh
+```
+
+默认发布到 `kirikoko/rewind-backend:latest`。脚本复用 Docker 登录状态，也可以通过环境变量
+`ACR_USERNAME` 和 `ACR_PASSWORD` 登录。发布指定标签时，执行脚本前设置带标签的完整 `REWIND_IMAGE`，
+并在服务器的 `deploy/.env` 中填写同一个镜像引用。
+
+服务器需要 Docker Engine 和 Compose v2。复制 `docker-compose.yml`、`deploy.sh` 和 `deploy/.env.example`，
+在服务器上登录上述 ACR，然后使用现有 MySQL 和 OSS 配置启动服务。
 如果已有旧版环境文件，把原来的 `FC_` 配置键前缀改为 `REWIND_`，保留原有值。
 在 MySQL 创建目录数据库，例如 `game_catalog`。后端启动时创建所需的表，MySQL 账号需要
 对该数据库具备建表和读写权限。MySQL 若运行在 Docker 宿主机，可在 DSN 中使用
@@ -76,7 +88,7 @@ keytool -genkeypair -keystore "$HOME/rewind-android-release.p12" -storetype PKCS
 
 [部署模板](deploy/.env.example) 中的 `REWIND_HTTP_BIND` 和 `REWIND_HTTP_PORT` 控制宿主机映射，默认对外端口为 18766。
 管理页地址为 `http://服务器地址:18766/admin`，安卓连接地址为 `http://服务器地址:18766`。
-脚本会构建后端镜像、更新容器并等待健康检查。重复运行使用同一个 `saves` 卷保存 SQLite 云存档。
+脚本会从 ACR 拉取后端镜像、更新容器并等待健康检查。重复运行使用同一个 `saves` 卷保存 SQLite 云存档。
 查看容器状态用 `./deploy.sh status`，查看日志用 `./deploy.sh logs`。
 用户、登录会话和云存档都存放在 SQLite，备份和迁移时使用同一个数据库的一致性备份。
 旧令牌账号的存档仍保存在数据库中。确认归属并让用户注册新账号后，可在服务器上执行：
