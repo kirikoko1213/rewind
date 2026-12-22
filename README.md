@@ -32,8 +32,8 @@ cd android
 | 测试版 `assembleDebug` | `dev.gamesimulation.fc` | 使用原测试包签名覆盖安装 |
 | 正式版 `assembleRelease` | `dev.gamesimulation.fc.release` | 在 kr-stack 的 `fc-android` 通道检查更新 |
 
-两版可同时安装。游戏后端地址在构建 APK 时固定，用户首次连接时填写自己的访问令牌。
-两版在同一个游戏后端使用同一账号时，可以通过云端记录恢复存档。
+两版可同时安装。游戏后端地址在构建 APK 时固定。首次打开应用时注册或登录，登录后进入游戏库。
+两版在同一个游戏后端登录同一个账号时，可以通过云端记录恢复存档。
 
 首次发版可以用 JDK 的 `keytool` 创建签名，后续升级沿用同一份密钥。
 
@@ -68,7 +68,7 @@ keytool -genkeypair -keystore "$HOME/fc-android-release.p12" -storetype PKCS12 \
 
 ```sh
 (umask 077; cp -n deploy/.env.example deploy/.env)
-# 编辑 deploy/.env，填入 MySQL、OSS、管理员密码和客户端令牌
+# 编辑 deploy/.env，填入 MySQL、OSS 和管理员密码
 ./deploy.sh
 ```
 
@@ -76,7 +76,14 @@ keytool -genkeypair -keystore "$HOME/fc-android-release.p12" -storetype PKCS12 \
 管理页地址为 `http://服务器地址:18766/admin`，安卓连接地址为 `http://服务器地址:18766`。
 脚本会构建后端镜像、更新容器并等待健康检查。重复运行使用同一个 `saves` 卷保存 SQLite 云存档。
 查看容器状态用 `./deploy.sh status`，查看日志用 `./deploy.sh logs`。
-已有云存档需要一并迁移时，应先备份原 SQLite 文件，再把一致性备份导入 Compose 的存档卷。
+用户、登录会话和云存档都存放在 SQLite，备份和迁移时使用同一个数据库的一致性备份。
+旧令牌账号的存档仍保存在数据库中。确认归属并让用户注册新账号后，可在服务器上执行：
+
+```sh
+docker compose --env-file deploy/.env exec backend fc-sync import-legacy-saves 旧账号 新用户名
+```
+
+该命令复制旧版本到新账号，保留旧记录和新账号已有的存档，同一映射可重复执行。
 
 ### Web 管理模式（MySQL + 阿里云 OSS）
 
@@ -93,7 +100,6 @@ VS Code 的启动任务、F5 调试和 `./backend/run-local.sh` 都会读取 `ba
 | `OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET` | OSS 服务端凭据；使用临时凭据时再设置 `OSS_SESSION_TOKEN` |
 | `FC_OSS_ENDPOINT`、`FC_OSS_USE_CNAME` | 可选 OSS HTTP 或 HTTPS 入口，使用自定义域名时将后者设为 `1` |
 | `FC_OSS_DOWNLOAD_ENDPOINT`、`FC_OSS_DOWNLOAD_USE_CNAME` | 可选的客户端可访问 HTTP 或 HTTPS 入口，适用于服务端通过内网上传的部署 |
-| `FC_SYNC_ACCOUNTS` | 现有客户端账号令牌 JSON，例如 `{"player":"一枚单独生成的令牌"}` |
 
 本地默认访问 `http://127.0.0.1:18766/admin`。通过部署环境注入变量并在 `backend/` 执行 `go run .` 后，
 可直接通过后端 HTTP 地址访问 `/admin`，也可在已有的反向代理下访问。
@@ -103,23 +109,22 @@ VS Code 的启动任务、F5 调试和 `./backend/run-local.sh` 都会读取 `ba
 ROM 和封面以内容哈希为对象名上传，下载链接由后端鉴权后签发，有效期为 5 分钟。
 库中草稿和下架游戏可以在管理页继续编辑。MySQL 保存游戏与 ROM 的关联和转译后的金手指。
 
-安卓端使用构建时配置的游戏后端地址和用户的客户端令牌。游戏列表以服务端的名称和封面为准，首次启动时
-下载 ROM 和金手指，校验 ROM 后启动。已缓存游戏可离线继续，配置更新时保留相同条目的开关。
+安卓端连接构建时配置的游戏后端。用用户名和密码注册或登录后，游戏列表以服务端的名称和封面为准。
+首次游玩时下载 ROM 和金手指并校验 ROM。有效登录期间，已缓存游戏可离线继续，配置更新时保留相同条目的开关。
+本机游戏、金手指、存档、待上传队列和触屏设置按服务器及账号隔离。登录会话过期后需重新登录。
 
 ### 本地文件目录模式
 
 用 VS Code 打开仓库根目录，从「终端 → 运行任务」选择「启动 FC 后端」，或在终端运行
-`./backend/run-local.sh`。本地任务沿用手机 USB 测试的地址 `127.0.0.1:18766`、令牌和数据库。
+`./backend/run-local.sh`。本地任务沿用手机 USB 测试的地址 `127.0.0.1:18766` 和数据库。
 如果手机重新连接后需要恢复转发，可运行 `adb -d reverse tcp:18766 tcp:18766`。
 在 VS Code 安装 Go 扩展后，也可以在「运行和调试」选择「调试 FC 后端」并按 F5。
-调试启动前会自动读取本地测试令牌，沿用相同的游戏目录和存档数据库。
+调试启动沿用相同的游戏目录和存档数据库。
 
-需要 Go 1.24 和 C 编译器。以下示例生成一个令牌并启动本机服务。
+需要 Go 1.24 和 C 编译器。也可以直接启动本机服务：
 
 ```sh
 cd backend
-token=$(openssl rand -hex 32)
-export FC_SYNC_ACCOUNTS="{\"player\":\"$token\"}"
 mkdir -p data/roms
 export FC_ROM_DIR="$PWD/data/roms"
 go run .
@@ -127,13 +132,13 @@ go run .
 
 直接运行 `go run .` 默认监听 `127.0.0.1:8080`，默认数据目录为
 `backend/data/`（从 `backend/` 启动时）。可用 `FC_SYNC_ADDR` 和 `FC_SYNC_DB` 更改位置。
-`backend/Dockerfile` 可构建容器，使用持久卷保存 `/data`，运行时配置账号令牌。
+`backend/Dockerfile` 可构建容器，使用持久卷保存 `/data`。
 
 将有权用于该服务的 `.nes` 文件放入 `FC_ROM_DIR`。服务启动时读取该目录的顶层文件，
 以文件名显示游戏标题，并按 ROM 内容去重。添加或更换游戏后，重启服务并在手机上点「刷新」。
 容器部署可以把 ROM 目录只读挂载到 `/roms`，同时配置 `FC_ROM_DIR=/roms`。
 
-在安卓游戏库进入「连接云端」，输入访问令牌。测试版默认连接 `http://127.0.0.1:18766`，
+首次打开安卓应用时注册或登录。测试版默认连接 `http://127.0.0.1:18766`，
 可通过 ADB reverse 访问电脑上的服务。
 通过局域网连接时，后端设置 `FC_SYNC_ADDR=0.0.0.0:18766`，然后用电脑的局域网地址构建测试版：
 
@@ -143,10 +148,10 @@ FC_CLOUD_BASE_URL=http://192.168.1.10:18766 ./gradlew :app:assembleDebug
 ```
 
 模拟器可在构建时配置 `FC_CLOUD_BASE_URL=http://10.0.2.2:18766`。
-覆盖安装时，如果原连接与新 APK 的地址相同，可以继续使用已保存的令牌。
+旧版全局本机存档会保留在原目录，升级后各注册账号从自己的目录读取。
 点「开始游戏」会下载、校验并启动，
-连接后也会排队上传本地存档。
-新设备用相同令牌连接，下载相同 ROM 后，可在游戏的「云端记录」选中版本恢复到本机。
+当前账号产生的存档会排队上传。
+新设备登录同一个账号，下载相同 ROM 后，可在游戏的「云端记录」选中版本恢复到本机。
 
 ## 核心来源
 

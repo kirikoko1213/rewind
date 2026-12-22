@@ -1,6 +1,7 @@
 package dev.gamesimulation.fc
 
 import android.content.pm.ActivityInfo
+import android.content.SharedPreferences
 import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.view.WindowManager
@@ -15,7 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -27,8 +27,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -47,10 +45,9 @@ private val Ink = Color(0xff161719)
 private val Panel = Color(0xff25262a)
 
 class MainActivity : ComponentActivity() {
-    private lateinit var emulator: Emulator
-    private lateinit var store: GameStore
+    private var activeEmulator: Emulator? = null
     private var active by mutableStateOf(false)
-    private var message by mutableStateOf<String?>(null)
+    private var closingEmulator by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,15 +56,12 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
         )
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        store = GameStore(this)
-        emulator = Emulator(store) { message = it }
-        CloudJob.schedule(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(
                 primary = Amber, onPrimary = Ink, background = Ink, onBackground = Cream,
                 surface = Panel, onSurface = Cream, onSurfaceVariant = Color(0xffc7c0b4),
             )) {
-                Surface(color = Ink, modifier = Modifier.fillMaxSize()) { App() }
+                Surface(color = Ink, modifier = Modifier.fillMaxSize()) { SessionContent() }
             }
         }
     }
@@ -79,17 +73,60 @@ class MainActivity : ComponentActivity() {
 
     override fun onPause() {
         active = false
-        emulator.setPlaying(false, saveOnPause = true)
+        activeEmulator?.setPlaying(false, saveOnPause = true)
         super.onPause()
     }
 
-    override fun onDestroy() {
-        emulator.dispose()
-        super.onDestroy()
+    @Composable
+    private fun SessionContent() {
+        val scope = rememberCoroutineScope()
+        var profile by remember { mutableStateOf(CloudProfile.read(this)) }
+        val credentials = remember { CloudProfile.preferences(this) }
+        DisposableEffect(credentials) {
+            val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+                profile = CloudProfile.read(this@MainActivity)
+            }
+            credentials.registerOnSharedPreferenceChangeListener(listener)
+            profile = CloudProfile.read(this@MainActivity)
+            onDispose { credentials.unregisterOnSharedPreferenceChangeListener(listener) }
+        }
+        val session = profile
+        LaunchedEffect(session) {
+            if (session != null) {
+                kotlinx.coroutines.delay((session.expiresAt - System.currentTimeMillis()).coerceAtLeast(0))
+                CloudProfile.disconnect(this@MainActivity, session)
+            }
+        }
+        if (session == null) {
+            AccountSignIn { profile = it }
+        } else if (closingEmulator) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        } else key(session.session) {
+            var message by remember { mutableStateOf<String?>(null) }
+            val store = remember { GameStore(this, session) }
+            val emulator = remember { Emulator(store) { message = it } }
+            DisposableEffect(emulator) {
+                activeEmulator = emulator
+                CloudJob.schedule(this@MainActivity)
+                onDispose {
+                    activeEmulator = null
+                    closingEmulator = true
+                    emulator.dispose { closingEmulator = false }
+                }
+            }
+            App(session, store, emulator, message, { message = it }) {
+                CloudProfile.disconnect(this, session)
+                profile = null
+                scope.launch(Dispatchers.IO) { runCatching { CloudApi(this@MainActivity, session).logout() } }
+            }
+        }
     }
 
     @Composable
-    private fun App() {
+    private fun App(
+        cloudProfile: CloudProfile, store: GameStore, emulator: Emulator, message: String?,
+        report: (String?) -> Unit, logout: () -> Unit,
+    ) {
         val scope = rememberCoroutineScope()
         var games by remember { mutableStateOf(store.games()) }
         var selected by remember { mutableStateOf<Game?>(null) }
@@ -100,14 +137,14 @@ class MainActivity : ComponentActivity() {
         var refresh by remember { mutableIntStateOf(0) }
         var saveMenu by remember { mutableStateOf(false) }
         var cheatMenu by remember { mutableStateOf(false) }
-        val layoutStore = remember { ControlLayoutStore(this) }
+        val layoutStore = remember { ControlLayoutStore(this, cloudProfile.scope) }
         var lockedLayout by remember { mutableStateOf(layoutStore.load()) }
         var draftLayout by remember { mutableStateOf<ControlLayout?>(null) }
         var cloudSettings by remember { mutableStateOf(false) }
         var updateCheck by remember { mutableIntStateOf(0) }
         var cloudGame by remember { mutableStateOf<Game?>(null) }
-        var cloudProfile by remember { mutableStateOf(CloudProfile.read(this)) }
-        var turbo by remember { mutableIntStateOf(getPreferences(MODE_PRIVATE).getInt("turbo", 12)) }
+        val playerPreferences = remember { getSharedPreferences("player_${cloudProfile.scope}", MODE_PRIVATE) }
+        var turbo by remember { mutableIntStateOf(playerPreferences.getInt("turbo", 12)) }
 
         fun leave() {
             emulator.leave()
@@ -128,8 +165,7 @@ class MainActivity : ComponentActivity() {
 
         fun launchGame(entry: CatalogGame?, cached: Game?, resume: Boolean) {
             if (loading || downloading != null) return
-            val profile = cloudProfile
-            if (entry == null || profile == null) {
+            if (entry == null) {
                 cached?.let { play(it, resume) }
                 return
             }
@@ -137,7 +173,7 @@ class MainActivity : ComponentActivity() {
             scope.launch {
                 val prepared = withContext(Dispatchers.IO) {
                     runCatching {
-                        val api = CloudApi(profile)
+                        val api = CloudApi(this@MainActivity, cloudProfile)
                         val game = cached ?: store.cacheROM(entry, api.rom(entry))
                         if (entry.gameId.isNotEmpty() && store.cloudCheatRevision(game) != entry.cheatRevision) {
                             store.syncCloudCheats(game, api.cheats(entry))
@@ -149,29 +185,26 @@ class MainActivity : ComponentActivity() {
                 games = store.games()
                 prepared.onSuccess { play(it, resume) }.onFailure {
                     if (cached != null) {
-                        message = "云端配置暂未更新，已使用本机游戏"
+                        report("云端配置暂未更新，已使用本机游戏")
                         play(cached, resume)
                     } else {
-                        message = it.message ?: "下载失败，请重试"
+                        report(it.message ?: "下载失败，请重试")
                     }
                 }
             }
         }
 
-        LaunchedEffect(cloudProfile, refresh) {
-            val profile = cloudProfile
+        LaunchedEffect(refresh) {
             catalog = null
             catalogError = null
-            if (profile != null) {
-                val result = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val list = CloudApi(profile).games()
-                        list to store.refreshCatalog(list)
-                    }
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val list = CloudApi(this@MainActivity, cloudProfile).games()
+                    list to store.refreshCatalog(list)
                 }
-                result.onSuccess { (list, cached) -> catalog = list; games = cached }
-                    .onFailure { catalogError = it.message ?: "无法读取云端游戏库" }
             }
+            result.onSuccess { (list, cached) -> catalog = list; games = cached }
+                .onFailure { catalogError = it.message ?: "无法读取云端游戏库" }
         }
 
         val playingGame = selected != null
@@ -196,12 +229,12 @@ class MainActivity : ComponentActivity() {
         }
         LaunchedEffect(turbo) {
             emulator.turboHz = turbo
-            getPreferences(MODE_PRIVATE).edit().putInt("turbo", turbo).apply()
+            playerPreferences.edit().putInt("turbo", turbo).apply()
         }
         LaunchedEffect(message) {
             if (message != null) {
                 kotlinx.coroutines.delay(4200)
-                message = null
+                report(null)
             }
         }
 
@@ -241,9 +274,9 @@ class MainActivity : ComponentActivity() {
                         if (draft != null && layoutStore.saveOnce(draft)) {
                             lockedLayout = layoutStore.load()
                             draftLayout = null
-                            message = "键位布局已锁定"
+                            report("键位布局已锁定")
                         } else {
-                            message = "无法保存键位布局"
+                            report("无法保存键位布局")
                         }
                     },
                 )
@@ -258,41 +291,37 @@ class MainActivity : ComponentActivity() {
             SavesDialog(
                 game, store, emulator, turbo, { turbo = it }, { saveMenu = false }, ::leave,
                 { saveMenu = false; cheatMenu = true },
-            ) { message = it }
+            ) { report(it) }
         }
         selected?.takeIf { cheatMenu }?.let { game ->
             CheatsDialog(game, emulator) { cheatMenu = false }
         }
         fun checkForUpdates() {
             cloudSettings = false
-            message = "正在检查更新…"
+            report("正在检查更新…")
             updateCheck++
         }
         if (cloudSettings) {
-            CloudSettings(cloudProfile, store, { cloudSettings = false }, if (AppUpdates.enabled) ::checkForUpdates else null) { profile ->
-                cloudProfile = profile
-                cloudSettings = false
-            }
+            AccountSettings(cloudProfile.username, { cloudSettings = false },
+                if (AppUpdates.enabled) ::checkForUpdates else null, logout)
         }
         if (AppUpdates.enabled) {
             AppUpdatePrompt(updateCheck, selected == null && !loading && downloading == null && !cloudSettings && cloudGame == null) {
-                message = it
+                report(it)
             }
         }
-        val profile = cloudProfile
-        cloudGame?.takeIf { profile != null }?.let { game ->
-            CloudSaves(game, checkNotNull(profile), store, { cloudGame = null }) { message = it }
+        cloudGame?.let { game ->
+            CloudSaves(game, cloudProfile, store, { cloudGame = null }) { report(it) }
         }
     }
 }
 
 @Composable
 private fun Library(
-    games: List<Game>, catalog: List<CatalogGame>?, catalogError: String?, profile: CloudProfile?, store: GameStore,
+    games: List<Game>, catalog: List<CatalogGame>?, catalogError: String?, profile: CloudProfile, store: GameStore,
     loading: Boolean, downloading: String?, settings: () -> Unit, refresh: () -> Unit,
     play: (CatalogGame?, Game?, Boolean) -> Unit, cloudSaves: (Game) -> Unit,
 ) {
-    val connected = profile != null
     val cached = games.associateBy { it.id }
     val remote = catalog.orEmpty().associateBy { it.id }
     val ids = (cached.keys + remote.keys).toList()
@@ -301,16 +330,15 @@ private fun Library(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text("FC 游戏库", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f))
-            if (connected) TextButton(onClick = refresh, enabled = !busy) { Text("刷新") }
-            TextButton(onClick = settings, enabled = !busy) { Text(if (connected) "云端设置" else "连接云端") }
+            TextButton(onClick = refresh, enabled = !busy) { Text("刷新") }
+            TextButton(onClick = settings, enabled = !busy) { Text("账号") }
         }
-        if (busy || (connected && catalog == null && catalogError == null)) {
+        if (busy || (catalog == null && catalogError == null)) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
         }
         val notice = when {
             catalogError != null -> "云端游戏库加载失败：$catalogError"
-            !connected && ids.isEmpty() -> "连接云端后即可浏览并游玩游戏"
-            connected && catalog?.isEmpty() == true && ids.isEmpty() -> "云端暂无游戏"
+            catalog?.isEmpty() == true && ids.isEmpty() -> "云端暂无游戏"
             else -> null
         }
         if (notice != null) Text(notice, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -337,7 +365,7 @@ private fun Library(
                                         Text("重新开始", maxLines = 1)
                                     }
                                 }
-                                if (connected && game != null) {
+                                if (game != null) {
                                     TextButton(onClick = { cloudSaves(game) }, enabled = !busy) {
                                         Text("云端记录", maxLines = 1)
                                     }
@@ -352,14 +380,15 @@ private fun Library(
 }
 
 @Composable
-private fun GameCover(hash: String, entry: CatalogGame?, profile: CloudProfile?, store: GameStore) {
+private fun GameCover(hash: String, entry: CatalogGame?, profile: CloudProfile, store: GameStore) {
+    val context = LocalContext.current
     val cover by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, hash, entry?.id, profile) {
         value = null
         if (hash.isEmpty()) return@produceState
         value = withContext(Dispatchers.IO) {
             runCatching {
-                val bytes = store.cover(hash) ?: if (entry != null && profile != null) {
-                    CloudApi(profile).cover(entry).also { store.cacheCover(hash, it) }
+                val bytes = store.cover(hash) ?: if (entry != null) {
+                    CloudApi(context, profile).cover(entry).also { store.cacheCover(hash, it) }
                 } else return@runCatching null
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -460,61 +489,6 @@ private fun formattedTime(time: Long): String =
     DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(time))
 
 @Composable
-private fun CloudSettings(
-    current: CloudProfile?, store: GameStore, close: () -> Unit, checkForUpdates: (() -> Unit)?,
-    changed: (CloudProfile?) -> Unit,
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val cloudConfigured = BuildConfig.CLOUD_BASE_URL.isNotEmpty()
-    var token by remember { mutableStateOf(current?.token.orEmpty()) }
-    var busy by remember { mutableStateOf(false) }
-    var failure by remember { mutableStateOf<String?>(null) }
-    AlertDialog(onDismissRequest = { if (!busy) close() }, title = { Text("云端设置") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (cloudConfigured) {
-                    Text("输入访问令牌，连接后可浏览游戏和同步存档。")
-                    OutlinedTextField(token, { token = it }, label = { Text("访问令牌") }, singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        visualTransformation = PasswordVisualTransformation())
-                } else {
-                    Text("当前安装包未配置云端服务。")
-                }
-                failure?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (checkForUpdates != null) {
-                    TextButton(onClick = checkForUpdates, enabled = !busy) { Text("检查更新 · ${BuildConfig.VERSION_NAME}") }
-                }
-            }
-        }, confirmButton = {
-            TextButton(enabled = cloudConfigured && !busy, onClick = {
-                busy = true
-                scope.launch {
-                    val result = withContext(Dispatchers.IO) {
-                        runCatching {
-                            val profile = CloudProfile.create(token)
-                            CloudApi(profile).check()
-                            store.enqueueCurrent(profile)
-                            check(profile.write(context)) { "无法保存服务配置" }
-                            CloudJob.schedule(context)
-                            CloudOutbox(context, profile).upload(limit = 8)
-                            profile
-                        }
-                    }
-                    busy = false
-                    result.onSuccess { changed(it) }.onFailure { failure = it.message ?: "无法连接云端" }
-                }
-            }) { Text(if (busy) "连接中…" else "连接") }
-        }, dismissButton = {
-            if (current != null) TextButton(enabled = !busy, onClick = {
-                CloudProfile.disconnect(context)
-                changed(null)
-            }) { Text("断开") }
-            TextButton(enabled = !busy, onClick = close) { Text("取消") }
-        })
-}
-
-@Composable
 private fun CloudSaves(
     game: Game, profile: CloudProfile, store: GameStore, close: () -> Unit, report: (String) -> Unit,
 ) {
@@ -534,7 +508,7 @@ private fun CloudSaves(
         val result = withContext(Dispatchers.IO) {
             runCatching {
                 if (revision > 0) CloudOutbox(context, profile).upload(limit = 8)
-                CloudApi(profile).list(game, slot)
+                CloudApi(context, profile).list(game, slot)
             }
         }
         result.onSuccess { records = it }.onFailure { failure = it.message ?: "读取云存档失败" }
@@ -588,7 +562,7 @@ private fun CloudSaves(
                 restoring = true
                 scope.launch {
                     val result = withContext(Dispatchers.IO) {
-                        runCatching { store.installCloud(game, CloudApi(profile).get(record.id)) }
+                        runCatching { store.installCloud(game, CloudApi(context, profile).get(record.id)) }
                     }
                     restoring = false
                     result.onSuccess { close(); report("已恢复到 ${slotLabel(record.slot)}") }

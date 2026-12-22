@@ -119,8 +119,9 @@ internal data class SaveRecord(val info: SaveInfo, val bytes: ByteArray) {
     }
 }
 
-internal class GameStore(private val context: Context) {
-    private val root = File(context.filesDir, "library").apply { mkdirs() }
+internal class GameStore(private val context: Context, private val profile: CloudProfile) {
+    private val userDirectory = File(context.filesDir, "users/${profile.scope}")
+    private val root = File(userDirectory, "library").apply { mkdirs() }
     val deviceId: String
         get() = synchronized(deviceLock) {
             val preferences = context.getSharedPreferences("device", Context.MODE_PRIVATE)
@@ -240,7 +241,6 @@ internal class GameStore(private val context: Context) {
         val record = SaveRecord(info, bytes)
         val data = record.encode()
         // A queued revision has its own immutable ID, even if the slot changes again.
-        val profile = CloudProfile.read(context)
         atomicWrite(slotFile(game, slot), data)
         if (preview != null) {
             runCatching {
@@ -249,10 +249,8 @@ internal class GameStore(private val context: Context) {
             }
         }
         if (slot in autoSlots) autoOverride(game).delete()
-        if (profile != null) {
-            enqueue(profile, record)
-            CloudJob.schedule(context)
-        }
+        enqueue(record)
+        if (CloudProfile.read(context)?.scope == profile.scope) CloudJob.schedule(context)
     }
 
     fun thumbnail(game: Game, info: SaveInfo): ByteArray? = runCatching {
@@ -274,27 +272,19 @@ internal class GameStore(private val context: Context) {
         read(game, record.info.slot)?.let { previous ->
             if (previous.info.id != record.info.id) {
                 atomicWrite(File(file.parentFile, "${record.info.slot}.previous"), previous.encode())
-                CloudProfile.read(context)?.let { enqueue(it, previous) }
+                enqueue(previous)
             }
         }
         atomicWrite(file, record.encode())
         if (record.info.slot in autoSlots) atomicWrite(autoOverride(game), record.info.id.toByteArray())
-        CloudJob.schedule(context)
+        if (CloudProfile.read(context)?.scope == profile.scope) CloudJob.schedule(context)
     }
 
-    fun enqueueCurrent(profile: CloudProfile) {
-        for (game in games()) for (slot in manualSlots + autoSlots + CartridgeSlot) {
-            val record = runCatching { read(game, slot) }.getOrNull() ?: continue
-            enqueue(profile, record)
-        }
+    private fun enqueue(record: SaveRecord) {
+        atomicWrite(File(outbox(), "${record.info.id}.json"), record.encode())
     }
 
-    private fun enqueue(profile: CloudProfile, record: SaveRecord) {
-        atomicWrite(File(outbox(profile), "${record.info.id}.json"), record.encode())
-    }
-
-    fun outbox(profile: CloudProfile): File =
-        File(context.filesDir, "cloud-outbox/${profile.scope}").apply { mkdirs() }
+    fun outbox(): File = File(userDirectory, "cloud-outbox").apply { mkdirs() }
 
     private fun writeGame(game: Game) = atomicWrite(File(game.rom.parentFile, "game.json"),
         JSONObject().put("title", game.title).put("lastPlayed", game.lastPlayed)

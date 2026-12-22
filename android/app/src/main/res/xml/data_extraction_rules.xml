@@ -1,8 +1,10 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="root" path="." />
+        <exclude domain="sharedpref" path="cloud-session.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="root" path="." />
+        <exclude domain="sharedpref" path="cloud-session.xml" />
     </device-transfer>
 </data-extraction-rules>

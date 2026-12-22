@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -31,19 +32,18 @@ func TestAdminPasswordPolicy(t *testing.T) {
 }
 
 func TestSaveRevisionsAndAccountIsolation(t *testing.T) {
-	const tokenA = "test_only_owner_a_012345678901234567"
-	const tokenB = "test_only_owner_b_012345678901234567"
-	accounts, err := parseAccounts(`{"a":"` + tokenA + `","b":"` + tokenB + `"}`)
-	if err != nil {
-		t.Fatal(err)
-	}
 	path := filepath.Join(t.TempDir(), "saves.sqlite")
 	db, err := openDB(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { db.Close() }()
-	handler := (service{db: db, accounts: accounts}).handler()
+	handler := (service{db: db}).handler()
+	accountA := authRequest(t, handler, "register", "owner_a", "owner-a-test-password", 201)
+	accountB := authRequest(t, handler, "register", "owner_b", "owner-b-test-password", 201)
+	tokenA, tokenB := accountA.Session, accountB.Session
+	authRequest(t, handler, "register", "OWNER_A", "different-test-password", 409)
+	authRequest(t, handler, "login", "owner_a", "incorrect-test-password", 401)
 
 	first := save{
 		saveInfo: saveInfo{
@@ -102,7 +102,7 @@ func TestSaveRevisionsAndAccountIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler = (service{db: db, accounts: accounts}).handler()
+	handler = (service{db: db}).handler()
 
 	var list struct {
 		Saves []saveInfo `json:"saves"`
@@ -121,4 +121,49 @@ func TestSaveRevisionsAndAccountIsolation(t *testing.T) {
 	if fetched.saveInfo != first.saveInfo || !bytes.Equal(fetched.Payload, first.Payload) {
 		t.Fatal("saved revision changed after round trip")
 	}
+	accountAgain := authRequest(t, handler, "login", "OWNER_A", "owner-a-test-password", 200)
+	if accountAgain.User.ID != accountA.User.ID || accountAgain.Session == tokenA {
+		t.Fatal("login must preserve account identity and create a new session")
+	}
+	request(http.MethodPost, "/v1/auth/logout", tokenA, nil, 204)
+	request(http.MethodGet, firstURL, tokenA, nil, 401)
+	request(http.MethodGet, firstURL, accountAgain.Session, nil, 200)
+	if _, err := db.Exec(`INSERT INTO saves(account, id, rom, slot, metadata, payload)
+		SELECT 'owner_b', id, rom, slot, metadata, payload FROM saves WHERE account = ? AND id = ?`, accountA.User.saveOwner(), first.ID); err != nil {
+		t.Fatal(err)
+	}
+	request(http.MethodGet, firstURL, tokenB, nil, 404)
+	for _, want := range []int64{1, 0} {
+		count, err := importLegacySaves(context.Background(), db, "owner_b", "owner_b")
+		if err != nil || count != want {
+			t.Fatalf("legacy import: copied %d (want %d), err %v", count, want, err)
+		}
+	}
+	request(http.MethodGet, firstURL, tokenB, nil, 200)
+	request(http.MethodGet, "/v1/saves/"+second.ID, tokenB, nil, 404)
+	digestB := sha256.Sum256([]byte(tokenB))
+	if _, err = db.Exec("UPDATE user_sessions SET expires_at = 0 WHERE digest = ?", digestB[:]); err != nil {
+		t.Fatal(err)
+	}
+	request(http.MethodGet, firstURL, tokenB, nil, 401)
+}
+
+func authRequest(t *testing.T, handler http.Handler, action, username, password string, status int) accountSession {
+	t.Helper()
+	payload, err := json.Marshal(credentialsInput{Username: username, Password: password})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := httptest.NewRecorder()
+	handler.ServeHTTP(result, httptest.NewRequest(http.MethodPost, "/v1/auth/"+action, bytes.NewReader(payload)))
+	if result.Code != status {
+		t.Fatalf("%s: got HTTP %d, want %d. %s", action, result.Code, status, result.Body)
+	}
+	var session accountSession
+	if status < 300 {
+		if err := json.Unmarshal(result.Body.Bytes(), &session); err != nil || session.Session == "" {
+			t.Fatalf("invalid session: %v", err)
+		}
+	}
+	return session
 }

@@ -29,9 +29,7 @@ var (
 	uuidPattern          = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 	commitPattern        = regexp.MustCompile(`^[0-9a-f]{40}$`)
 	slotPattern          = regexp.MustCompile(`^(manual-[1-5]|auto-[12]|sram)$`)
-	tokenPattern         = regexp.MustCompile(`^[A-Za-z0-9_-]{32,128}$`)
 	adminPasswordPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`)
-	accountPattern       = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
 )
 
 type saveInfo struct {
@@ -73,26 +71,6 @@ type service struct {
 	catalog    *catalog
 	managed    *managedCatalog
 	adminToken string
-	accounts   map[[32]byte]string
-}
-
-func parseAccounts(raw string) (map[[32]byte]string, error) {
-	entries := map[string]string{}
-	if err := json.Unmarshal([]byte(raw), &entries); err != nil {
-		return nil, errors.New("FC_SYNC_ACCOUNTS must be a JSON object mapping account names to tokens")
-	}
-	if len(entries) == 0 {
-		return nil, errors.New("configure at least one account in FC_SYNC_ACCOUNTS")
-	}
-	result := make(map[[32]byte]string, len(entries))
-	for account, token := range entries {
-		digest := sha256.Sum256([]byte(token))
-		if !accountPattern.MatchString(account) || !tokenPattern.MatchString(token) || result[digest] != "" {
-			return nil, errors.New("invalid account name, invalid token, or duplicate token in FC_SYNC_ACCOUNTS")
-		}
-		result[digest] = account
-	}
-	return result, nil
 }
 
 func openDB(path string) (*sql.DB, error) {
@@ -107,6 +85,19 @@ func openDB(path string) (*sql.DB, error) {
 	_, err = db.Exec(`
 		PRAGMA journal_mode = WAL;
 		PRAGMA busy_timeout = 5000;
+		PRAGMA foreign_keys = ON;
+		CREATE TABLE IF NOT EXISTS users (
+			id TEXT PRIMARY KEY,
+			username TEXT NOT NULL UNIQUE,
+			salt BLOB NOT NULL,
+			password_hash BLOB NOT NULL
+		);
+		CREATE TABLE IF NOT EXISTS user_sessions (
+			digest BLOB PRIMARY KEY,
+			user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			expires_at INTEGER NOT NULL
+		);
+		CREATE INDEX IF NOT EXISTS user_sessions_expiry ON user_sessions(expires_at);
 		CREATE TABLE IF NOT EXISTS saves (
 			seq INTEGER PRIMARY KEY,
 			account TEXT NOT NULL,
@@ -141,9 +132,7 @@ func (s service) handler() http.Handler {
 		}
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
-	mux.HandleFunc("GET /v1/account", s.authorize(func(w http.ResponseWriter, _ *http.Request, account string) {
-		writeJSON(w, 200, map[string]string{"account": account})
-	}))
+	s.registerAccountRoutes(mux)
 	mux.HandleFunc("GET /v1/games", s.authorize(s.listGames))
 	mux.HandleFunc("GET /v1/games/{id}/rom", s.authorize(s.downloadGame))
 	mux.HandleFunc("GET /v1/games/{id}/cover", s.authorize(s.managedCover))
@@ -156,17 +145,9 @@ func (s service) handler() http.Handler {
 }
 
 func (s service) authorize(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Cache-Control", "no-store")
-		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-		account := s.accounts[sha256.Sum256([]byte(token))]
-		if !ok || account == "" {
-			w.Header().Set("WWW-Authenticate", "Bearer")
-			fail(w, 401, "invalid access token")
-			return
-		}
-		next(w, r, account)
-	}
+	return s.withSession(func(w http.ResponseWriter, r *http.Request, user userAccount, _ [32]byte) {
+		next(w, r, user.saveOwner())
+	})
 }
 
 func (s service) list(w http.ResponseWriter, r *http.Request, account string) {
@@ -287,20 +268,12 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 }
 
 func run() error {
-	accounts, err := parseAccounts(os.Getenv("FC_SYNC_ACCOUNTS"))
-	if err != nil {
-		return err
-	}
 	addr := os.Getenv("FC_SYNC_ADDR")
 	if addr == "" {
 		addr = "127.0.0.1:8080"
 	}
 	adminToken := os.Getenv("FC_ADMIN_TOKEN")
-	path := os.Getenv("FC_SYNC_DB")
-	if path == "" {
-		path = "data/saves.sqlite"
-	}
-	db, err := openDB(path)
+	db, err := openDB(saveDBPath())
 	if err != nil {
 		return fmt.Errorf("open SQLite: %w", err)
 	}
@@ -328,7 +301,7 @@ func run() error {
 		}
 	}
 	server := &http.Server{
-		Addr: addr, Handler: (service{db: db, catalog: games, managed: managed, adminToken: adminToken, accounts: accounts}).handler(),
+		Addr: addr, Handler: (service{db: db, catalog: games, managed: managed, adminToken: adminToken}).handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 90 * time.Second,
 		WriteTimeout: 95 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10,
 	}
@@ -336,8 +309,35 @@ func run() error {
 	return server.ListenAndServe()
 }
 
+func saveDBPath() string {
+	if path := os.Getenv("FC_SYNC_DB"); path != "" {
+		return path
+	}
+	return "data/saves.sqlite"
+}
+
+func command(args []string) error {
+	if len(args) == 0 {
+		return run()
+	}
+	if len(args) != 3 || args[0] != "import-legacy-saves" {
+		return errors.New("usage: fc-sync [import-legacy-saves OLD_ACCOUNT NEW_USERNAME]")
+	}
+	db, err := openDB(saveDBPath())
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	count, err := importLegacySaves(context.Background(), db, args[1], args[2])
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Imported %d legacy save revisions.\n", count)
+	return nil
+}
+
 func main() {
-	if err := run(); err != nil {
+	if err := command(os.Args[1:]); err != nil {
 		log.Fatal(err)
 	}
 }

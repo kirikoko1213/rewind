@@ -43,8 +43,8 @@ android {
         applicationId = "dev.gamesimulation.fc"
         minSdk = 26
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.8.0"
+        versionCode = 9
+        versionName = "0.9.0"
         ndk { abiFilters += setOf("arm64-v8a", "x86_64") }
         externalNativeBuild {
             ndkBuild { arguments += "CORE_COMMIT=$coreCommit" }

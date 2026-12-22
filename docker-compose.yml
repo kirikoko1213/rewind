@@ -7,7 +7,6 @@ services:
     extra_hosts:
       - "host.docker.internal:host-gateway"
     environment:
-      FC_SYNC_ACCOUNTS: "${FC_SYNC_ACCOUNTS:?请填写客户端访问令牌}"
       FC_ADMIN_TOKEN: "${FC_ADMIN_TOKEN:?请填写管理页密码}"
       FC_CATALOG_MYSQL_DSN: "${FC_CATALOG_MYSQL_DSN:?请填写 MySQL DSN}"
       FC_OSS_BUCKET: "${FC_OSS_BUCKET:?请填写 OSS Bucket}"

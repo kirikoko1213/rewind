@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"database/sql"
 	"encoding/json"
 	"image"
@@ -15,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strconv"
 	"sync"
 	"testing"
@@ -94,12 +94,15 @@ func TestManagedCatalogPublication(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	const playerToken = "local-integration-player-token-000001"
 	const adminToken = "local-integration-admin-token-0000001"
-	s := service{managed: managed, adminToken: adminToken, accounts: map[[32]byte]string{
-		sha256.Sum256([]byte(playerToken)): "player",
-	}}
+	saveDB, err := openDB(filepath.Join(t.TempDir(), "saves.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer saveDB.Close()
+	s := service{db: saveDB, managed: managed, adminToken: adminToken}
 	handler := s.handler()
+	playerToken := authRequest(t, handler, "register", "player", "test-password", 201).Session
 
 	request := func(req *http.Request, status int) *httptest.ResponseRecorder {
 		t.Helper()

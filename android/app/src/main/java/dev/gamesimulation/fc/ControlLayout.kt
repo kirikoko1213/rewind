@@ -64,8 +64,8 @@ internal class ControlLayout(private val keys: Map<TouchKey, KeyPlacement>) {
     }
 }
 
-internal class ControlLayoutStore(context: Context) {
-    private val preferences = context.getSharedPreferences("locked_controls", Context.MODE_PRIVATE)
+internal class ControlLayoutStore(context: Context, scope: String) {
+    private val preferences = context.getSharedPreferences("locked_controls_$scope", Context.MODE_PRIVATE)
 
     fun load(): ControlLayout? = preferences.getString("layout", null)?.let { value ->
         runCatching { ControlLayout.decode(value) }.getOrDefault(ControlLayout.Default)

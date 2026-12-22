@@ -25,12 +25,23 @@ PC 可用同一提交和相同核心选项，按双向存档样本确认兼容�
 
 ## 云端接口
 
-接口支持 HTTP 和 HTTPS。`Authorization: Bearer <token>` 识别自建后端配置的账号。不同账号的数据分开保存。
+接口支持 HTTP 和 HTTPS。客户端使用用户名和密码注册或登录，获得有效期为 30 天的随机会话值。
+除注册和登录外，客户端以 `Authorization: Bearer <session>` 访问账号、游戏目录和存档接口。
+服务端根据会话解析用户 ID 并隔离数据，存档请求体无需传递账号名或用户 ID。
+
+| 请求 | 请求体与返回 |
+| --- | --- |
+| `POST /v1/auth/register` | JSON `{"username":"player","password":"…"}`，返回 201 和会话，用户名占用时 409 |
+| `POST /v1/auth/login` | 同样的请求体，返回 200 和会话，账号或密码错误时 401 |
+| `POST /v1/auth/logout` | 注销当前会话，返回 204 |
+
+会话响应格式为 `{"user":{"id":"…","username":"player"},"session":"…","expiresAt":1770000000000}`，
+`expiresAt` 为 Unix 毫秒时间戳。失效会话访问业务接口返回 401。格式错误返回 400，请求过于频繁返回 429。
 
 | 请求 | 返回 |
 | --- | --- |
 | `GET /healthz` | 服务和数据库状态 |
-| `GET /v1/account` | 令牌对应的账号名 |
+| `GET /v1/account` | 当前用户的 `id` 和 `username` |
 | `PUT /v1/saves/{id}` | 上传完整 JSON，首次返回 201，相同版本重试返回 200，同 ID 不同数据返回 409 |
 | `GET /v1/saves?romSha256=…&slot=…` | `{"saves":[…]}`，按服务端接收顺序返回所选槽位最近 50 份元数据 |
 | `GET /v1/saves/{id}` | 下载包含 `payload` 的完整 JSON |
@@ -46,7 +57,7 @@ PC 可用同一提交和相同核心选项，按双向存档样本确认兼容�
 | `GET /v1/games/{id}/cover` | 封面图片的短期 OSS 下载地址 |
 | `GET /v1/games/{id}/cheats` | `{"revision":"…","entries":[…]}`，条目包含 `group`、`title`、`writes` |
 
-客户端访问短期下载地址时只发送资源请求，账号令牌用于后端 API。缓存前核对文件大小、ROM 指纹和卡带头，
+客户端访问短期下载地址时只发送资源请求，会话凭据用于后端 API。缓存前核对文件大小、ROM 指纹和卡带头，
 封面按 `coverSha256` 校验。金手指按 FC 线性 RAM 偏移打包，每个 `writes` 元素为 `(offset << 8) | value`；
 云端条目由客户端默认关闭。更名、换封面和更新金手指不改变 ROM 指纹或存档关联。
 

@@ -24,12 +24,13 @@ func TestCatalogDownloadUsesAuthenticatedContentID(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer games.root.Close()
-	const token = "test-only-catalog-token-567890123456"
-	accounts, err := parseAccounts(`{"test":"` + token + `"}`)
+	db, err := openDB(filepath.Join(t.TempDir(), "saves.sqlite"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := (service{catalog: games, accounts: accounts}).handler()
+	defer db.Close()
+	handler := (service{db: db, catalog: games}).handler()
+	token := authRequest(t, handler, "register", "test", "test-password", 201).Session
 	request := func(path, credentials string, status int) []byte {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodGet, path, nil)

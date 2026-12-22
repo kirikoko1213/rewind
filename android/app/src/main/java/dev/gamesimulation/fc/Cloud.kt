@@ -16,31 +16,38 @@ private fun URI.isWebAddress(): Boolean =
     (scheme.equals("http", ignoreCase = true) || scheme.equals("https", ignoreCase = true)) &&
         host != null && rawUserInfo == null && rawFragment == null
 
-@ConsistentCopyVisibility
-internal data class CloudProfile private constructor(val token: String) {
+internal data class CloudProfile(
+    val userId: String, val username: String, val session: String, val expiresAt: Long,
+) {
     val endpoint: String get() = BuildConfig.CLOUD_BASE_URL
-    val scope: String get() = sha256("$endpoint\n$token".toByteArray())
+    val scope: String get() = sha256("$endpoint\n$userId".toByteArray())
 
-    fun write(context: Context) = context.getSharedPreferences("cloud", Context.MODE_PRIVATE).edit()
-        .putString("url", endpoint).putString("token", token).commit()
+    fun write(context: Context) = synchronized(lock) {
+        if (this != read(context)) context.getSystemService(JobScheduler::class.java).cancel(CloudJob.Id)
+        preferences(context).edit().putString("url", endpoint).putString("userId", userId)
+            .putString("username", username).putString("session", session).putLong("expiresAt", expiresAt).commit()
+    }
 
     companion object {
-        fun create(token: String): CloudProfile {
-            check(BuildConfig.CLOUD_BASE_URL.isNotEmpty()) { "当前安装包未配置云端服务" }
-            val secret = token.trim()
-            require(secret.matches(Regex("[A-Za-z0-9_-]{32,128}"))) { "访问令牌格式不正确" }
-            return CloudProfile(secret)
+        private val lock = Any()
+
+        fun preferences(context: Context) = context.getSharedPreferences("cloud-session", Context.MODE_PRIVATE)
+
+        fun read(context: Context): CloudProfile? = synchronized(lock) {
+            val storage = preferences(context)
+            val expiresAt = storage.getLong("expiresAt", 0)
+            if (storage.getString("url", null) != BuildConfig.CLOUD_BASE_URL || expiresAt <= System.currentTimeMillis()) {
+                return@synchronized null
+            }
+            CloudProfile(storage.getString("userId", null) ?: return@synchronized null,
+                storage.getString("username", null) ?: return@synchronized null,
+                storage.getString("session", null) ?: return@synchronized null, expiresAt)
         }
 
-        fun read(context: Context): CloudProfile? {
-            val storage = context.getSharedPreferences("cloud", Context.MODE_PRIVATE)
-            if (storage.getString("url", null) != BuildConfig.CLOUD_BASE_URL) return null
-            val token = storage.getString("token", null) ?: return null
-            return runCatching { create(token) }.getOrNull()
-        }
-
-        fun disconnect(context: Context) {
-            context.getSharedPreferences("cloud", Context.MODE_PRIVATE).edit().clear().commit()
+        fun disconnect(context: Context, profile: CloudProfile) = synchronized(lock) {
+            val storage = preferences(context)
+            if (storage.getString("session", null) != profile.session) return@synchronized
+            storage.edit().clear().commit()
             context.getSystemService(JobScheduler::class.java).cancel(CloudJob.Id)
         }
     }
@@ -55,8 +62,22 @@ internal data class CloudCheats(val revision: String, val entries: List<Cheat>)
 
 internal const val MaxCoverBytes = 5 * 1024 * 1024
 
-internal class CloudApi(private val profile: CloudProfile) {
-    fun check() { request("/v1/account") }
+internal class CloudApi(private val context: Context, private val profile: CloudProfile? = null) {
+    fun authenticate(username: String, password: String, register: Boolean): CloudProfile {
+        val body = JSONObject().put("username", username).put("password", password).toString().toByteArray()
+        val path = if (register) "/v1/auth/register" else "/v1/auth/login"
+        val json = JSONObject(request(path, body, limit = 8192, method = "POST").toString(Charsets.UTF_8))
+        val user = json.getJSONObject("user")
+        val account = CloudProfile(user.getString("id"), user.getString("username"),
+            json.getString("session"), json.getLong("expiresAt"))
+        require(account.userId.matches(Regex("[0-9a-f]{32}")) && account.session.matches(Regex("[0-9a-f]{64}")) &&
+            account.username.matches(Regex("[a-z0-9_]{3,32}")) && account.expiresAt > System.currentTimeMillis()) {
+            "服务端返回的会话无效"
+        }
+        return account
+    }
+
+    fun logout() { request("/v1/auth/logout", method = "POST", limit = 8192) }
 
     fun games(): List<CatalogGame> {
         val list = JSONObject(request("/v1/games").toString(Charsets.UTF_8)).getJSONArray("games")
@@ -99,21 +120,22 @@ internal class CloudApi(private val profile: CloudProfile) {
 
     fun get(id: String): SaveRecord = SaveRecord.decode(request("/v1/saves/$id"))
 
-    fun put(data: ByteArray, id: String) { request("/v1/saves/$id", data) }
+    fun put(data: ByteArray, id: String) { request("/v1/saves/$id", data, method = "PUT") }
 
     private fun request(
         path: String, upload: ByteArray? = null, limit: Int = MaxSaveDocument, accept: String = "application/json",
-        asset: Boolean = false,
+        asset: Boolean = false, method: String = "GET",
     ): ByteArray {
-        val connection = URI(profile.endpoint + path).toURL().openConnection() as HttpURLConnection
+        check(BuildConfig.CLOUD_BASE_URL.isNotEmpty()) { "当前安装包未配置云端服务" }
+        val connection = URI(BuildConfig.CLOUD_BASE_URL + path).toURL().openConnection() as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 10_000
             connection.readTimeout = 15_000
-            connection.setRequestProperty("Authorization", "Bearer ${profile.token}")
+            connection.requestMethod = method
+            profile?.let { connection.setRequestProperty("Authorization", "Bearer ${it.session}") }
             connection.setRequestProperty("Accept", accept)
             if (upload != null) {
-                connection.requestMethod = "PUT"
                 connection.doOutput = true
                 connection.setFixedLengthStreamingMode(upload.size)
                 connection.setRequestProperty("Content-Type", "application/json")
@@ -124,7 +146,15 @@ internal class CloudApi(private val profile: CloudProfile) {
                 val location = checkNotNull(connection.getHeaderField("Location")) { "下载地址缺失" }
                 return readAsset(location, limit, accept)
             }
-            if (status == 401) error("云端访问令牌无效")
+            if (status == 401) {
+                if (profile == null) error("用户名或密码错误")
+                CloudProfile.disconnect(context, profile)
+                error("登录已失效，请重新登录")
+            }
+            if (profile == null && status == 400) error("用户名需为 3–32 位字母、数字或下划线，密码至少 8 个字符")
+            if (profile == null && status == 409) error("该用户名已注册")
+            if (status == 429) error("操作过于频繁，请稍后重试")
+            if (status == 204) return ByteArray(0)
             if (status !in 200..299) error("云端请求失败（$status）")
             return connection.inputStream.use { it.readLimited(limit) }
         } finally {
@@ -151,13 +181,13 @@ internal class CloudApi(private val profile: CloudProfile) {
 }
 
 internal class CloudOutbox(private val context: Context, private val profile: CloudProfile) {
-    private val directory = GameStore(context).outbox(profile)
+    private val directory = GameStore(context, profile).outbox()
 
     fun pending() = directory.listFiles().orEmpty().filter { it.extension == "json" }
         .sortedBy { it.lastModified() }
 
     fun upload(limit: Int = Int.MAX_VALUE): Boolean {
-        val api = CloudApi(profile)
+        val api = CloudApi(context, profile)
         for (file in pending().take(limit)) {
             if (Thread.currentThread().isInterrupted || CloudProfile.read(context) != profile) return false
             val sent = runCatching {
@@ -180,7 +210,7 @@ class CloudJob : JobService() {
         running = params
         val task = FutureTask {
             val outbox = CloudOutbox(this, profile)
-            val retry = !outbox.upload()
+            val retry = !outbox.upload() && CloudProfile.read(this) == profile
             mainExecutorCompat {
                 if (running !== params) return@mainExecutorCompat
                 work = null

@@ -201,9 +201,12 @@ internal class Emulator(
         }
     }
 
-    fun dispose() {
+    fun dispose(onDisposed: () -> Unit) {
         leave()
-        worker.post { thread.quitSafely() }
+        worker.post {
+            thread.quitSafely()
+            main.post(onDisposed)
+        }
     }
 
     private fun applyState(record: SaveRecord) {
