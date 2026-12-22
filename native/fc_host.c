@@ -4,7 +4,7 @@
 static bool loaded;
 static struct retro_game_info_ext game_info;
 static enum retro_pixel_format pixel_format;
-static uint16_t input_mask;
+static uint16_t input_masks[2];
 static uint32_t frame[FC_WIDTH * FC_HEIGHT];
 static int16_t *audio_output;
 static size_t audio_count;
@@ -72,9 +72,9 @@ static void audio_sample(int16_t left, int16_t right) {
 static void poll_input(void) {}
 
 static int16_t read_input(unsigned port, unsigned device, unsigned index, unsigned id) {
-    if (port || index || device != RETRO_DEVICE_JOYPAD) return 0;
-    if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return (int16_t)input_mask;
-    return id < 16 && (input_mask & (1u << id)) != 0;
+    if (port >= 2 || index || device != RETRO_DEVICE_JOYPAD) return 0;
+    if (id == RETRO_DEVICE_ID_JOYPAD_MASK) return (int16_t)input_masks[port];
+    return id < 16 && (input_masks[port] & (1u << id)) != 0;
 }
 
 bool fc_open(const void *rom, size_t size, struct retro_system_av_info *av) {
@@ -151,8 +151,13 @@ static void apply_cheats(void) {
 }
 
 size_t fc_frame(uint16_t buttons, uint32_t *rgba, size_t stride, int16_t *audio) {
+    return fc_frame_players(buttons, 0, rgba, stride, audio);
+}
+
+size_t fc_frame_players(uint16_t player1, uint16_t player2, uint32_t *rgba, size_t stride, int16_t *audio) {
     if (!loaded) return 0;
-    input_mask = buttons;
+    input_masks[0] = player1;
+    input_masks[1] = player2;
     audio_output = audio;
     audio_count = 0;
     apply_cheats();

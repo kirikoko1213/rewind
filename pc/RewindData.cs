@@ -1,0 +1,70 @@
+using System.IO;
+using System.Text.Json;
+
+namespace Rewind.Pc;
+
+internal static class RewindData
+{
+    public static string DirectoryPath { get; } = Environment.GetEnvironmentVariable("REWIND_DATA_DIR") is { Length: > 0 } path
+        && Path.IsPathFullyQualified(path)
+        ? Path.GetFullPath(path)
+        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Rewind");
+
+    private static string SettingsPath => Path.Combine(DirectoryPath, "window.json");
+    private static string UserCore => Path.Combine(DirectoryPath, "cores", "fbneo_libretro.dll");
+    private static string LegacyCore => Path.Combine(AppContext.BaseDirectory, "cores", "fbneo_libretro.dll");
+    public static string ArcadeLibrary => File.Exists(UserCore) || !File.Exists(LegacyCore) ? UserCore : LegacyCore;
+
+    public static void PreserveArcadeCore()
+    {
+        if (File.Exists(UserCore) || !File.Exists(LegacyCore))
+            return;
+
+        WriteAtomically(UserCore, temporary => File.Copy(LegacyCore, temporary), overwrite: false);
+    }
+
+    public static WindowSettings? ReadWindowSettings()
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<WindowSettings>(File.ReadAllText(SettingsPath));
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+    }
+
+    public static void SaveWindowSettings(WindowSettings settings)
+    {
+        try
+        {
+            WriteAtomically(SettingsPath, temporary => File.WriteAllText(temporary, JsonSerializer.Serialize(settings)), overwrite: true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Unable to save Rewind window settings: {0}", error);
+        }
+    }
+
+    private static void WriteAtomically(string destination, Action<string> write, bool overwrite)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+        var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            write(temporary);
+            File.Move(temporary, destination, overwrite);
+        }
+        catch (IOException) when (!overwrite && File.Exists(destination))
+        {
+            // Another instance saved the user's core first.
+        }
+        finally
+        {
+            File.Delete(temporary);
+        }
+    }
+
+    internal sealed record WindowSettings(double Width, double Height, bool Maximized);
+}

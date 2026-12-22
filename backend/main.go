@@ -133,6 +133,7 @@ func (s service) handler() http.Handler {
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
 	s.registerAccountRoutes(mux)
+	s.registerRelayRoutes(mux)
 	mux.HandleFunc("GET /v1/games", s.authorize(s.listGames))
 	mux.HandleFunc("GET /v1/games/{id}/rom", s.authorize(s.downloadGame))
 	mux.HandleFunc("GET /v1/games/{id}/cover", s.authorize(s.managedCover))

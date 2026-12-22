@@ -8,8 +8,8 @@ Rewind 是一个模拟器游戏平台。当前提供 FC 游戏分类，安卓版
 
 - `android/` 包含安卓客户端和 JNI。
 - `native/` 包含可复用的 Libretro 宿主及固定版本的 FCEUmm 源码。
-- `backend/` 包含 Go 和 SQLite 云存档服务。
-- `pc/` 预留桌面客户端。
+- `backend/` 包含 Go 和 SQLite 云存档服务，以及 Windows 公网联机中继。
+- `pc/` 包含 [Windows 播放器](pc/README.md)，支持本地 FC 游戏及使用 FBNeo 核心的街机 ROM 集。
 - `protocol/` 定义 [跨端存档格式和 API](protocol/saves.md)。
 
 ## 构建 Android APK
@@ -68,6 +68,15 @@ keytool -genkeypair -keystore "$HOME/rewind-android-release.p12" -storetype PKCS
 docker login crpi-txxkm6qto6iw97by.cn-beijing.personal.cr.aliyuncs.com
 ./scripts/build-and-push.sh
 ```
+
+Windows 可从 PowerShell 调用 Ubuntu WSL 里的 Docker Engine 和 Buildx。
+
+```powershell
+.\scripts\build-and-push.ps1
+```
+
+用 `--load` 可以只构建并载入 WSL 本地镜像。脚本以 WSL root 运行，可复用该用户的 Docker 登录，
+也可以从当前 PowerShell 传入 ACR 凭据。如果 WSL 使用 HTTP 代理，脚本会在构建期间为 Docker 提供代理。
 
 默认发布到 `kirikoko/rewind-backend:latest`。脚本复用 Docker 登录状态，也可以通过环境变量
 `ACR_USERNAME` 和 `ACR_PASSWORD` 登录。发布指定标签时，执行脚本前设置带标签的完整 `REWIND_IMAGE`，
@@ -177,4 +186,5 @@ FCEUmm 固定提交记录在 [native/fceumm.commit](native/fceumm.commit)，对�
 每行读取等号右侧的写入序列，多段可以用分号连接。导入结果按 ROM 指纹存在本机，新增条目默认关闭。
 启用后模拟器每帧写入工作 RAM 或卡带存档 RAM，关闭后停止写入。
 
-安卓版使用触屏操作，PC 端待实现。
+安卓版使用触屏操作。Windows 播放器支持双人键盘和手柄输入。
+Windows 公网联机使用现有账号和 WebSocket 中继，参见 [公网双人联机说明](pc/README.md#公网双人联机)。

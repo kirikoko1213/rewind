@@ -1,0 +1,76 @@
+param(
+    [Parameter(Mandatory)]
+    [string]$SdlDirectory,
+    [string]$Compiler = "zig;cc;-target;x86_64-windows-gnu",
+    [string]$CMake = "cmake",
+    [string]$Ninja = "ninja",
+    [string]$Dotnet = "dotnet",
+    [ValidatePattern('^\d+\.\d+\.\d+$')]
+    [string]$ReleaseVersion,
+    [string]$ReleaseDirectory = (Join-Path $PSScriptRoot 'build/releases'),
+    [string]$ReleaseNotes,
+    [string]$UpdateUrl,
+    [string]$UpdatePublicKey,
+    [string]$Vpk = "vpk"
+)
+
+$ErrorActionPreference = "Stop"
+if ([bool]$UpdateUrl -ne [bool]$UpdatePublicKey) {
+    throw 'UpdateUrl and UpdatePublicKey must be supplied together.'
+}
+$sdl = (Resolve-Path -LiteralPath $SdlDirectory).Path
+$sdlDll = (Resolve-Path -LiteralPath (Join-Path $sdl "SDL3.dll")).Path
+$sdlLicense = (Resolve-Path -LiteralPath (Join-Path $sdl "LICENSE.txt")).Path
+$nativeBuild = Join-Path $PSScriptRoot "build/native"
+$publish = Join-Path $PSScriptRoot "build/rewind-win-x64"
+if ($ReleaseVersion) {
+    $null = Get-Command $Vpk -ErrorAction Stop
+    if ($ReleaseNotes) {
+        $ReleaseNotes = (Resolve-Path -LiteralPath $ReleaseNotes).Path
+    }
+}
+
+& $CMake -S (Join-Path $PSScriptRoot "native") -B $nativeBuild -G Ninja `
+    "-DCMAKE_C_COMPILER=$Compiler" "-DCMAKE_MAKE_PROGRAM=$Ninja" "-DCMAKE_BUILD_TYPE=Release"
+if ($LASTEXITCODE -ne 0) { throw "Native configuration failed." }
+& $CMake --build $nativeBuild
+if ($LASTEXITCODE -ne 0) { throw "Native build failed." }
+
+if ($ReleaseVersion) {
+    $buildRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot 'build')).Path
+    $publish = Join-Path $buildRoot ('publish-' + [Guid]::NewGuid().ToString('N'))
+}
+
+try {
+    $versionArgs = @()
+    if ($ReleaseVersion) {
+        $versionArgs += "-p:Version=$ReleaseVersion"
+    }
+    & $Dotnet publish (Join-Path $PSScriptRoot "Rewind.Pc.csproj") -c Release --self-contained `
+        "-p:RewindNativeDll=$(Join-Path $nativeBuild 'rewind_native.dll')" "-p:RewindSdlDll=$sdlDll" `
+        "-p:RewindUpdateUrl=$UpdateUrl" "-p:RewindUpdatePublicKey=$UpdatePublicKey" @versionArgs -o $publish
+    if ($LASTEXITCODE -ne 0) { throw "Desktop publish failed." }
+
+    Copy-Item -LiteralPath $sdlLicense -Destination (Join-Path $publish "SDL3-LICENSE.txt")
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../native/fceumm/Copying") -Destination (Join-Path $publish "FCEUmm-COPYING.txt")
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../native/fceumm/Authors") -Destination (Join-Path $publish "FCEUmm-AUTHORS.txt")
+
+    if ($ReleaseVersion) {
+        $packArgs = @('pack', '--packId', 'Rewind', '--packVersion', $ReleaseVersion, '--packDir', $publish,
+            '--mainExe', 'Rewind.exe', '--runtime', 'win-x64', '--channel', 'win-x64', '--delta', 'None',
+            '--outputDir', $ReleaseDirectory)
+        if ($ReleaseNotes) { $packArgs += @('--releaseNotes', $ReleaseNotes) }
+        & $Vpk @packArgs
+        if ($LASTEXITCODE -ne 0) { throw "Velopack packaging failed." }
+        Write-Output (Resolve-Path -LiteralPath $ReleaseDirectory).Path
+    } else {
+        Write-Output (Join-Path $publish "Rewind.exe")
+    }
+} finally {
+    if ($ReleaseVersion -and (Test-Path -LiteralPath $publish)) {
+        $staging = (Resolve-Path -LiteralPath $publish).Path
+        if ((Split-Path -Parent $staging) -eq $buildRoot -and (Split-Path -Leaf $staging) -match '^publish-[a-f0-9]{32}$') {
+            Remove-Item -LiteralPath $staging -Recurse -Force
+        }
+    }
+}

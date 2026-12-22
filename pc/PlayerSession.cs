@@ -1,0 +1,232 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.IO;
+using System.Net.Sockets;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace Rewind.Pc;
+
+internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? room = null) : IDisposable
+{
+    internal enum StateCommand { Capture, Restore }
+
+    private readonly CancellationTokenSource stop = new();
+    private readonly ConcurrentQueue<StateCommand> stateCommands = new();
+    private readonly object frameLock = new();
+    private uint[]? pixels;
+    private EmulatorCore.VideoInfo video;
+    private EmulatorCore.FrameInfo frame;
+    private bool frameReady;
+    private int player1;
+    private int player2;
+    private Task? execution;
+    private volatile string status = "正在打开游戏…";
+    private volatile string? code;
+
+    public string Status => status;
+    public bool IsOnline => room is not null;
+    public string? Code => code;
+    public Task Start() => execution = Task.Factory.StartNew(
+        Run, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+    public void SetInput(ushort first, ushort second)
+    {
+        Volatile.Write(ref player1, first);
+        Volatile.Write(ref player2, second);
+    }
+
+    public void Request(StateCommand command)
+    {
+        if (!IsOnline)
+            stateCommands.Enqueue(command);
+    }
+
+    public bool Present(ref WriteableBitmap? bitmap, out double aspectRatio, out int rotation)
+    {
+        aspectRatio = 0;
+        rotation = 0;
+        lock (frameLock)
+        {
+            if (!frameReady || pixels is null)
+                return false;
+
+            if (bitmap is null || bitmap.PixelWidth != frame.Width || bitmap.PixelHeight != frame.Height)
+                bitmap = new WriteableBitmap(frame.Width, frame.Height, 96, 96, PixelFormats.Bgra32, null);
+            bitmap.WritePixels(new Int32Rect(0, 0, frame.Width, frame.Height), pixels, frame.Width * sizeof(uint), 0);
+            frameReady = false;
+            rotation = frame.Rotation;
+            aspectRatio = video.AspectRatio > 0 ? video.AspectRatio : (double)frame.Width / frame.Height;
+            if (video.AspectRatio > 0 && (rotation & 1) != 0)
+                aspectRatio = 1 / aspectRatio;
+            return true;
+        }
+    }
+
+    private void Run()
+    {
+        if (room is not null)
+            status = "正在准备联机游戏文件…";
+        using var game = room is null ? null : LanGame.Prepare(path, stop.Token);
+        using var link = game is null || room is null ? null : Connect(room, game);
+        using var core = EmulatorCore.Load(game?.ContentPath ?? path, game?.CoreDataDirectory);
+        video = core.Info;
+        pixels = new uint[video.PixelCapacity];
+        var samples = new short[video.AudioCapacity];
+        using var audio = enableAudio ? new SdlAudio((int)Math.Round(video.SampleRate)) : null;
+        RollbackSession? rollback = null;
+        if (link is not null && room is not null)
+        {
+            status = "正在校验双方的初始模拟状态…";
+            rollback = new RollbackSession(core, link, room.Host,
+                (first, second, sound, present) => Step(core, first, second, sound, present), audio);
+        }
+        var title = Path.GetFileNameWithoutExtension(path);
+        var playing = audio?.Available == true ? title : $"{title} · 音频设备不可用";
+        if (room is not null)
+            playing = $"{playing} · {(room is RelayRoom ? "公网" : "局域网")} {room.PlayerLabel}";
+        status = playing;
+
+        var clock = Stopwatch.StartNew();
+        var frameTicks = Stopwatch.Frequency / video.Fps;
+        var nextFrame = 0.0;
+        byte[]? quickState = null;
+        while (!stop.IsCancellationRequested)
+        {
+            var now = clock.ElapsedTicks;
+            if (now < nextFrame)
+            {
+                var remainingMs = (nextFrame - now) * 1000 / Stopwatch.Frequency;
+                if (remainingMs >= 1)
+                    stop.Token.WaitHandle.WaitOne((int)remainingMs);
+                else
+                    Thread.Yield();
+                continue;
+            }
+
+            if (stateCommands.TryDequeue(out var command))
+            {
+                if (command == StateCommand.Capture)
+                {
+                    var state = core.CaptureState();
+                    if (state is not null)
+                        quickState = state;
+                    status = state is null ? $"{playing} · 核心无法生成即时档" : $"{playing} · 已保存临时即时档";
+                }
+                else if (quickState is null)
+                {
+                    status = $"{playing} · 还没有临时即时档";
+                }
+                else if (core.RestoreState(quickState))
+                {
+                    audio?.Clear();
+                    status = $"{playing} · 已恢复临时即时档";
+                }
+                else
+                {
+                    status = $"{playing} · 无法恢复即时档";
+                }
+            }
+
+            var first = (ushort)Volatile.Read(ref player1);
+            if (rollback is not null)
+            {
+                rollback.Advance(first);
+                now = clock.ElapsedTicks;
+            }
+            else
+            {
+                var second = (ushort)Volatile.Read(ref player2);
+                var count = Step(core, first, second, samples, present: true);
+                audio?.Submit(samples, count);
+            }
+            nextFrame = now - nextFrame > 4 * frameTicks ? now + frameTicks : nextFrame + frameTicks;
+        }
+    }
+
+    private int Step(EmulatorCore core, ushort first, ushort second, short[] samples, bool present)
+    {
+        if (!present)
+        {
+            var count = core.Step(first, second, null, samples, out var hiddenFrame);
+            EnsureRunning(hiddenFrame);
+            return count;
+        }
+
+        lock (frameLock)
+        {
+            var count = core.Step(first, second, pixels, samples, out frame);
+            EnsureRunning(frame);
+            frameReady = frame.Width > 0 && frame.Height > 0;
+            return count;
+        }
+    }
+
+    private static void EnsureRunning(EmulatorCore.FrameInfo frame)
+    {
+        if (frame.ShutdownRequested != 0)
+            throw new InvalidOperationException("FBNeo 已结束当前游戏。若刚才显示 ROM 集错误，请核对游戏文件、父 ROM 集和 BIOS。");
+    }
+
+    private GameLink Connect(GameRoom room, LanGame game)
+    {
+        GameLink link = room is RelayRoom relay ? ConnectRelay(relay) : ConnectLan((LanRoom)room);
+        try
+        {
+            link.MatchContent(room.Host, game.Fingerprint);
+            return link;
+        }
+        catch
+        {
+            link.Dispose();
+            throw;
+        }
+    }
+
+    private RelayLink ConnectRelay(RelayRoom room)
+    {
+        status = "正在连接 Rewind 中继…";
+        return RelayLink.Open(room, value =>
+        {
+            code = value;
+            status = $"等待 2P 加入 · 房间码 {value}";
+        }, stop.Token);
+    }
+
+    private LanLink ConnectLan(LanRoom room)
+    {
+        status = room.Host ? $"等待 2P 加入 · {room.Endpoint}" : $"正在连接 · {room.Endpoint}";
+        try
+        {
+            return LanLink.Open(room, stop.Token);
+        }
+        catch (SocketException error)
+        {
+            var action = room.Host ? "无法创建房间，请检查本机地址和端口是否被占用。" :
+                "无法连接房主，请检查局域网地址、端口以及房主的防火墙设置。";
+            throw new IOException(action, error);
+        }
+        catch (OperationCanceledException) when (!stop.IsCancellationRequested)
+        {
+            throw new IOException("连接房主超时，请检查局域网地址、端口以及房主的防火墙设置。");
+        }
+    }
+
+    public void Dispose()
+    {
+        stop.Cancel();
+        try
+        {
+            execution?.GetAwaiter().GetResult();
+        }
+        catch when (execution is { IsFaulted: true })
+        {
+            // The window observes and displays the worker failure separately.
+        }
+        finally
+        {
+            stop.Dispose();
+        }
+    }
+}

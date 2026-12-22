@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Rewind</AssemblyName>
+    <StartupObject>Rewind.Pc.App</StartupObject>
+    <DefaultItemExcludes>$(DefaultItemExcludes);build/**</DefaultItemExcludes>
+  </PropertyGroup>
+  <ItemGroup>
+    <ApplicationDefinition Remove="App.xaml" />
+    <Page Include="App.xaml" />
+    <PackageReference Include="Velopack" Version="1.2.161" />
+    <AssemblyMetadata Include="RewindUpdateUrl" Value="$(RewindUpdateUrl)" Condition="'$(RewindUpdateUrl)' != ''" />
+    <AssemblyMetadata Include="RewindUpdatePublicKey" Value="$(RewindUpdatePublicKey)" Condition="'$(RewindUpdatePublicKey)' != ''" />
+    <None Include="$(RewindNativeDll)" Condition="'$(RewindNativeDll)' != ''"
+          Link="rewind_native.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="$(RewindSdlDll)" Condition="'$(RewindSdlDll)' != ''"
+          Link="SDL3.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

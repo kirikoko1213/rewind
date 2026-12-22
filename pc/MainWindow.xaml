@@ -1,0 +1,42 @@
+<Window x:Class="Rewind.Pc.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Rewind" Width="920" Height="760" MinWidth="620" MinHeight="480"
+        Background="#15191F" Foreground="#EAF0F5" WindowStartupLocation="CenterScreen"
+        PreviewKeyDown="OnKeyDown" PreviewKeyUp="OnKeyUp" Deactivated="OnDeactivated">
+    <DockPanel Margin="24">
+        <WrapPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,16">
+            <Button Content="打开游戏…" Click="OpenGame" Padding="14,8" Margin="0,0,10,0" />
+            <Button Content="局域网联机…" Click="OpenLan" Padding="14,8" Margin="0,0,10,0" />
+            <Button Content="公网联机…" Click="OpenRelay" Padding="14,8" Margin="0,0,10,0" />
+            <Button x:Name="stopButton" Content="退出游戏" Click="StopGame"
+                    IsEnabled="False" Padding="14,8" Margin="0,0,10,0" />
+            <Button x:Name="saveButton" Content="临时存档 · F5" Click="CaptureState"
+                    IsEnabled="False" Padding="14,8" Margin="0,0,10,0" />
+            <Button x:Name="loadButton" Content="恢复 · F8" Click="RestoreState"
+                    IsEnabled="False" Padding="14,8" />
+        </WrapPanel>
+        <StackPanel DockPanel.Dock="Bottom" Margin="0,16,0,0">
+            <WrapPanel Margin="0,0,0,10" VerticalAlignment="Center">
+                <Button x:Name="checkUpdateButton" Content="检查更新" Click="CheckUpdate"
+                        Padding="8,3" Margin="0,0,8,0" />
+                <Button x:Name="installUpdateButton" Content="更新并重启" Click="InstallUpdate"
+                        Padding="8,3" Margin="0,0,8,0" Visibility="Collapsed" />
+                <TextBlock x:Name="updateText" Foreground="#AFBAC5" VerticalAlignment="Center" />
+            </WrapPanel>
+            <DockPanel>
+                <Button x:Name="copyCodeButton" Content="复制房间码" Click="CopyRoomCode" DockPanel.Dock="Right"
+                        Padding="8,3" Margin="8,0,0,0" Visibility="Collapsed" />
+                <TextBlock x:Name="statusText" Text="打开 FC ROM 或 FBNeo 街机 ROM 集即可开始。"
+                           TextWrapping="Wrap" VerticalAlignment="Center" />
+            </DockPanel>
+            <TextBlock x:Name="controlsText" Margin="0,6,0,0" Foreground="#AFBAC5" TextWrapping="Wrap"
+                       Text="1P  方向键 / ZXCV / 右 Shift 投币 / Enter 开始     2P  WASD / GHJK / R 投币 / T 开始" />
+        </StackPanel>
+        <Border Background="#090B0E">
+            <Viewbox StretchDirection="Both">
+                <Image x:Name="screen" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+            </Viewbox>
+        </Border>
+    </DockPanel>
+</Window>
