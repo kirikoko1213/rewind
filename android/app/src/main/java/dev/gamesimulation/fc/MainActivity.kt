@@ -1,24 +1,18 @@
 package dev.gamesimulation.fc
 
+import android.content.pm.ActivityInfo
 import android.graphics.BitmapFactory
 import android.os.Bundle
-import android.view.SurfaceHolder
-import android.view.SurfaceView
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -26,24 +20,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val Cream = Color(0xfff4eee2)
@@ -150,6 +141,22 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        val playingGame = selected != null
+        DisposableEffect(playingGame) {
+            if (!playingGame) return@DisposableEffect onDispose {}
+            val previousOrientation = requestedOrientation
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            val previousBarBehavior = controller.systemBarsBehavior
+            requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            onDispose {
+                controller.show(WindowInsetsCompat.Type.systemBars())
+                controller.systemBarsBehavior = previousBarBehavior
+                requestedOrientation = previousOrientation
+            }
+        }
+
         LaunchedEffect(active, selected, saveMenu) {
             emulator.setPlaying(active && selected != null && !saveMenu)
         }
@@ -168,16 +175,18 @@ class MainActivity : ComponentActivity() {
             if (saveMenu) saveMenu = false else leave()
         }
 
-        Box(Modifier.fillMaxSize().safeContentPadding()) {
+        Box(Modifier.fillMaxSize()) {
             val game = selected
             if (game == null) {
-                Library(games, catalog, catalogError, cloudProfile != null, loading, downloading,
-                    { cloudSettings = true }, { refresh++ }, ::play, ::downloadAndPlay, { cloudGame = it })
+                Box(Modifier.fillMaxSize().safeContentPadding()) {
+                    Library(games, catalog, catalogError, cloudProfile != null, loading, downloading,
+                        { cloudSettings = true }, { refresh++ }, ::play, ::downloadAndPlay, { cloudGame = it })
+                }
             } else {
-                Player(game, emulator, { saveMenu = true }, ::leave)
+                LandscapePlayer(game, emulator, { saveMenu = true }, ::leave)
             }
             message?.let {
-                Snackbar(Modifier.align(Alignment.TopCenter).padding(horizontal = 16.dp, vertical = 64.dp)) {
+                Snackbar(Modifier.align(Alignment.TopCenter).safeContentPadding().padding(horizontal = 16.dp, vertical = 56.dp)) {
                     Text(it)
                 }
             }
@@ -254,150 +263,6 @@ private fun Library(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun Player(game: Game, emulator: Emulator, saves: () -> Unit, leave: () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 4.dp)) {
-        val landscape = maxWidth > maxHeight * 1.15f && maxWidth >= 530.dp
-        val centerControls = !landscape && maxWidth >= 336.dp
-        Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = leave) { Text("返回") }
-                Text(game.title, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    fontWeight = FontWeight.SemiBold)
-                TextButton(onClick = saves) { Text("存档") }
-            }
-            if (landscape) {
-                Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    DirectionPad(emulator)
-                    Screen(emulator, Modifier.weight(1f).fillMaxHeight())
-                    ActionPad(emulator)
-                }
-            } else {
-                Screen(emulator, Modifier.fillMaxWidth().weight(1f))
-                Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween) {
-                    DirectionPad(emulator)
-                    if (centerControls) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            GameButton("SELECT", Buttons.SELECT, emulator, compact = true)
-                            GameButton("START", Buttons.START, emulator, compact = true)
-                        }
-                    }
-                    ActionPad(emulator)
-                }
-            }
-            if (!centerControls) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    GameButton("SELECT", Buttons.SELECT, emulator, compact = true)
-                    Spacer(Modifier.width(12.dp))
-                    GameButton("START", Buttons.START, emulator, compact = true)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Screen(emulator: Emulator, modifier: Modifier) {
-    AndroidView(modifier = modifier.background(Color.Black), factory = { context ->
-        SurfaceView(context).apply {
-            holder.addCallback(object : SurfaceHolder.Callback {
-                override fun surfaceCreated(holder: SurfaceHolder) { emulator.surface = holder }
-                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
-                override fun surfaceDestroyed(holder: SurfaceHolder) { emulator.surface = null }
-            })
-        }
-    })
-}
-
-@Composable
-private fun DirectionPad(emulator: Emulator) {
-    var current by remember { mutableIntStateOf(0) }
-    val directionMask = Buttons.UP or Buttons.DOWN or Buttons.LEFT or Buttons.RIGHT
-    Box(Modifier.size(132.dp).background(Panel, RoundedCornerShape(26.dp))
-        .semantics { contentDescription = "方向键" }
-        .pointerInput(emulator) {
-            try {
-                awaitEachGesture {
-                    do {
-                        val event = awaitPointerEvent()
-                        val pointer = event.changes.firstOrNull { it.pressed }
-                        var bits = 0
-                        if (pointer != null) {
-                            val x = pointer.position.x / size.width - 0.5f
-                            val y = pointer.position.y / size.height - 0.5f
-                            if (abs(x) > .13f) bits = bits or if (x < 0) Buttons.LEFT else Buttons.RIGHT
-                            if (abs(y) > .13f) bits = bits or if (y < 0) Buttons.UP else Buttons.DOWN
-                        }
-                        current = bits
-                        emulator.input(directionMask, bits)
-                        event.changes.forEach { it.consume() }
-                    } while (pointer != null)
-                }
-            } finally {
-                emulator.input(directionMask, 0)
-                current = 0
-            }
-        }, contentAlignment = Alignment.Center) {
-        Box(Modifier.width(112.dp).height(40.dp).background(Ink, RoundedCornerShape(9.dp)))
-        Box(Modifier.width(40.dp).height(112.dp).background(Ink, RoundedCornerShape(9.dp)))
-        Text("▲", Modifier.align(Alignment.TopCenter).padding(top = 15.dp), color = keyColor(current and Buttons.UP != 0))
-        Text("▼", Modifier.align(Alignment.BottomCenter).padding(bottom = 14.dp), color = keyColor(current and Buttons.DOWN != 0))
-        Text("◀", Modifier.align(Alignment.CenterStart).padding(start = 17.dp), color = keyColor(current and Buttons.LEFT != 0))
-        Text("▶", Modifier.align(Alignment.CenterEnd).padding(end = 17.dp), color = keyColor(current and Buttons.RIGHT != 0))
-    }
-}
-
-@Composable
-private fun ActionPad(emulator: Emulator) {
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GameButton("B 连发", Buttons.TURBO_B, emulator, compact = true)
-            GameButton("A 连发", Buttons.TURBO_A, emulator, compact = true)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            GameButton("B", Buttons.B, emulator)
-            GameButton("A", Buttons.A, emulator)
-        }
-    }
-}
-
-private fun keyColor(pressed: Boolean) = if (pressed) Amber else Cream
-
-@Composable
-private fun GameButton(label: String, mask: Int, emulator: Emulator, compact: Boolean = false) {
-    var pressed by remember { mutableStateOf(false) }
-    Box(
-        (if (compact) Modifier.width(64.dp).height(48.dp) else Modifier.size(62.dp))
-            .background(if (pressed) Amber else Panel, CircleShape)
-            .border(1.dp, if (pressed) Amber else Color(0xff494749), CircleShape)
-            .semantics { contentDescription = label }
-            .pointerInput(emulator, mask) {
-                try {
-                    awaitEachGesture {
-                        do {
-                            val event = awaitPointerEvent()
-                            pressed = event.changes.any {
-                                it.pressed && it.position.x in 0f..size.width.toFloat() &&
-                                    it.position.y in 0f..size.height.toFloat()
-                            }
-                            emulator.input(mask, if (pressed) mask else 0)
-                            event.changes.forEach { it.consume() }
-                        } while (event.changes.any { it.pressed })
-                    }
-                } finally {
-                    pressed = false
-                    emulator.input(mask, 0)
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(label, color = if (pressed) Ink else Cream, fontFamily = FontFamily.Monospace,
-            style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.titleLarge)
     }
 }
 

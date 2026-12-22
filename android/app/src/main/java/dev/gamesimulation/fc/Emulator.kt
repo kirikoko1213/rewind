@@ -54,13 +54,14 @@ internal class Emulator(
 
     @Volatile var surface: SurfaceHolder? = null
     @Volatile var turboHz: Int = 12
+    @Volatile var videoAspectRatio = 4.0 / 3.0
+        private set
 
     private var game: Game? = null
     private var track: AudioTrack? = null
     private var playing = false
     private var shouldPlay = false
     private var fps = 60.0
-    private var aspect = 4.0 / 3.0
     private var frameNumber = 0L
     private var previousMask = 0
     private var turboAStart = 0L
@@ -77,6 +78,12 @@ internal class Emulator(
 
     fun clearInput() = inputs.set(0)
 
+    fun redrawPausedSurface(holder: SurfaceHolder) {
+        worker.post {
+            if (surface === holder && !playing && game != null && frameNumber > 0) draw()
+        }
+    }
+
     fun open(selected: Game, resume: Boolean, onReady: (Boolean) -> Unit) {
         worker.post {
             val opened = runCatching {
@@ -84,7 +91,7 @@ internal class Emulator(
                 val timing = checkNotNull(NativeCore.open(selected.rom.readBytes())) { "无法运行此 FC 卡带" }
                 game = selected
                 fps = timing[0].takeIf { it in 45.0..75.0 } ?: 60.0
-                aspect = timing[2].takeIf { it in 1.0..2.0 } ?: (4.0 / 3.0)
+                videoAspectRatio = timing[2].takeIf { it in 1.0..2.0 } ?: (4.0 / 3.0)
                 lastSram = null
                 runCatching {
                     store.read(selected, CartridgeSlot)?.let {
@@ -260,8 +267,8 @@ internal class Emulator(
         val holder = surface ?: return
         val canvas = try { holder.lockCanvas() } catch (_: IllegalArgumentException) { null } ?: return
         try {
-            val width = minOf(canvas.width, (canvas.height * aspect).toInt())
-            val height = minOf(canvas.height, (width / aspect).toInt())
+            val width = minOf(canvas.width, (canvas.height * videoAspectRatio).toInt())
+            val height = minOf(canvas.height, (width / videoAspectRatio).toInt())
             val left = (canvas.width - width) / 2
             val top = (canvas.height - height) / 2
             imageRect.set(left, top, left + width, top + height)
