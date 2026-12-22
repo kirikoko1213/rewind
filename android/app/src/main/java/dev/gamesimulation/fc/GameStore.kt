@@ -1,0 +1,236 @@
+package dev.gamesimulation.fc
+
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.util.AtomicFile
+import android.util.Base64
+import org.json.JSONObject
+import java.io.File
+import java.io.InputStream
+import java.security.MessageDigest
+import java.util.UUID
+
+internal const val MaxSaveBytes = 4 * 1024 * 1024
+internal const val MaxSaveDocument = 6 * 1024 * 1024
+private const val MaxRomBytes = 32 * 1024 * 1024
+private val hexId = Regex("[0-9a-f]{64}")
+private val revisionId = Regex("[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+internal val manualSlots = (1..5).map { "manual-$it" }
+internal val autoSlots = listOf("auto-1", "auto-2")
+internal const val CartridgeSlot = "sram"
+
+internal fun sha256(data: ByteArray): String =
+    MessageDigest.getInstance("SHA-256").digest(data).joinToString("") { "%02x".format(it) }
+
+internal fun InputStream.readLimited(limit: Int): ByteArray {
+    val output = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) {
+        val count = read(buffer)
+        if (count < 0) break
+        require(output.size() + count <= limit) { "文件超过大小限制" }
+        output.write(buffer, 0, count)
+    }
+    return output.toByteArray()
+}
+
+internal data class Game(val id: String, val title: String, val rom: File, val lastPlayed: Long)
+
+internal data class SaveInfo(
+    val id: String,
+    val romSha256: String,
+    val slot: String,
+    val createdAt: Long,
+    val deviceId: String,
+    val deviceName: String,
+    val coreRevision: String,
+    val format: String,
+    val payloadSha256: String,
+) {
+    val isState: Boolean get() = slot != CartridgeSlot
+
+    fun toJson() = JSONObject()
+        .put("schema", 1).put("system", "fc").put("core", "fceumm")
+        .put("id", id).put("romSha256", romSha256).put("slot", slot)
+        .put("createdAt", createdAt).put("deviceId", deviceId).put("deviceName", deviceName)
+        .put("coreRevision", coreRevision).put("format", format).put("payloadSha256", payloadSha256)
+
+    companion object {
+        fun parse(json: JSONObject): SaveInfo {
+            require(json.getInt("schema") == 1 && json.getString("system") == "fc" &&
+                json.getString("core") == "fceumm") { "不支持的存档协议" }
+            return SaveInfo(json.getString("id"), json.getString("romSha256"), json.getString("slot"),
+                json.getLong("createdAt"), json.getString("deviceId"), json.getString("deviceName"),
+                json.getString("coreRevision"), json.getString("format"), json.getString("payloadSha256")).also {
+                require(revisionId.matches(it.id) && hexId.matches(it.romSha256) &&
+                    revisionId.matches(it.deviceId) && hexId.matches(it.payloadSha256) &&
+                    it.coreRevision.matches(Regex("[0-9a-f]{40}")) &&
+                    (it.slot in manualSlots || it.slot in autoSlots || it.slot == CartridgeSlot) &&
+                    it.format == if (it.isState) "fceumm-libretro-state-v1" else "nes-sram-v1"
+                ) { "存档元数据不合法" }
+            }
+        }
+    }
+}
+
+internal data class SaveRecord(val info: SaveInfo, val bytes: ByteArray) {
+    fun encode(): ByteArray = info.toJson().put("payload", Base64.encodeToString(bytes, Base64.NO_WRAP))
+        .toString().toByteArray()
+
+    companion object {
+        fun decode(data: ByteArray): SaveRecord {
+            val json = JSONObject(data.toString(Charsets.UTF_8))
+            val info = SaveInfo.parse(json)
+            val payload = Base64.decode(json.getString("payload"), Base64.DEFAULT)
+            require(payload.size in 1..MaxSaveBytes && sha256(payload) == info.payloadSha256) { "存档校验失败" }
+            return SaveRecord(info, payload)
+        }
+    }
+}
+
+internal class GameStore(private val context: Context) {
+    private val root = File(context.filesDir, "library").apply { mkdirs() }
+    val deviceId: String
+        get() = synchronized(deviceLock) {
+            val preferences = context.getSharedPreferences("device", Context.MODE_PRIVATE)
+            preferences.getString("id", null) ?: UUID.randomUUID().toString().also {
+                check(preferences.edit().putString("id", it).commit())
+            }
+        }
+
+    fun games(): List<Game> = root.listFiles().orEmpty().mapNotNull { folder ->
+        if (!hexId.matches(folder.name)) return@mapNotNull null
+        runCatching {
+            val metadata = JSONObject(AtomicFile(File(folder, "game.json")).readFully().toString(Charsets.UTF_8))
+            val rom = File(folder, "game.nes")
+            check(rom.isFile)
+            Game(folder.name, metadata.getString("title"), rom, metadata.optLong("lastPlayed"))
+        }.getOrNull()
+    }.sortedWith(compareByDescending<Game> { it.lastPlayed }.thenBy { it.title })
+
+    fun import(uri: Uri): Game {
+        val title = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+            ?.substringBeforeLast('.')?.take(100)?.ifBlank { "FC 卡带" } ?: "FC 卡带"
+        val bytes = checkNotNull(context.contentResolver.openInputStream(uri)) { "无法打开文件" }
+            .use { it.readLimited(MaxRomBytes) }
+        require(bytes.size >= 16 && bytes.copyOfRange(0, 4).contentEquals(byteArrayOf(0x4e, 0x45, 0x53, 0x1a))) {
+            "请选择有效的 .nes 卡带文件"
+        }
+        val id = sha256(bytes)
+        games().firstOrNull { it.id == id }?.let { return it }
+        val directory = File(root, id).apply { mkdirs() }
+        val game = Game(id, title, File(directory, "game.nes"), 0)
+        atomicWrite(game.rom, bytes)
+        writeGame(game)
+        return game
+    }
+
+    fun markPlayed(game: Game) = writeGame(game.copy(lastPlayed = System.currentTimeMillis()))
+
+    fun info(game: Game, slot: String): SaveInfo? = runCatching { read(game, slot)?.info }.getOrNull()
+
+    fun read(game: Game, slot: String): SaveRecord? = synchronized(fileLock) {
+        val file = slotFile(game, slot)
+        if (!file.exists() && !File(file.path + ".bak").exists()) return@synchronized null
+        val save = SaveRecord.decode(AtomicFile(file).openRead().use { it.readLimited(MaxSaveDocument) })
+        require(save.info.romSha256 == game.id && save.info.slot == slot) { "存档与游戏或槽位不符" }
+        save
+    }
+
+    fun write(game: Game, slot: String, bytes: ByteArray, preview: ByteArray? = null) {
+        require(bytes.size in 1..MaxSaveBytes)
+        val info = SaveInfo(UUID.randomUUID().toString(), game.id, slot, System.currentTimeMillis(),
+            deviceId, android.os.Build.MODEL.take(128), BuildConfig.CORE_COMMIT,
+            if (slot == CartridgeSlot) "nes-sram-v1" else "fceumm-libretro-state-v1", sha256(bytes))
+        val record = SaveRecord(info, bytes)
+        val data = record.encode()
+        // A queued revision has its own immutable ID, even if the slot changes again.
+        val profile = CloudProfile.read(context)
+        atomicWrite(slotFile(game, slot), data)
+        if (preview != null) {
+            runCatching {
+                atomicWrite(previewFile(game, slot), JSONObject().put("id", info.id)
+                    .put("png", Base64.encodeToString(preview, Base64.NO_WRAP)).toString().toByteArray())
+            }
+        }
+        if (slot in autoSlots) autoOverride(game).delete()
+        if (profile != null) {
+            enqueue(profile, record)
+            CloudJob.schedule(context)
+        }
+    }
+
+    fun thumbnail(game: Game, info: SaveInfo): ByteArray? = runCatching {
+        val data = JSONObject(AtomicFile(previewFile(game, info.slot)).readFully().toString(Charsets.UTF_8))
+        if (data.getString("id") != info.id) null else Base64.decode(data.getString("png"), Base64.DEFAULT)
+    }.getOrNull()
+
+    fun preferredAutoRevision(game: Game): String? = runCatching {
+        AtomicFile(autoOverride(game)).readFully().toString(Charsets.UTF_8)
+    }.getOrNull()
+
+    fun installCloud(game: Game, record: SaveRecord) {
+        require(record.info.romSha256 == game.id) { "存档与当前 ROM 不符" }
+        require(!record.info.isState || record.info.coreRevision == BuildConfig.CORE_COMMIT) {
+            "该即时档需要另一个模拟器核心版本"
+        }
+        val file = slotFile(game, record.info.slot)
+        // Keep the local slot's last revision when the user explicitly restores from cloud.
+        read(game, record.info.slot)?.let { previous ->
+            if (previous.info.id != record.info.id) {
+                atomicWrite(File(file.parentFile, "${record.info.slot}.previous"), previous.encode())
+                CloudProfile.read(context)?.let { enqueue(it, previous) }
+            }
+        }
+        atomicWrite(file, record.encode())
+        if (record.info.slot in autoSlots) atomicWrite(autoOverride(game), record.info.id.toByteArray())
+        CloudJob.schedule(context)
+    }
+
+    fun enqueueCurrent(profile: CloudProfile) {
+        for (game in games()) for (slot in manualSlots + autoSlots + CartridgeSlot) {
+            val record = runCatching { read(game, slot) }.getOrNull() ?: continue
+            enqueue(profile, record)
+        }
+    }
+
+    private fun enqueue(profile: CloudProfile, record: SaveRecord) {
+        atomicWrite(File(outbox(profile), "${record.info.id}.json"), record.encode())
+    }
+
+    fun outbox(profile: CloudProfile): File =
+        File(context.filesDir, "cloud-outbox/${profile.scope}").apply { mkdirs() }
+
+    private fun writeGame(game: Game) = atomicWrite(File(game.rom.parentFile, "game.json"),
+        JSONObject().put("title", game.title).put("lastPlayed", game.lastPlayed).toString().toByteArray())
+
+    private fun slotFile(game: Game, slot: String): File {
+        require(slot in manualSlots || slot in autoSlots || slot == CartridgeSlot)
+        return File(File(game.rom.parentFile, "saves").apply { mkdirs() }, "$slot.json")
+    }
+
+    private fun previewFile(game: Game, slot: String): File =
+        File(slotFile(game, slot).parentFile, "$slot.preview")
+
+    private fun autoOverride(game: Game): File = File(slotFile(game, autoSlots.first()).parentFile, "auto.preferred")
+
+    companion object {
+        private val deviceLock = Any()
+
+        private fun atomicWrite(file: File, bytes: ByteArray) = synchronized(fileLock) {
+            val target = AtomicFile(file)
+            val stream = target.startWrite()
+            try {
+                stream.write(bytes)
+                target.finishWrite(stream)
+            } catch (failure: Throwable) {
+                target.failWrite(stream)
+                throw failure
+            }
+        }
+
+        private val fileLock = Any()
+    }
+}

@@ -1,0 +1,51 @@
+# FC 游戏库
+
+Android FC 卡带模拟器，使用 Kotlin、Jetpack Compose 和 FCEUmm。游戏由用户从系统文件选择器导入。
+触屏方向键支持斜向和多点触控，A、B 有各自的连发键，可在存档菜单设置频率。
+
+- `android/` 包含安卓客户端和 JNI。
+- `native/` 包含可复用的 Libretro 宿主及固定版本的 FCEUmm 源码。
+- `backend/` 包含 Go 和 SQLite 云存档服务。
+- `pc/` 预留桌面客户端。
+- `protocol/` 定义 [跨端存档格式和 API](protocol/saves.md)。
+
+## 构建 Android APK
+
+使用 JDK 17、Android SDK 36 和 NDK 28.2.13676358。设置 `ANDROID_HOME` 或在
+`android/local.properties` 指定 `sdk.dir`。首次构建需下载 Gradle 和 Android 依赖。
+
+```sh
+cd android
+./gradlew :app:assembleDebug
+```
+
+调试 APK 位于 `android/app/build/outputs/apk/debug/app-debug.apk`，包含 arm64-v8a 和 x86_64。
+导入合法取得的 `.nes` 文件后可离线游玩。手动档有五个槽位，自动档轮换两个槽位，游玩约每
+60 秒及切后台、返回游戏库时写入。带电池的卡带会单独保存 SRAM。
+
+## 启动云存档服务
+
+需要 Go 1.24 和 C 编译器。以下示例生成一个令牌并启动本机服务。
+
+```sh
+cd backend
+token=$(openssl rand -hex 32)
+export FC_SYNC_ACCOUNTS="{\"player\":\"$token\"}"
+go run .
+```
+
+生产环境通过 HTTPS 反向代理暴露服务。默认监听 `127.0.0.1:8080`，默认数据目录为
+`backend/data/`（从 `backend/` 启动时）。可用 `FC_SYNC_ADDR` 和 `FC_SYNC_DB` 更改位置。
+`backend/Dockerfile` 可构建容器，使用持久卷保存 `/data`，运行时配置账号令牌。
+
+在安卓游戏库进入「云存档」，输入 HTTPS 地址和令牌。连接后会排队上传本地存档。
+新设备用相同令牌连接，导入相同 ROM 后，可在游戏的「云端记录」选中版本恢复到本机。
+本机 Android 模拟器调试可用 `http://10.0.2.2:8080`，调试 APK 也接受 ADB reverse 的回环地址。
+
+## 核心来源
+
+FCEUmm 固定提交记录在 [native/fceumm.commit](native/fceumm.commit)，对应
+[Libretro FCEUmm](https://github.com/libretro/libretro-fceumm)。
+上游版权和 GPLv2 文本随源码保留，见 [Authors](native/fceumm/Authors) 和 [Copying](native/fceumm/Copying)。
+
+第一版使用触屏操作，PC 端待实现，EmuCheat `.cht` 导入等样本到位后接入。
