@@ -41,7 +41,8 @@ internal sealed unsafe partial class SdlAudio : IDisposable
     {
         var spec = new AudioSpec { Format = Signed16LittleEndian, Channels = 2, Frequency = sampleRate };
         stream = OpenAudioDeviceStream(DefaultPlayback, in spec, 0, 0);
-        queueLimit = sampleRate * spec.Channels * sizeof(short) / 10;
+        // Keep only a few frames queued so sound effects stay close to the video.
+        queueLimit = sampleRate * spec.Channels * sizeof(short) * 25 / 1000;
         if (stream != 0 && !ResumeAudioStreamDevice(stream))
         {
             DestroyAudioStream(stream);

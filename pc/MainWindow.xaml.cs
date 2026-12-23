@@ -111,13 +111,19 @@ public partial class MainWindow : Window
             return;
         if (current.Present(ref bitmap, out var aspectRatio, out var rotation) && bitmap is not null)
         {
-            screen.Width = bitmap.PixelHeight * aspectRatio;
-            screen.Height = bitmap.PixelHeight;
+            var width = bitmap.PixelHeight * aspectRatio;
+            var height = bitmap.PixelHeight;
+            if (Math.Abs(screen.Width - width) > 0.01)
+                screen.Width = width;
+            if (Math.Abs(screen.Height - height) > 0.01)
+                screen.Height = height;
             if (screen.LayoutTransform is not RotateTransform transform || transform.Angle != -90 * rotation)
                 screen.LayoutTransform = new RotateTransform(-90 * rotation);
             if (!ReferenceEquals(screen.Source, bitmap))
                 screen.Source = bitmap;
-            saveMenuItem.IsEnabled = loadMenuItem.IsEnabled = !current.IsOnline;
+            var localEnabled = !current.IsOnline;
+            if (saveMenuItem.IsEnabled != localEnabled)
+                saveMenuItem.IsEnabled = loadMenuItem.IsEnabled = localEnabled;
         }
         if (statusText.Text != current.Status)
             statusText.Text = current.Status;
