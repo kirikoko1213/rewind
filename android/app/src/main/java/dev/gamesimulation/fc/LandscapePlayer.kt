@@ -81,7 +81,7 @@ internal fun LandscapePlayer(
     emulator: Emulator, layout: ControlLayout, editing: Boolean,
     settings: PlayerSettings?, showSettings: (PlayerSettings?) -> Unit,
     fastForwardFrames: Int, turbo: Int,
-    saves: () -> Unit, cheats: () -> Unit, leave: () -> Unit, edit: () -> Unit, discard: () -> Unit,
+    saves: () -> Unit, cheats: () -> Unit, restart: () -> Unit, leave: () -> Unit, edit: () -> Unit, discard: () -> Unit,
     update: (TouchKey, (KeyPlacement) -> KeyPlacement) -> Unit, saveLayout: () -> Unit,
 ) {
     BoxWithConstraints(
@@ -102,7 +102,7 @@ internal fun LandscapePlayer(
                     Modifier.align(AbsoluteAlignment.TopRight).width(SettingsRailWidth).padding(top = 8.dp),
                     contentAlignment = Alignment.TopCenter,
                 ) {
-                    GameSettingsMenu(settings, showSettings, fastForwardFrames, turbo, edit, cheats, saves, leave)
+                    GameSettingsMenu(settings, showSettings, fastForwardFrames, turbo, edit, cheats, saves, restart, leave)
                 }
             }
         }
@@ -129,7 +129,8 @@ internal fun PlayerRateDialog(
 @Composable
 private fun GameSettingsMenu(
     settings: PlayerSettings?, showSettings: (PlayerSettings?) -> Unit,
-    fastForwardFrames: Int, turbo: Int, edit: () -> Unit, cheats: () -> Unit, saves: () -> Unit, leave: () -> Unit,
+    fastForwardFrames: Int, turbo: Int, edit: () -> Unit, cheats: () -> Unit, saves: () -> Unit,
+    restart: () -> Unit, leave: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val expanded = settings == PlayerSettings.Menu
@@ -177,8 +178,10 @@ private fun GameSettingsMenu(
             DropdownMenuItem(text = { Text("金手指") }, onClick = { choose(cheats) })
             HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                TextButton(onClick = { choose(saves) }, modifier = Modifier.weight(1f)) { Text("存档") }
-                TextButton(onClick = { choose(leave) }, modifier = Modifier.weight(1f)) { Text("退出游戏") }
+                val padding = PaddingValues(horizontal = 2.dp)
+                TextButton(onClick = { choose(saves) }, Modifier.weight(1f), contentPadding = padding) { Text("存档") }
+                TextButton(onClick = { choose(restart) }, Modifier.weight(1f), contentPadding = padding) { Text("重新启动") }
+                TextButton(onClick = { choose(leave) }, Modifier.weight(1f), contentPadding = padding) { Text("退出游戏") }
             }
         }
     }

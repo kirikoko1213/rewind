@@ -151,6 +151,7 @@ class MainActivity : ComponentActivity() {
         var refresh by remember { mutableIntStateOf(0) }
         var saveMenu by remember { mutableStateOf(false) }
         var cheatMenu by remember { mutableStateOf(false) }
+        var restartPrompt by remember { mutableStateOf(false) }
         var playerSettings by remember { mutableStateOf<PlayerSettings?>(null) }
         val layoutStore = remember { ControlLayoutStore(this, cloudProfile.scope) }
         var savedLayout by remember { mutableStateOf(layoutStore.load()) }
@@ -171,6 +172,7 @@ class MainActivity : ComponentActivity() {
             emulator.leave()
             saveMenu = false
             cheatMenu = false
+            restartPrompt = false
             playerSettings = null
             draftLayout = null
             selected = null
@@ -179,9 +181,9 @@ class MainActivity : ComponentActivity() {
 
         fun play(game: Game, resume: Boolean) {
             loading = true
-            emulator.open(game, resume) { started ->
+            emulator.open(game, resume) { current ->
                 loading = false
-                if (started) selected = game
+                selected = current
             }
         }
 
@@ -212,12 +214,12 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        fun launchGame(entry: CatalogGame?, cached: Game?, resume: Boolean) {
+        fun launchGame(entry: CatalogGame?, cached: Game) {
             if (loading || downloading != null) return
             if (entry == null) {
-                cached?.let { play(it, resume) }
+                play(cached, resume = true)
             } else {
-                prepareGame(entry, cached) { play(it, resume) }
+                prepareGame(entry, cached) { play(it, resume = true) }
             }
         }
 
@@ -294,9 +296,10 @@ class MainActivity : ComponentActivity() {
         }
 
         val editingLayout = draftLayout != null
-        LaunchedEffect(active, selected, saveMenu, cheatMenu, editingLayout, playerSettings) {
+        LaunchedEffect(active, selected, loading, saveMenu, cheatMenu, restartPrompt, editingLayout, playerSettings) {
             emulator.setPlaying(
-                active && selected != null && !saveMenu && !cheatMenu && !editingLayout && playerSettings == null,
+                active && selected != null && !loading && !saveMenu && !cheatMenu && !restartPrompt &&
+                    !editingLayout && playerSettings == null,
             )
         }
         LaunchedEffect(turbo) {
@@ -319,6 +322,8 @@ class MainActivity : ComponentActivity() {
         BackHandler(enabled = selected != null || homeTab != HomeTab.Library) {
             when {
                 selected == null -> homeTab = HomeTab.Library
+                loading -> Unit
+                restartPrompt -> restartPrompt = false
                 editingLayout -> draftLayout = null
                 playerSettings != null -> playerSettings = null
                 saveMenu -> saveMenu = false
@@ -367,6 +372,7 @@ class MainActivity : ComponentActivity() {
                     turbo = turbo,
                     saves = { saveMenu = true },
                     cheats = { cheatMenu = true },
+                    restart = { if (!loading) restartPrompt = true },
                     leave = ::leave,
                     edit = { draftLayout = savedLayout },
                     discard = { draftLayout = null },
@@ -399,6 +405,17 @@ class MainActivity : ComponentActivity() {
         }
         selected?.takeIf { cheatMenu }?.let { game ->
             CheatsDialog(game, emulator) { cheatMenu = false }
+        }
+        selected?.takeIf { restartPrompt }?.let { game ->
+            AlertDialog(
+                onDismissRequest = { restartPrompt = false },
+                title = { Text("重新启动游戏？") },
+                text = { Text("游戏将从头启动，未保存的进度会丢失。") },
+                confirmButton = {
+                    TextButton(onClick = { restartPrompt = false; play(game, resume = false) }) { Text("重新启动") }
+                },
+                dismissButton = { TextButton(onClick = { restartPrompt = false }) { Text("取消") } },
+            )
         }
         PlayerRateDialog(playerSettings, fastForwardFrames, { fastForwardFrames = it }, turbo, { turbo = it },
             close = { playerSettings = null })

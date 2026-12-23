@@ -1,16 +1,16 @@
 package dev.gamesimulation.fc
 
 import android.graphics.BitmapFactory
+import android.text.format.Formatter
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +19,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -43,6 +44,7 @@ private data class HomeGame(val entry: CatalogGame?, val game: Game?) {
     val id get() = entry?.id ?: checkNotNull(game).id
     val title get() = entry?.title ?: checkNotNull(game).title
     val coverHash get() = entry?.coverSha256 ?: game?.coverSha256.orEmpty()
+    val size get() = entry?.size?.toLong() ?: checkNotNull(game).rom.length()
 }
 
 @Composable
@@ -50,13 +52,13 @@ internal fun HomeScreen(
     tab: HomeTab, changeTab: (HomeTab) -> Unit,
     games: List<Game>, catalog: List<CatalogGame>, catalogLoading: Boolean, catalogError: String?,
     profile: CloudProfile, store: GameStore, loading: Boolean, downloading: String?, refresh: () -> Unit,
-    play: (CatalogGame?, Game?, Boolean) -> Unit, download: (CatalogGame) -> Unit, cloudSaves: (Game) -> Unit,
+    play: (CatalogGame?, Game) -> Unit, download: (CatalogGame) -> Unit, cloudSaves: (Game) -> Unit,
     deleteLocalGame: (Game) -> Unit,
     fastForwardFrames: Int, turbo: Int, showRate: (PlayerSettings) -> Unit,
     checkForUpdates: (() -> Unit)?, updateVersion: String?, logout: () -> Unit,
 ) {
-    val libraryScroll = rememberLazyGridState()
-    val downloadedScroll = rememberLazyGridState()
+    val libraryScroll = rememberLazyListState()
+    val downloadedScroll = rememberLazyListState()
     val colors = MaterialTheme.colorScheme
     val busy = loading || downloading != null
     var deleting by remember { mutableStateOf<Game?>(null) }
@@ -100,8 +102,7 @@ internal fun HomeScreen(
                                         Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                                         color = colors.error, style = MaterialTheme.typography.bodySmall)
                                 }
-                                GameGrid(entries, libraryScroll, profile, store, busy, downloading,
-                                    play, download, cloudSaves)
+                                GameList(entries, libraryScroll, profile, store, busy, play, download)
                             }
                         }
                     }
@@ -114,7 +115,7 @@ internal fun HomeScreen(
                             EmptyCollection(R.drawable.ic_downloaded, "还没有下载游戏",
                                 action = { TextButton(onClick = { changeTab(HomeTab.Library) }) { Text("去游戏库") } })
                         } else {
-                            GameGrid(entries, downloadedScroll, profile, store, busy, downloading,
+                            GameList(entries, downloadedScroll, profile, store, busy,
                                 play, download, cloudSaves, deleteLocalGame = { deleting = it })
                         }
                     }
@@ -192,85 +193,77 @@ private fun PlatformFilters() {
 }
 
 @Composable
-private fun GameGrid(
-    entries: List<HomeGame>, scroll: LazyGridState, profile: CloudProfile, store: GameStore,
-    busy: Boolean, downloading: String?, play: (CatalogGame?, Game?, Boolean) -> Unit,
-    download: (CatalogGame) -> Unit, cloudSaves: (Game) -> Unit,
+private fun GameList(
+    entries: List<HomeGame>, scroll: LazyListState, profile: CloudProfile, store: GameStore,
+    busy: Boolean, play: (CatalogGame?, Game) -> Unit,
+    download: (CatalogGame) -> Unit, cloudSaves: ((Game) -> Unit)? = null,
     deleteLocalGame: ((Game) -> Unit)? = null,
 ) {
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(148.dp),
+    LazyColumn(
         state = scroll,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp),
     ) {
         items(entries, key = { it.id }) { item ->
-            GameCard(item, profile, store, busy, downloading == item.id, play, download, cloudSaves, deleteLocalGame)
+            GameRow(item, profile, store, busy, play, download, cloudSaves, deleteLocalGame)
         }
     }
 }
 
 @Composable
-private fun GameCard(
-    item: HomeGame, profile: CloudProfile, store: GameStore, busy: Boolean, downloading: Boolean,
-    play: (CatalogGame?, Game?, Boolean) -> Unit, download: (CatalogGame) -> Unit, cloudSaves: (Game) -> Unit,
+private fun GameRow(
+    item: HomeGame, profile: CloudProfile, store: GameStore, busy: Boolean,
+    play: (CatalogGame?, Game) -> Unit, download: (CatalogGame) -> Unit, cloudSaves: ((Game) -> Unit)?,
     deleteLocalGame: ((Game) -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
+    val context = LocalContext.current
     val game = item.game
     val entry = item.entry
-    val played = (game?.lastPlayed ?: 0L) > 0L
+    val sizeLabel = remember(item, context) { Formatter.formatShortFileSize(context, item.size) }
     var more by remember { mutableStateOf(false) }
-    Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 68.dp).padding(vertical = 7.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         GameCover(item.coverHash, entry, game, profile, store)
-        Text(item.title, Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp),
-            style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
-            maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
-        Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 2.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            FilledTonalButton(
-                modifier = Modifier.weight(1f),
-                enabled = !busy,
-                onClick = { play(entry, game, true) },
-                colors = ButtonDefaults.filledTonalButtonColors(
-                    containerColor = colors.primary.copy(alpha = .15f), contentColor = colors.primary,
-                ),
-                contentPadding = PaddingValues(horizontal = 4.dp),
-            ) {
-                Text(when {
-                    downloading -> "准备中…"
-                    game == null -> "下载并游玩"
-                    played -> "继续"
-                    else -> "开始游戏"
-                }, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(item.title, style = MaterialTheme.typography.titleMedium,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(sizeLabel, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        }
+        FilledTonalButton(
+            modifier = Modifier.widthIn(min = 72.dp),
+            enabled = !busy,
+            onClick = { if (game != null) play(entry, game) else entry?.let(download) },
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = if (game == null) colors.surface else colors.primary,
+                contentColor = if (game == null) colors.primary else colors.onPrimary,
+            ),
+            contentPadding = PaddingValues(horizontal = 12.dp),
+        ) {
+            Text(when {
+                game == null -> "获取"
+                game.lastPlayed > 0L -> "继续"
+                else -> "启动"
+            }, maxLines = 1)
+        }
+        if (game != null && (cloudSaves != null || deleteLocalGame != null)) {
             Box {
-                IconButton(onClick = { more = true }, enabled = !busy) {
+                IconButton(onClick = { more = true }, enabled = !busy, modifier = Modifier.width(44.dp)) {
                     Icon(painterResource(R.drawable.ic_more), contentDescription = "${item.title}的更多操作")
                 }
                 DropdownMenu(expanded = more, onDismissRequest = { more = false }) {
-                    if (game != null) {
-                        if (played) {
-                            DropdownMenuItem(text = { Text("重新开始") }, onClick = {
-                                more = false
-                                play(entry, game, false)
-                            })
-                        }
+                    if (cloudSaves != null) {
                         DropdownMenuItem(text = { Text("云端记录") }, onClick = {
                             more = false
                             cloudSaves(game)
                         })
-                        if (deleteLocalGame != null) {
-                            DropdownMenuItem(text = { Text("删除本地游戏", color = colors.error) }, onClick = {
-                                more = false
-                                deleteLocalGame(game)
-                            })
-                        }
-                    } else if (entry != null) {
-                        DropdownMenuItem(text = { Text("仅下载") }, onClick = {
+                    }
+                    if (deleteLocalGame != null) {
+                        DropdownMenuItem(text = { Text("删除本地游戏", color = colors.error) }, onClick = {
                             more = false
-                            download(entry)
+                            deleteLocalGame(game)
                         })
                     }
                 }
@@ -299,7 +292,7 @@ private fun GameCover(hash: String, entry: CatalogGame?, game: Game?, profile: C
             }.getOrNull()
         }
     }
-    val modifier = Modifier.fillMaxWidth().aspectRatio(1.52f)
+    val modifier = Modifier.size(54.dp).clip(RoundedCornerShape(8.dp))
     val image = cover
     if (image != null) {
         Image(image, contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
@@ -309,7 +302,7 @@ private fun GameCover(hash: String, entry: CatalogGame?, game: Game?, profile: C
             contentAlignment = Alignment.Center,
         ) {
             Icon(painterResource(R.drawable.ic_game_controller), contentDescription = null,
-                modifier = Modifier.size(38.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = .68f))
+                modifier = Modifier.size(26.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = .68f))
         }
     }
 }

@@ -77,11 +77,18 @@ internal class Emulator(
         fastForward.cancel()
     }
 
-    fun open(selected: Game, resume: Boolean, onReady: (Boolean) -> Unit) {
+    fun open(selected: Game, resume: Boolean, onReady: (Game?) -> Unit) {
         worker.post {
-            val opened = runCatching {
+            var replacingGame = false
+            runCatching {
+                val rom = selected.rom.readBytes()
+                if (game?.id == selected.id) {
+                    clearInput()
+                    saveSram(selected)
+                }
+                replacingGame = true
                 closeCore()
-                val timing = checkNotNull(NativeCore.open(selected.rom.readBytes())) { "无法运行此 FC 卡带" }
+                val timing = checkNotNull(NativeCore.open(rom)) { "无法运行此 FC 卡带" }
                 game = selected
                 fps = timing[0].takeIf { it in 45.0..75.0 } ?: 60.0
                 videoAspectRatio = timing[2].takeIf { it in 1.0..2.0 } ?: (4.0 / 3.0)
@@ -108,10 +115,11 @@ internal class Emulator(
                 nextAutoSave = SystemClock.uptimeMillis() + AutoSavePeriod
                 resumeCore()
             }.onFailure {
-                closeCore()
+                if (replacingGame) closeCore()
                 notify(it.message ?: "启动游戏失败")
-            }.isSuccess
-            main.post { onReady(opened) }
+            }
+            val current = game
+            main.post { onReady(current) }
         }
     }
 
