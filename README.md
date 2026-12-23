@@ -37,6 +37,10 @@ cd android
 两版可同时安装。游戏后端地址在构建 APK 时固定。首次打开应用时注册或登录，登录后进入游戏库。
 两版在同一个游戏后端登录同一个账号时，可以通过云端记录恢复存档。
 
+配置好下方的签名文件和 `android/release.env` 后，用 USB 连接手机并授权 USB 调试，
+在仓库根目录运行 `./android/install-phone.sh` 即可构建并覆盖安装正式版，保留手机上的应用数据。
+连接多台设备时，运行 `adb devices` 查看序列号，再用 `ANDROID_SERIAL=设备序列号 ./android/install-phone.sh` 指定设备。
+
 首次发版可以用 JDK 的 `keytool` 创建签名，后续升级沿用同一份密钥。
 
 ```sh
