@@ -7,6 +7,7 @@ import (
 	"crypto/subtle"
 	"database/sql"
 	"embed"
+	"encoding/hex"
 	"errors"
 	"image"
 	_ "image/jpeg"
@@ -32,6 +33,70 @@ var adminAssets embed.FS
 
 const maxCover = 5 * 1024 * 1024
 
+const (
+	adminSessionLifetime = 30 * 24 * time.Hour
+	adminSessionCookie   = "rewind_admin_session"
+)
+
+func requestIsHTTPS(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	proto, _, _ := strings.Cut(r.Header.Get("X-Forwarded-Proto"), ",")
+	return strings.EqualFold(strings.TrimSpace(proto), "https")
+}
+
+// adminSessionValid checks the server-side session named by the browser cookie.
+// Sessions are bound to the current admin password digest so changing the
+// password invalidates every previous login.
+func (s service) adminSessionValid(r *http.Request) bool {
+	cookie, err := r.Cookie(adminSessionCookie)
+	if err != nil || !romPattern.MatchString(cookie.Value) {
+		return false
+	}
+	digest := sha256.Sum256([]byte(cookie.Value))
+	tokenDigest := sha256.Sum256([]byte(s.adminToken))
+	var storedTokenDigest []byte
+	var expiresAt int64
+	err = s.db.QueryRowContext(r.Context(),
+		"SELECT token_digest, expires_at FROM admin_sessions WHERE digest = ?", digest[:]).
+		Scan(&storedTokenDigest, &expiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false
+	}
+	if err != nil {
+		log.Printf("could not verify admin session: %T", err)
+		return false
+	}
+	return expiresAt > time.Now().UnixMilli() &&
+		subtle.ConstantTimeCompare(storedTokenDigest, tokenDigest[:]) == 1
+}
+
+func (s service) startAdminSession(w http.ResponseWriter, r *http.Request) {
+	token := hex.EncodeToString(newRandomBytes(32))
+	digest := sha256.Sum256([]byte(token))
+	tokenDigest := sha256.Sum256([]byte(s.adminToken))
+	now := time.Now()
+	expiresAt := now.Add(adminSessionLifetime)
+	if _, err := s.db.ExecContext(r.Context(),
+		"INSERT INTO admin_sessions(digest, token_digest, expires_at) VALUES(?, ?, ?)",
+		digest[:], tokenDigest[:], expiresAt.UnixMilli()); err != nil {
+		log.Printf("could not save admin session: %T", err)
+		return
+	}
+	_, _ = s.db.ExecContext(r.Context(), "DELETE FROM admin_sessions WHERE expires_at <= ?", now.UnixMilli())
+	http.SetCookie(w, &http.Cookie{
+		Name:     adminSessionCookie,
+		Value:    token,
+		Path:     "/admin",
+		Expires:  expiresAt,
+		MaxAge:   int(adminSessionLifetime / time.Second),
+		HttpOnly: true,
+		Secure:   requestIsHTTPS(r),
+		SameSite: http.SameSiteLaxMode,
+	})
+}
+
 func (s service) adminAuth(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if s.managed == nil || s.adminToken == "" {
@@ -42,12 +107,16 @@ func (s service) adminAuth(next http.HandlerFunc) http.HandlerFunc {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' http: https: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-		user, password, ok := r.BasicAuth()
-		expected, actual := sha256.Sum256([]byte(s.adminToken)), sha256.Sum256([]byte(password))
-		if !ok || user != "admin" || subtle.ConstantTimeCompare(expected[:], actual[:]) != 1 {
-			w.Header().Set("WWW-Authenticate", `Basic realm="FC catalog", charset="UTF-8"`)
-			fail(w, 401, "需要管理员身份")
-			return
+		if !s.adminSessionValid(r) {
+			user, password, ok := r.BasicAuth()
+			expected, actual := sha256.Sum256([]byte(s.adminToken)), sha256.Sum256([]byte(password))
+			if !ok || user != "admin" || subtle.ConstantTimeCompare(expected[:], actual[:]) != 1 {
+				w.Header().Set("WWW-Authenticate", `Basic realm="FC catalog", charset="UTF-8"`)
+				fail(w, 401, "需要管理员身份")
+				return
+			}
+			// Keep the browser signed in across restarts for 30 days.
+			s.startAdminSession(w, r)
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("X-FC-Admin") != "1" {
 			fail(w, 403, "该请求只能从管理页提交")

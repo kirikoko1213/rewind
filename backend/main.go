@@ -98,6 +98,12 @@ func openDB(path string) (*sql.DB, error) {
 			expires_at INTEGER NOT NULL
 		);
 		CREATE INDEX IF NOT EXISTS user_sessions_expiry ON user_sessions(expires_at);
+		CREATE TABLE IF NOT EXISTS admin_sessions (
+			digest BLOB PRIMARY KEY,
+			token_digest BLOB NOT NULL,
+			expires_at INTEGER NOT NULL
+		);
+		CREATE INDEX IF NOT EXISTS admin_sessions_expiry ON admin_sessions(expires_at);
 		CREATE TABLE IF NOT EXISTS saves (
 			seq INTEGER PRIMARY KEY,
 			account TEXT NOT NULL,
