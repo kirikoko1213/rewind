@@ -3,6 +3,7 @@ package dev.gamesimulation.fc
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,17 +12,16 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import kotlin.math.abs
@@ -87,28 +88,16 @@ internal fun LandscapePlayer(
             }
         }
         Box(
-            Modifier.fillMaxHeight().width(64.dp).background(MaterialTheme.colorScheme.surface),
-            contentAlignment = Alignment.Center,
+            Modifier.fillMaxHeight().width(64.dp),
         ) {
             if (!editing) {
                 Column(
-                    Modifier.verticalScroll(rememberScrollState()),
+                    Modifier.fillMaxSize().padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    Box {
-                        TextButton(onClick = { showSettings(PlayerSettings.Menu) }) { Text("设置") }
-                        DropdownMenu(settings == PlayerSettings.Menu, { showSettings(null) }) {
-                            DropdownMenuItem(text = { Text("自定义键位") }, onClick = { showSettings(null); edit() })
-                            DropdownMenuItem(text = { Text("快进帧数 · ${fastForwardFrames} 帧") },
-                                onClick = { showSettings(PlayerSettings.FastForward) })
-                            DropdownMenuItem(text = { Text("连发频率 · ${turbo} 次/秒") },
-                                onClick = { showSettings(PlayerSettings.Turbo) })
-                            DropdownMenuItem(text = { Text("金手指") }, onClick = { showSettings(null); cheats() })
-                        }
-                    }
+                    GameSettingsMenu(settings, showSettings, fastForwardFrames, turbo, edit, cheats, saves, leave)
                     FastForwardButton(emulator.fastForward)
-                    TextButton(onClick = saves) { Text("存档") }
-                    TextButton(onClick = leave) { Text("返回") }
                 }
             }
         }
@@ -122,6 +111,64 @@ internal fun LandscapePlayer(
             "连发频率", "每秒连发 ${turbo} 次。", turbo, 4..15, setTurbo, { showSettings(null) },
         )
         else -> Unit
+    }
+}
+
+@Composable
+private fun GameSettingsMenu(
+    settings: PlayerSettings?, showSettings: (PlayerSettings?) -> Unit,
+    fastForwardFrames: Int, turbo: Int, edit: () -> Unit, cheats: () -> Unit, saves: () -> Unit, leave: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val expanded = settings == PlayerSettings.Menu
+    fun choose(action: () -> Unit) {
+        showSettings(null)
+        action()
+    }
+
+    Box {
+        FilledTonalIconButton(
+            onClick = { showSettings(PlayerSettings.Menu) },
+            colors = IconButtonDefaults.filledTonalIconButtonColors(
+                containerColor = if (expanded) colors.primary else colors.surface,
+                contentColor = if (expanded) colors.onPrimary else colors.primary,
+            ),
+        ) {
+            Icon(painterResource(R.drawable.ic_player_settings), contentDescription = "游戏设置")
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { showSettings(null) },
+            modifier = Modifier.width(224.dp),
+            offset = DpOffset(0.dp, 4.dp),
+            shape = RoundedCornerShape(16.dp),
+            containerColor = colors.surface,
+            border = BorderStroke(1.dp, colors.outlineVariant),
+        ) {
+            Text(
+                "游戏设置",
+                Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 4.dp),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            DropdownMenuItem(text = { Text("自定义键位") }, onClick = { choose(edit) })
+            DropdownMenuItem(
+                text = { Text("快进帧数") },
+                trailingIcon = { Text("${fastForwardFrames} 帧", color = colors.primary) },
+                onClick = { showSettings(PlayerSettings.FastForward) },
+            )
+            DropdownMenuItem(
+                text = { Text("连发频率") },
+                trailingIcon = { Text("${turbo} 次/秒", color = colors.primary) },
+                onClick = { showSettings(PlayerSettings.Turbo) },
+            )
+            DropdownMenuItem(text = { Text("金手指") }, onClick = { choose(cheats) })
+            HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+                TextButton(onClick = { choose(saves) }, modifier = Modifier.weight(1f)) { Text("存档") }
+                TextButton(onClick = { choose(leave) }, modifier = Modifier.weight(1f)) { Text("返回游戏库") }
+            }
+        }
     }
 }
 
@@ -151,7 +198,7 @@ private fun FastForwardButton(input: FastForwardInput) {
         label = "快进文字",
     )
     val background by animateColorAsState(
-        if (pressed) MaterialTheme.colorScheme.primary else Color.Transparent,
+        if (pressed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
         label = "快进底色",
     )
     Box(
