@@ -67,10 +67,18 @@ func (s save) valid(id string) bool {
 }
 
 type service struct {
-	db         *sql.DB
-	catalog    *catalog
-	managed    *managedCatalog
-	adminToken string
+	db            *sql.DB
+	mysqlAccounts *sql.DB
+	catalog       *catalog
+	managed       *managedCatalog
+	adminToken    string
+}
+
+func (s service) accountsDB() *sql.DB {
+	if s.mysqlAccounts != nil {
+		return s.mysqlAccounts
+	}
+	return s.db
 }
 
 func openDB(path string) (*sql.DB, error) {
@@ -285,30 +293,33 @@ func run() error {
 		return fmt.Errorf("open SQLite: %w", err)
 	}
 	defer db.Close()
-	var games *catalog
-	var managed *managedCatalog
+	s := service{db: db, adminToken: adminToken}
 	if dsn := os.Getenv("REWIND_CATALOG_MYSQL_DSN"); dsn != "" {
 		if !adminPasswordPattern.MatchString(adminToken) {
 			return errors.New("REWIND_ADMIN_TOKEN must be 1–128 letters, digits, underscores or hyphens")
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		managed, err = loadManagedCatalog(ctx, dsn)
+		s.managed, err = loadManagedCatalog(ctx, dsn)
 		cancel()
 		if err != nil {
 			return err
 		}
-		defer managed.db.Close()
+		defer s.managed.db.Close()
+		if err := initMySQLAccounts(context.Background(), s.managed.db, db); err != nil {
+			return err
+		}
+		s.mysqlAccounts = s.managed.db
 	} else {
-		games, err = loadCatalog(os.Getenv("REWIND_ROM_DIR"))
+		s.catalog, err = loadCatalog(os.Getenv("REWIND_ROM_DIR"))
 		if err != nil {
 			return fmt.Errorf("load FC catalog: %w", err)
 		}
-		if games.root != nil {
-			defer games.root.Close()
+		if s.catalog.root != nil {
+			defer s.catalog.root.Close()
 		}
 	}
 	server := &http.Server{
-		Addr: addr, Handler: (service{db: db, catalog: games, managed: managed, adminToken: adminToken}).handler(),
+		Addr: addr, Handler: s.handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 90 * time.Second,
 		WriteTimeout: 95 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 16 << 10,
 	}
@@ -335,7 +346,15 @@ func command(args []string) error {
 		return err
 	}
 	defer db.Close()
-	count, err := importLegacySaves(context.Background(), db, args[1], args[2])
+	s := service{db: db}
+	if dsn := os.Getenv("REWIND_CATALOG_MYSQL_DSN"); dsn != "" {
+		s.mysqlAccounts, err = openMySQL(dsn)
+		if err != nil {
+			return err
+		}
+		defer s.mysqlAccounts.Close()
+	}
+	count, err := s.importLegacySaves(context.Background(), args[1], args[2])
 	if err != nil {
 		return err
 	}

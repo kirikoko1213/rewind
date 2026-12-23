@@ -19,6 +19,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/go-sql-driver/mysql"
+	"github.com/mattn/go-sqlite3"
 	"golang.org/x/crypto/argon2"
 	"golang.org/x/time/rate"
 )
@@ -89,7 +91,7 @@ func (s service) registerAccountRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /v1/auth/register", limit.wrap(s.register))
 	mux.HandleFunc("POST /v1/auth/login", limit.wrap(s.login))
 	mux.HandleFunc("POST /v1/auth/logout", s.withSession(func(w http.ResponseWriter, r *http.Request, _ userAccount, digest [32]byte) {
-		if _, err := s.db.ExecContext(r.Context(), "DELETE FROM user_sessions WHERE digest = ?", digest[:]); err != nil {
+		if _, err := s.accountsDB().ExecContext(r.Context(), "DELETE FROM user_sessions WHERE digest = ?", digest[:]); err != nil {
 			fail(w, 500, "could not end session")
 			return
 		}
@@ -143,20 +145,21 @@ func (s service) register(w http.ResponseWriter, r *http.Request, input credenti
 	hash := passwordHash(input.Password, salt)
 	session, digest := newSession(user)
 	ctx := r.Context()
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.accountsDB().BeginTx(ctx, nil)
 	if err != nil {
 		fail(w, 500, "could not register")
 		return
 	}
 	defer tx.Rollback()
-	result, err := tx.ExecContext(ctx, `INSERT INTO users(id, username, salt, password_hash)
-		VALUES(?, ?, ?, ?) ON CONFLICT(username) DO NOTHING`, user.ID, user.Username, salt, hash)
-	if err != nil {
-		fail(w, 500, "could not register")
+	_, err = tx.ExecContext(ctx, "INSERT INTO users(id, username, salt, password_hash) VALUES(?, ?, ?, ?)",
+		user.ID, user.Username, salt, hash)
+	var sqliteErr sqlite3.Error
+	if isMySQLDuplicate(err) || (errors.As(err, &sqliteErr) && sqliteErr.ExtendedCode == sqlite3.ErrConstraintUnique) {
+		fail(w, 409, "username already registered")
 		return
 	}
-	if rows, _ := result.RowsAffected(); rows == 0 {
-		fail(w, 409, "username already registered")
+	if err != nil {
+		fail(w, 500, "could not register")
 		return
 	}
 	_, err = tx.ExecContext(ctx, "INSERT INTO user_sessions(digest, user_id, expires_at) VALUES(?, ?, ?)", digest[:], user.ID, session.ExpiresAt)
@@ -167,10 +170,16 @@ func (s service) register(w http.ResponseWriter, r *http.Request, input credenti
 	writeJSON(w, 201, session)
 }
 
+func isMySQLDuplicate(err error) bool {
+	var mysqlErr *mysql.MySQLError
+	return errors.As(err, &mysqlErr) && mysqlErr.Number == 1062
+}
+
 func (s service) login(w http.ResponseWriter, r *http.Request, input credentialsInput) {
 	user := userAccount{Username: input.Username}
 	var salt, hash []byte
-	err := s.db.QueryRowContext(r.Context(), "SELECT id, salt, password_hash FROM users WHERE username = ?", user.Username).
+	db := s.accountsDB()
+	err := db.QueryRowContext(r.Context(), "SELECT id, salt, password_hash FROM users WHERE username = ?", user.Username).
 		Scan(&user.ID, &salt, &hash)
 	if errors.Is(err, sql.ErrNoRows) {
 		salt, hash = make([]byte, 16), make([]byte, 32)
@@ -183,14 +192,14 @@ func (s service) login(w http.ResponseWriter, r *http.Request, input credentials
 		return
 	}
 	session, digest := newSession(user)
-	_, err = s.db.ExecContext(r.Context(), `INSERT INTO user_sessions(digest, user_id, expires_at) VALUES(?, ?, ?)`,
+	_, err = db.ExecContext(r.Context(), `INSERT INTO user_sessions(digest, user_id, expires_at) VALUES(?, ?, ?)`,
 		digest[:], user.ID, session.ExpiresAt)
 	if err != nil {
 		fail(w, 500, "could not sign in")
 		return
 	}
 	// Sessions may expire while a device is offline. Remove expired rows as users sign in.
-	_, _ = s.db.ExecContext(r.Context(), "DELETE FROM user_sessions WHERE expires_at <= ?", time.Now().UnixMilli())
+	_, _ = db.ExecContext(r.Context(), "DELETE FROM user_sessions WHERE expires_at <= ?", time.Now().UnixMilli())
 	writeJSON(w, 200, session)
 }
 
@@ -215,7 +224,7 @@ func (s service) withSession(next func(http.ResponseWriter, *http.Request, userA
 		}
 		digest := sha256.Sum256([]byte(secret))
 		var user userAccount
-		err := s.db.QueryRowContext(r.Context(), `SELECT users.id, users.username FROM user_sessions
+		err := s.accountsDB().QueryRowContext(r.Context(), `SELECT users.id, users.username FROM user_sessions
 			JOIN users ON users.id = user_sessions.user_id WHERE digest = ? AND expires_at > ?`,
 			digest[:], time.Now().UnixMilli()).Scan(&user.ID, &user.Username)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -230,16 +239,16 @@ func (s service) withSession(next func(http.ResponseWriter, *http.Request, userA
 	}
 }
 
-func importLegacySaves(ctx context.Context, db *sql.DB, legacy, username string) (int64, error) {
+func (s service) importLegacySaves(ctx context.Context, legacy, username string) (int64, error) {
 	username = strings.ToLower(strings.TrimSpace(username))
 	if !legacyAccountPattern.MatchString(legacy) || !usernamePattern.MatchString(username) {
 		return 0, errors.New("invalid legacy account or username")
 	}
 	var user userAccount
-	if err := db.QueryRowContext(ctx, "SELECT id FROM users WHERE username = ?", username).Scan(&user.ID); err != nil {
+	if err := s.accountsDB().QueryRowContext(ctx, "SELECT id FROM users WHERE username = ?", username).Scan(&user.ID); err != nil {
 		return 0, fmt.Errorf("find registered user: %w", err)
 	}
-	result, err := db.ExecContext(ctx, `INSERT INTO saves(account, id, rom, slot, metadata, payload)
+	result, err := s.db.ExecContext(ctx, `INSERT INTO saves(account, id, rom, slot, metadata, payload)
 		SELECT ?, id, rom, slot, metadata, payload FROM saves WHERE account = ? ORDER BY seq
 		ON CONFLICT(account, id) DO NOTHING`, user.saveOwner(), legacy)
 	if err != nil {

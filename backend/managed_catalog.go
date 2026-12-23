@@ -135,6 +135,19 @@ func loadManagedCatalog(ctx context.Context, dsn string) (*managedCatalog, error
 		}
 	}
 
+	db, err := openMySQL(dsn)
+	if err != nil {
+		return nil, err
+	}
+	managed := &managedCatalog{db, ossCatalogObjects{upload, download, bucket}}
+	if err := managed.init(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return managed, nil
+}
+
+func openMySQL(dsn string) (*sql.DB, error) {
 	config, err := mysql.ParseDSN(dsn)
 	if err != nil {
 		return nil, errors.New("REWIND_CATALOG_MYSQL_DSN is invalid")
@@ -146,16 +159,11 @@ func loadManagedCatalog(ctx context.Context, dsn string) (*managedCatalog, error
 	config.Params["charset"] = "utf8mb4"
 	db, err := sql.Open("mysql", config.FormatDSN())
 	if err != nil {
-		return nil, errors.New("could not open catalog MySQL")
+		return nil, errors.New("could not open Rewind MySQL")
 	}
 	db.SetMaxOpenConns(10)
 	db.SetConnMaxLifetime(3 * time.Minute)
-	managed := &managedCatalog{db, ossCatalogObjects{upload, download, bucket}}
-	if err := managed.init(ctx); err != nil {
-		db.Close()
-		return nil, err
-	}
-	return managed, nil
+	return db, nil
 }
 
 func (m *managedCatalog) init(ctx context.Context) error {

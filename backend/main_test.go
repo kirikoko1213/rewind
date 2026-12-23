@@ -134,7 +134,7 @@ func TestSaveRevisionsAndAccountIsolation(t *testing.T) {
 	}
 	request(http.MethodGet, firstURL, tokenB, nil, 404)
 	for _, want := range []int64{1, 0} {
-		count, err := importLegacySaves(context.Background(), db, "owner_b", "owner_b")
+		count, err := (service{db: db}).importLegacySaves(context.Background(), "owner_b", "owner_b")
 		if err != nil || count != want {
 			t.Fatalf("legacy import: copied %d (want %d), err %v", count, want, err)
 		}

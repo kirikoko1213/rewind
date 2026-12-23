@@ -106,7 +106,7 @@ Windows 可从 PowerShell 调用 Ubuntu WSL 里的 Docker Engine 和 Buildx。
 服务器需要 Docker Engine 和 Compose v2。复制 `docker-compose.yml`、`deploy.sh` 和 `deploy/.env.example`，
 在服务器上登录上述 ACR，然后使用现有 MySQL 和 OSS 配置启动服务。
 如果已有旧版环境文件，把原来的 `FC_` 配置键前缀改为 `REWIND_`，保留原有值。
-在 MySQL 创建目录数据库，例如 `game_catalog`。后端启动时创建所需的表，MySQL 账号需要
+在 MySQL 为 Rewind 创建独立数据库，例如 `game_catalog`。后端启动时创建所需的表，MySQL 账号需要
 对该数据库具备建表和读写权限。MySQL 若运行在 Docker 宿主机，可在 DSN 中使用
 `host.docker.internal:3306`，并让 MySQL 监听容器可访问的地址。
 
@@ -120,7 +120,14 @@ Windows 可从 PowerShell 调用 Ubuntu WSL 里的 Docker Engine 和 Buildx。
 管理页地址为 `http://服务器地址:18766/admin`，安卓连接地址为 `http://服务器地址:18766`。
 脚本会从 ACR 拉取后端镜像、更新容器并等待健康检查。重复运行使用同一个 `saves` 卷保存 SQLite 云存档。
 查看容器状态用 `./deploy.sh status`，查看日志用 `./deploy.sh logs`。
-用户、登录会话和云存档都存放在 SQLite，备份和迁移时使用同一个数据库的一致性备份。
+用户和登录会话保存在同一 MySQL 库的 `users` 和 `user_sessions` 表，云存档保存在 SQLite。
+备份时同时保留 MySQL 和 SQLite 数据。
+
+从账号仍保存在 SQLite 的版本升级时，先备份原 SQLite 数据库并停止旧实例，首次启动新版时继续挂载
+原有 `saves` 卷，沿用原来的 Compose 项目名与 MySQL 配置。新版开放 API 前会自动迁移账号和未过期会话，
+保留用户 ID、密码哈希和会话有效期，用户可以继续用原密码登录并访问原有云存档。迁移成功后，后续重启直接使用 MySQL。
+如果 MySQL 已有冲突记录，迁移会回滚并停止启动。成功时日志会报告迁移的账号和会话数量。
+
 旧令牌账号的存档仍保存在数据库中。确认归属并让用户注册新账号后，可在服务器上执行：
 
 ```sh
@@ -131,14 +138,14 @@ docker compose --env-file deploy/.env exec backend rewind-server import-legacy-s
 
 ### Web 管理模式（MySQL + 阿里云 OSS）
 
-准备一个 MySQL 8 数据库和一个私有 OSS Bucket。首次启动会创建 FC 目录的数据表和 OSS 清理队列表。
+准备一个 MySQL 8 数据库和一个私有 OSS Bucket。首次启动会创建账号、会话、FC 目录和 OSS 清理队列所需的数据表。
 首次配置时，把 `backend/.env.example` 复制到 `backend/.env` 并填写。保留变量值外层的单引号。
 VS Code 的启动任务、F5 调试和 `./backend/run-local.sh` 都会读取 `backend/.env`。
 该文件存放本机凭据，已加入 Git 忽略规则。
 
 | 变量 | 用途 |
 | --- | --- |
-| `REWIND_CATALOG_MYSQL_DSN` | 目录数据库，例如 `user:password@tcp(host:3306)/game_catalog?tls=true` |
+| `REWIND_CATALOG_MYSQL_DSN` | 账号、会话和目录数据库，例如 `user:password@tcp(host:3306)/game_catalog?tls=true` |
 | `REWIND_ADMIN_TOKEN` | Web 管理员密码，本地与生产环境均支持 1–128 位字母、数字、下划线和连字符 |
 | `REWIND_OSS_BUCKET`、`REWIND_OSS_REGION` | 私有桶名称和所在地域，例如 `cn-hangzhou` |
 | `OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET` | OSS 服务端凭据；使用临时凭据时再设置 `OSS_SESSION_TOKEN` |
@@ -161,6 +168,8 @@ ROM、历史 ROM 和当前封面文件；仍被其他游戏使用的封面会保
 本机游戏、金手指、存档、待上传队列和触屏设置按服务器及账号隔离。登录会话过期后需重新登录。
 
 ### 本地文件目录模式
+
+未配置 MySQL 时，后端使用 SQLite 保存账号、登录会话和云存档。
 
 用 VS Code 打开仓库根目录，从「终端 → 运行任务」选择「启动 Rewind 后端」，或在终端运行
 `./backend/run-local.sh`。本地任务沿用手机 USB 测试的地址 `127.0.0.1:18766` 和数据库。
