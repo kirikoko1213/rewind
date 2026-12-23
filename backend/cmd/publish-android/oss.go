@@ -41,6 +41,16 @@ func newReleaseBucket() (*releaseBucket, error) {
 	return &releaseBucket{oss.NewClient(config), oss.Ptr(bucket)}, nil
 }
 
+func (b *releaseBucket) checkPublicRead(ctx context.Context) error {
+	result, err := b.client.GetBucketPublicAccessBlock(ctx, &oss.GetBucketPublicAccessBlockRequest{Bucket: b.name})
+	// Publishers with object-only credentials may be unable to read bucket settings.
+	if err == nil && result.PublicAccessBlockConfiguration != nil &&
+		oss.ToBool(result.PublicAccessBlockConfiguration.BlockPublicAccess) {
+		return fmt.Errorf("OSS Bucket %s 开启了「阻止公共访问」，更新清单和 APK 无法公开读取", *b.name)
+	}
+	return nil
+}
+
 func (b *releaseBucket) lock(ctx context.Context) error {
 	// OSS only honors ForbidOverwrite on buckets without enabled or suspended versioning.
 	versioning, err := b.client.GetBucketVersioning(ctx, &oss.GetBucketVersioningRequest{Bucket: b.name})

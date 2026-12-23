@@ -127,6 +127,9 @@ func run(ctx context.Context, notes string, offline bool) (err error) {
 	if err != nil {
 		return err
 	}
+	if err := bucket.checkPublicRead(ctx); err != nil {
+		return err
+	}
 	if err := bucket.lock(ctx); err != nil {
 		return fmt.Errorf("获取 OSS 发布锁: %w", err)
 	}

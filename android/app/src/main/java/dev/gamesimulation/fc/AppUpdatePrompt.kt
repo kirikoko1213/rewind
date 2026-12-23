@@ -47,8 +47,10 @@ internal fun AppUpdatePrompt(manualCheck: Int, canShow: Boolean, notify: (String
                 feedback = null
             }
             if (manualCheck > 0 && available == null) notify("当前已是最新版本")
-        }.onFailure {
-            if (manualCheck > 0) notify("检查更新失败，请重试")
+        }.onFailure { failure ->
+            if (manualCheck > 0) notify(
+                (failure as? UpdateCheckException)?.message ?: "检查更新失败，请重试",
+            )
         }
     }
 

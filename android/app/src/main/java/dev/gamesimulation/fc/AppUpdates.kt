@@ -32,18 +32,26 @@ internal data class AppRelease(
     val sha256: String,
 )
 
+internal class UpdateCheckException(message: String) : Exception(message)
+
 internal object AppUpdates {
     val enabled: Boolean get() = BuildConfig.UPDATE_BASE_URL.isNotEmpty()
 
     fun check(context: Context): AppRelease? {
         val url = URI("${BuildConfig.UPDATE_BASE_URL}/latest.json")
         return response(url, "application/json") { connection ->
-            if (connection.responseCode == 404) return@response null
-            check(connection.responseCode == 200)
+            when (val status = connection.responseCode) {
+                200 -> Unit
+                404 -> return@response null
+                403 -> throw UpdateCheckException("OSS 更新清单无法公开读取（403）")
+                else -> throw UpdateCheckException("读取 OSS 更新清单失败（HTTP $status）")
+            }
             val envelope = JSONObject(connection.inputStream.use { it.readLimited(32 * 1024) }.toString(Charsets.UTF_8))
             val payload = Base64.decode(envelope.getString("payload"), Base64.NO_WRAP)
             val signature = Base64.decode(envelope.getString("signature"), Base64.NO_WRAP)
-            check(verifyManifest(context, payload, signature)) { "更新清单签名无效" }
+            if (!verifyManifest(context, payload, signature)) {
+                throw UpdateCheckException("更新清单签名无效")
+            }
             val result = JSONObject(payload.toString(Charsets.UTF_8))
             val code = result.getInt("versionCode")
             val size = result.getLong("size")
