@@ -13,7 +13,7 @@ Rewind 是一个模拟器游戏平台。当前提供 FC 游戏分类，安卓版
 - `android/` 包含安卓客户端和 JNI。
 - `native/` 包含可复用的 Libretro 宿主及固定版本的 FCEUmm 源码。
 - `backend/` 包含 Go 和 MySQL 云存档服务，以及 Windows 公网联机中继。
-- `pc/` 包含 [Windows 播放器](pc/README.md)，支持本地 FC 游戏及使用 FBNeo 核心的街机 ROM 集。
+- `pc/` 包含 [Windows 播放器](pc/README.md)，启动需登录，登录后可在游戏库下载游戏到我的游戏，并通过联机大厅双人联机。
 - `protocol/` 定义 [跨端存档格式和 API](protocol/saves.md)。
 
 ## 构建 Android APK
@@ -250,4 +250,4 @@ FCEUmm 固定提交记录在 [native/fceumm.commit](native/fceumm.commit)，对�
 启用后模拟器每帧写入工作 RAM 或卡带存档 RAM，关闭后停止写入。
 
 安卓版使用触屏操作。Windows 播放器支持双人键盘和手柄输入。
-Windows 公网联机使用现有账号和 WebSocket 中继，参见 [公网双人联机说明](pc/README.md#公网双人联机)。
+Windows 联机使用现有账号和 WebSocket 中继，登录后直接在联机大厅创建或加入房间，参见 [联机大厅说明](pc/README.md#联机大厅与双人联机)。

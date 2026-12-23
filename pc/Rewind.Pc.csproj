@@ -17,6 +17,7 @@
     <PackageReference Include="Velopack" Version="1.2.161" />
     <AssemblyMetadata Include="RewindUpdateUrl" Value="$(RewindUpdateUrl)" Condition="'$(RewindUpdateUrl)' != ''" />
     <AssemblyMetadata Include="RewindUpdatePublicKey" Value="$(RewindUpdatePublicKey)" Condition="'$(RewindUpdatePublicKey)' != ''" />
+    <AssemblyMetadata Include="RewindCloudUrl" Value="$(RewindCloudUrl)" Condition="'$(RewindCloudUrl)' != ''" />
     <None Include="$(RewindNativeDll)" Condition="'$(RewindNativeDll)' != ''"
           Link="rewind_native.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="$(RewindSdlDll)" Condition="'$(RewindSdlDll)' != ''"

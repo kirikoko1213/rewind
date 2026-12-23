@@ -3,53 +3,302 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace Rewind.Pc;
 
-internal sealed class OnlineAccount(Uri server, string username, string session)
+internal sealed record CatalogGame(string Id, string Title, int Size, string GameId, string CoverSha256, string CheatRevision);
+internal sealed record LobbyRoom(string Id, string GameId, string GameTitle, string Host, long CreatedAt);
+
+internal sealed class CloudAuthException(string message) : Exception(message);
+
+internal sealed class OnlineAccount
 {
-    private static readonly HttpClient Http = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    private const int MaxRomBytes = 32 * 1024 * 1024;
+    private static readonly Regex Hex32 = new("^[0-9a-f]{32}$", RegexOptions.Compiled);
+    private static readonly Regex Hex64 = new("^[0-9a-f]{64}$", RegexOptions.Compiled);
+    private static readonly Regex UsernamePattern = new("^[a-z0-9_]{3,32}$", RegexOptions.Compiled);
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+    private static readonly HttpClient Api = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
     {
-        Timeout = TimeSpan.FromSeconds(12),
+        Timeout = TimeSpan.FromSeconds(15),
+    };
+    private static readonly HttpClient Asset = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+    {
+        Timeout = TimeSpan.FromMinutes(2),
     };
 
-    private sealed record AccountUser(string Username);
-    private sealed record SignInResponse(AccountUser User, string Session);
+    private sealed record AccountUser(string? Id, string? Username);
+    private sealed record SignInResponse(AccountUser? User, string? Session, long ExpiresAt);
+    private sealed record GameDto(string? Id, string? Title, int Size, string? GameId, string? CoverSha256, string? CheatRevision);
+    private sealed record GameListResponse(List<GameDto>? Games);
+    private sealed record LobbyRoomDto(string? Id, string? GameId, string? GameTitle, string? Host, long CreatedAt);
+    private sealed record LobbyListResponse(List<LobbyRoomDto>? Rooms);
 
-    public Uri Server => server;
-    public string Username => username;
-    public string Session => session;
-
-    public static async Task<OnlineAccount> SignIn(string address, string username, string password, CancellationToken token)
+    private sealed class StoredSession
     {
-        if (!Uri.TryCreate(address.Trim().TrimEnd('/') + "/", UriKind.Absolute, out var server) ||
+        public int Version { get; set; } = 1;
+        public string Server { get; set; } = "";
+        public string UserId { get; set; } = "";
+        public string Username { get; set; } = "";
+        public string Session { get; set; } = "";
+        public long ExpiresAt { get; set; }
+    }
+
+    public static Uri BaseUri { get; } = ResolveServer();
+    public Uri Server => BaseUri;
+    public string UserId { get; }
+    public string Username { get; }
+    public string Session { get; }
+    public long ExpiresAt { get; }
+
+    private OnlineAccount(string userId, string username, string session, long expiresAt)
+    {
+        UserId = userId;
+        Username = username;
+        Session = session;
+        ExpiresAt = expiresAt;
+    }
+
+    private static Uri ResolveServer()
+    {
+        var metadata = typeof(OnlineAccount).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .ToDictionary(attribute => attribute.Key, attribute => attribute.Value);
+        metadata.TryGetValue("RewindCloudUrl", out var url);
+        if (string.IsNullOrWhiteSpace(url))
+            url = "http://127.0.0.1:18766";
+        if (!Uri.TryCreate(url.Trim().TrimEnd('/') + "/", UriKind.Absolute, out var server) ||
             (server.Scheme != Uri.UriSchemeHttp && server.Scheme != Uri.UriSchemeHttps) ||
             string.IsNullOrEmpty(server.Host) || server.UserInfo.Length != 0 ||
             server.Query.Length != 0 || server.Fragment.Length != 0)
-            throw new ArgumentException("请输入 Rewind 后端的 HTTP 或 HTTPS 地址。例如 http://127.0.0.1:18766。");
+            throw new InvalidOperationException("Rewind 云端服务地址配置无效。");
+        return server;
+    }
 
-        using var response = await Http.PostAsJsonAsync(new Uri(server, "v1/auth/login"),
-            new { username = username.Trim(), password }, token);
+    public static OnlineAccount? Load()
+    {
+        if (RewindData.ReadSession() is not { Length: > 0 } json)
+            return null;
+        try
+        {
+            var stored = JsonSerializer.Deserialize<StoredSession>(json, JsonOptions);
+            if (stored is null || stored.Version != 1
+                || !string.Equals(stored.Server, BaseUri.AbsoluteUri, StringComparison.OrdinalIgnoreCase)
+                || stored.ExpiresAt <= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                || !Hex32.IsMatch(stored.UserId)
+                || !UsernamePattern.IsMatch(stored.Username)
+                || !Hex64.IsMatch(stored.Session))
+            {
+                RewindData.ClearSession();
+                return null;
+            }
+            return new OnlineAccount(stored.UserId, stored.Username, stored.Session, stored.ExpiresAt);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
+        {
+            RewindData.ClearSession();
+            return null;
+        }
+    }
+
+    public static async Task<OnlineAccount> SignIn(string username, string password, bool register, CancellationToken token)
+    {
+        var path = register ? "v1/auth/register" : "v1/auth/login";
+        using var response = await Api.PostAsJsonAsync(new Uri(BaseUri, path),
+            new { username = username.Trim(), password }, JsonOptions, token);
         if (response.StatusCode == HttpStatusCode.Unauthorized)
             throw new InvalidOperationException("用户名或密码有误。");
         if (response.StatusCode == HttpStatusCode.BadRequest)
-            throw new InvalidOperationException("请检查账号格式和密码长度。");
+            throw new InvalidOperationException("用户名需为 3–32 位字母、数字或下划线，密码至少 8 个字符。");
+        if (response.StatusCode == HttpStatusCode.Conflict)
+            throw new InvalidOperationException("该用户名已被注册。");
+        if (response.StatusCode == HttpStatusCode.TooManyRequests)
+            throw new InvalidOperationException("操作过于频繁，请稍后重试。");
         if (!response.IsSuccessStatusCode)
-            throw new IOException($"登录失败，服务器返回 {(int)response.StatusCode}。");
-        var result = await response.Content.ReadFromJsonAsync<SignInResponse>(cancellationToken: token);
-        if (result?.User is null || string.IsNullOrEmpty(result.Session) || string.IsNullOrEmpty(result.User.Username))
+            throw new IOException($"请求失败，服务器返回 {(int)response.StatusCode}。");
+        var result = await response.Content.ReadFromJsonAsync<SignInResponse>(JsonOptions, token);
+        if (result?.User is null || string.IsNullOrEmpty(result.User.Id) || !Hex32.IsMatch(result.User.Id)
+            || string.IsNullOrEmpty(result.User.Username) || !UsernamePattern.IsMatch(result.User.Username)
+            || string.IsNullOrEmpty(result.Session) || !Hex64.IsMatch(result.Session)
+            || result.ExpiresAt <= DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())
             throw new InvalidDataException("服务器没有返回有效的账号会话。");
-        return new OnlineAccount(server, result.User.Username, result.Session);
+        var account = new OnlineAccount(result.User.Id, result.User.Username, result.Session, result.ExpiresAt);
+        account.Save();
+        return account;
     }
 
     public async Task SignOut(CancellationToken token)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(server, "v1/auth/logout"));
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session);
-        using var response = await Http.SendAsync(request, token);
-        if (!response.IsSuccessStatusCode && response.StatusCode != HttpStatusCode.Unauthorized)
-            throw new IOException($"退出账号失败，服务器返回 {(int)response.StatusCode}。");
+        try
+        {
+            using var request = Request(HttpMethod.Post, "v1/auth/logout");
+            using var response = await Api.SendAsync(request, token);
+        }
+        catch (Exception)
+        {
+            // The server session can expire on its own; local sign-out already completed.
+        }
+    }
+
+    public static void ClearSavedSession() => RewindData.ClearSession();
+
+    private void Save()
+    {
+        var stored = new StoredSession
+        {
+            Server = BaseUri.AbsoluteUri,
+            UserId = UserId,
+            Username = Username,
+            Session = Session,
+            ExpiresAt = ExpiresAt,
+        };
+        RewindData.SaveSession(JsonSerializer.Serialize(stored, JsonOptions));
+    }
+
+    private HttpRequestMessage Request(HttpMethod method, string path)
+    {
+        var request = new HttpRequestMessage(method, new Uri(BaseUri, path));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Session);
+        return request;
+    }
+
+    public async Task<List<CatalogGame>> ListGames(CancellationToken token)
+    {
+        using var response = await Api.SendAsync(Request(HttpMethod.Get, "v1/games"), token);
+        await EnsureSuccess(response, "读取游戏库");
+        var document = await response.Content.ReadFromJsonAsync<GameListResponse>(JsonOptions, token);
+        if (document?.Games is null)
+            throw new InvalidDataException("云端游戏目录无效。");
+        var games = new List<CatalogGame>();
+        foreach (var item in document.Games)
+        {
+            if (item is null)
+                continue;
+            var id = item.Id ?? "";
+            var gameId = item.GameId ?? "";
+            var cover = item.CoverSha256 ?? "";
+            var cheats = item.CheatRevision ?? "";
+            if (!Hex64.IsMatch(id) || item.Size is < 16 or > MaxRomBytes)
+                throw new InvalidDataException("云端游戏目录无效。");
+            if (gameId.Length > 0 && !Hex32.IsMatch(gameId))
+                throw new InvalidDataException("云端游戏 ID 无效。");
+            if ((cover.Length > 0 && !Hex64.IsMatch(cover)) || (cheats.Length > 0 && !Hex64.IsMatch(cheats)))
+                throw new InvalidDataException("云端游戏资源版本无效。");
+            var title = string.IsNullOrWhiteSpace(item.Title) ? "FC 游戏" : item.Title.Trim();
+            games.Add(new CatalogGame(id, title, item.Size, gameId, cover, cheats));
+        }
+        return games.DistinctBy(game => game.Id).ToList();
+    }
+
+    public async Task<byte[]> DownloadRom(CatalogGame game, CancellationToken token)
+    {
+        using var response = await Api.SendAsync(Request(HttpMethod.Get, $"v1/games/{game.Id}/rom"),
+            HttpCompletionOption.ResponseHeadersRead, token);
+        if (response.StatusCode is HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect
+            or HttpStatusCode.Found or HttpStatusCode.SeeOther)
+        {
+            var location = response.Headers.Location ?? throw new InvalidDataException("下载地址缺失。");
+            if (!location.IsAbsoluteUri)
+                location = new Uri(BaseUri, location);
+            if (!IsWebAddress(location))
+                throw new InvalidDataException("云端资源的下载地址无效。");
+            using var assetRequest = new HttpRequestMessage(HttpMethod.Get, location);
+            using var assetResponse = await Asset.SendAsync(assetRequest, HttpCompletionOption.ResponseHeadersRead, token);
+            if (!assetResponse.IsSuccessStatusCode)
+                throw new IOException($"游戏下载失败，服务器返回 {(int)assetResponse.StatusCode}。");
+            return await ReadRom(assetResponse, game, token);
+        }
+        await EnsureSuccess(response, "下载游戏");
+        return await ReadRom(response, game, token);
+    }
+
+    private static async Task<byte[]> ReadRom(HttpResponseMessage response, CatalogGame game, CancellationToken token)
+    {
+        await using var stream = await response.Content.ReadAsStreamAsync(token);
+        using var memory = new MemoryStream(game.Size);
+        var buffer = new byte[64 * 1024];
+        while (true)
+        {
+            var count = await stream.ReadAsync(buffer, token);
+            if (count == 0)
+                break;
+            if (memory.Length + count > game.Size)
+                throw new InvalidDataException("下载的游戏大小与游戏库不一致。");
+            memory.Write(buffer, 0, count);
+        }
+        if (memory.Length != game.Size)
+            throw new InvalidDataException("下载的游戏大小与游戏库不一致。");
+        var data = memory.ToArray();
+        var digest = Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
+        if (digest != game.Id)
+            throw new InvalidDataException("下载的游戏校验失败，请重试。");
+        return data;
+    }
+
+    public async Task<List<LobbyRoom>> ListRooms(CancellationToken token)
+    {
+        using var response = await Api.SendAsync(Request(HttpMethod.Get, "v1/netplay/rooms"), token);
+        await EnsureSuccess(response, "读取联机大厅");
+        var document = await response.Content.ReadFromJsonAsync<LobbyListResponse>(JsonOptions, token);
+        if (document?.Rooms is null)
+            throw new InvalidDataException("联机大厅数据无效。");
+        var rooms = new List<LobbyRoom>();
+        foreach (var item in document.Rooms)
+        {
+            if (item is null)
+                continue;
+            var id = item.Id ?? "";
+            var gameId = item.GameId ?? "";
+            var title = item.GameTitle ?? "";
+            var host = item.Host ?? "";
+            if (!Regex.IsMatch(id, "^[0-9a-f]{16}$") || !Hex64.IsMatch(gameId)
+                || string.IsNullOrWhiteSpace(title) || title.Length > 160
+                || !UsernamePattern.IsMatch(host) || item.CreatedAt <= 0)
+                throw new InvalidDataException("联机大厅数据无效。");
+            rooms.Add(new LobbyRoom(id, gameId, title, host, item.CreatedAt));
+        }
+        return rooms.DistinctBy(room => room.Id).ToList();
+    }
+
+    private static bool IsWebAddress(Uri uri) =>
+        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
+        !string.IsNullOrEmpty(uri.Host) && uri.UserInfo.Length == 0 && uri.Fragment.Length == 0;
+
+    private static async Task EnsureSuccess(HttpResponseMessage response, string action)
+    {
+        if (response.IsSuccessStatusCode)
+            return;
+        if (response.StatusCode == HttpStatusCode.Unauthorized)
+            throw new CloudAuthException("登录已失效，请重新登录。");
+        var detail = await ReadError(response);
+        var message = response.StatusCode switch
+        {
+            HttpStatusCode.Forbidden => $"{action}失败：没有权限。",
+            HttpStatusCode.NotFound => $"{action}失败：内容不存在或已下架。",
+            HttpStatusCode.TooManyRequests => $"{action}失败：操作过于频繁，请稍后重试。",
+            _ => $"{action}失败，服务器返回 {(int)response.StatusCode}。",
+        };
+        throw new IOException(string.IsNullOrWhiteSpace(detail) ? message : $"{message} {detail}");
+    }
+
+    private static async Task<string?> ReadError(HttpResponseMessage response)
+    {
+        try
+        {
+            var text = await response.Content.ReadAsStringAsync();
+            if (text.Length > 4096)
+                text = text[..4096];
+            using var document = JsonDocument.Parse(text);
+            return document.RootElement.TryGetProperty("error", out var error) ? error.GetString() : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 }
 
-internal sealed record RelayRoom(bool Host, OnlineAccount Account, string? Code) : GameRoom(Host);
+internal sealed record RelayRoom(bool Host, OnlineAccount Account, string? Code, string GameId, string GameTitle) : GameRoom(Host);

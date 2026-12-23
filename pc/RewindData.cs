@@ -12,6 +12,7 @@ internal static class RewindData
 
     private static string SettingsPath => Path.Combine(DirectoryPath, "window.json");
     private static string KeyBindingsPath => Path.Combine(DirectoryPath, "keybindings.json");
+    private static string SessionPath => Path.Combine(DirectoryPath, "session.json");
     private static string UserCore => Path.Combine(DirectoryPath, "cores", "fbneo_libretro.dll");
     private static string LegacyCore => Path.Combine(AppContext.BaseDirectory, "cores", "fbneo_libretro.dll");
     public static string ArcadeLibrary => File.Exists(UserCore) || !File.Exists(LegacyCore) ? UserCore : LegacyCore;
@@ -69,6 +70,42 @@ internal static class RewindData
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             System.Diagnostics.Trace.TraceWarning("Unable to save Rewind key bindings: {0}", error);
+        }
+    }
+
+    public static string? ReadSession()
+    {
+        try
+        {
+            return File.Exists(SessionPath) ? File.ReadAllText(SessionPath) : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    public static void SaveSession(string json)
+    {
+        try
+        {
+            WriteAtomically(SessionPath, temporary => File.WriteAllText(temporary, json), overwrite: true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Unable to save Rewind session: {0}", error);
+        }
+    }
+
+    public static void ClearSession()
+    {
+        try
+        {
+            File.Delete(SessionPath);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Unable to clear Rewind session: {0}", error);
         }
     }
 

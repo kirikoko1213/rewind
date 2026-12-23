@@ -11,10 +11,17 @@ param(
     [string]$ReleaseNotes,
     [string]$UpdateUrl,
     [string]$UpdatePublicKey,
+    [string]$CloudUrl = "",
     [string]$Vpk = "vpk"
 )
 
 $ErrorActionPreference = "Stop"
+if (-not $CloudUrl) {
+    $CloudUrl = if ($env:REWIND_CLOUD_BASE_URL) { $env:REWIND_CLOUD_BASE_URL } else { 'http://127.0.0.1:18766' }
+}
+if ($CloudUrl -notmatch '^https?://[a-zA-Z0-9.-]+(?::[0-9]+)?/?(?:[a-zA-Z0-9._/-]*)?$') {
+    throw 'CloudUrl must be the absolute HTTP base URL of the Rewind backend.'
+}
 if ([bool]$UpdateUrl -ne [bool]$UpdatePublicKey) {
     throw 'UpdateUrl and UpdatePublicKey must be supplied together.'
 }
@@ -48,7 +55,8 @@ try {
     }
     & $Dotnet publish (Join-Path $PSScriptRoot "Rewind.Pc.csproj") -c Release --self-contained `
         "-p:RewindNativeDll=$(Join-Path $nativeBuild 'rewind_native.dll')" "-p:RewindSdlDll=$sdlDll" `
-        "-p:RewindUpdateUrl=$UpdateUrl" "-p:RewindUpdatePublicKey=$UpdatePublicKey" @versionArgs -o $publish
+        "-p:RewindUpdateUrl=$UpdateUrl" "-p:RewindUpdatePublicKey=$UpdatePublicKey" `
+        "-p:RewindCloudUrl=$CloudUrl" @versionArgs -o $publish
     if ($LASTEXITCODE -ne 0) { throw "Desktop publish failed." }
 
     Copy-Item -LiteralPath $sdlLicense -Destination (Join-Path $publish "SDL3-LICENSE.txt")

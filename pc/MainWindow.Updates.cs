@@ -66,7 +66,8 @@ public partial class MainWindow
 
     private async void InstallUpdate(object sender, RoutedEventArgs args)
     {
-        if (updateManager is null || availableUpdate is not { } update || session is not null || updateBusy)
+        if (updateManager is null || availableUpdate is not { } update || session is not null
+            || lobbyConnection is not null || updateBusy)
             return;
 
         updateBusy = true;
@@ -89,7 +90,7 @@ public partial class MainWindow
 
             if (windowClosed)
                 return;
-            if (session is not null)
+            if (session is not null || lobbyConnection is not null)
             {
                 updateText.Text = $"{target.Version} 已下载 · 退出游戏后可重启更新";
                 return;
@@ -103,7 +104,7 @@ public partial class MainWindow
             await updateManager.VerifyBeforeInstall(target, updateCancellation.Token);
             if (windowClosed)
                 return;
-            if (session is not null)
+            if (session is not null || lobbyConnection is not null)
             {
                 updateText.Text = $"{target.Version} 已下载 · 退出游戏后可重启更新";
                 return;
@@ -144,8 +145,9 @@ public partial class MainWindow
     {
         installUpdateMenuItem.Visibility = availableUpdate is null ? Visibility.Collapsed : Visibility.Visible;
         installUpdateMenuItem.Header = downloadedUpdate ? "重启更新" : "更新并重启";
-        installUpdateMenuItem.IsEnabled = !updateBusy && session is null;
-        installUpdateMenuItem.ToolTip = session is null ? availableUpdate?.TargetFullRelease.NotesMarkdown : "退出游戏后可以更新。";
+        installUpdateMenuItem.IsEnabled = !updateBusy && session is null && lobbyConnection is null;
+        installUpdateMenuItem.ToolTip = session is null && lobbyConnection is null
+            ? availableUpdate?.TargetFullRelease.NotesMarkdown : "退出游戏或取消联机房间后可以更新。";
     }
 
     private static bool HasOtherPlayerInstance()

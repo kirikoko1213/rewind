@@ -8,7 +8,7 @@ using System.Windows.Media.Imaging;
 
 namespace Rewind.Pc;
 
-internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? room = null) : IDisposable
+internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? room = null, GameLink? preopenedLink = null, string? title = null) : IDisposable
 {
     internal enum StateCommand { Capture, Restore }
 
@@ -23,11 +23,9 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
     private int player2;
     private Task? execution;
     private volatile string status = "正在打开游戏…";
-    private volatile string? code;
 
     public string Status => status;
     public bool IsOnline => room is not null;
-    public string? Code => code;
     public Task Start() => execution = Task.Factory.StartNew(
         Run, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
@@ -68,8 +66,12 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
     {
         if (room is not null)
             status = "正在准备联机游戏文件…";
+        using var ownedLink = preopenedLink;
         using var game = room is null ? null : LanGame.Prepare(path, stop.Token);
-        using var link = game is null || room is null ? null : Connect(room, game);
+        var link = room is null ? null : ownedLink ?? Connect(room, game!);
+        using var connectedLink = ReferenceEquals(link, ownedLink) ? null : link;
+        if (room is not null && ownedLink is not null)
+            ownedLink.MatchContent(room.Host, game!.Fingerprint);
         using var core = EmulatorCore.Load(game?.ContentPath ?? path, game?.CoreDataDirectory);
         video = core.Info;
         pixels = new uint[video.PixelCapacity];
@@ -82,10 +84,10 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
             rollback = new RollbackSession(core, link, room.Host,
                 (first, second, sound, present) => Step(core, first, second, sound, present), audio);
         }
-        var title = Path.GetFileNameWithoutExtension(path);
-        var playing = audio?.Available == true ? title : $"{title} · 音频设备不可用";
+        var displayTitle = string.IsNullOrWhiteSpace(title) ? Path.GetFileNameWithoutExtension(path) : title;
+        var playing = audio?.Available == true ? displayTitle : $"{displayTitle} · 音频设备不可用";
         if (room is not null)
-            playing = $"{playing} · {(room is RelayRoom ? "公网" : "局域网")} {room.PlayerLabel}";
+            playing = $"{playing} · 联机 {room.PlayerLabel}";
         status = playing;
 
         var clock = Stopwatch.StartNew();
@@ -171,7 +173,9 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
 
     private GameLink Connect(GameRoom room, LanGame game)
     {
-        GameLink link = room is RelayRoom relay ? ConnectRelay(relay) : ConnectLan((LanRoom)room);
+        if (room is not LanRoom lan)
+            throw new InvalidOperationException("联机房间尚未连接。");
+        GameLink link = ConnectLan(lan);
         try
         {
             link.MatchContent(room.Host, game.Fingerprint);
@@ -182,16 +186,6 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
             link.Dispose();
             throw;
         }
-    }
-
-    private RelayLink ConnectRelay(RelayRoom room)
-    {
-        status = "正在连接 Rewind 中继…";
-        return RelayLink.Open(room, value =>
-        {
-            code = value;
-            status = $"等待 2P 加入 · 房间码 {value}";
-        }, stop.Token);
     }
 
     private LanLink ConnectLan(LanRoom room)

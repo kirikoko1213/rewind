@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -57,12 +58,50 @@ func TestRelayRoomRequiresAccountsAndForwardsFrames(t *testing.T) {
 		return message
 	}
 
-	const hostPath = "/v1/netplay/host"
+	const gameID = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	const hostPath = "/v1/netplay/host?gameId=" + gameID + "&gameTitle=Metal%20Slug"
+	listRooms := func(token string, want int) []relayRoomInfo {
+		t.Helper()
+		request, err := http.NewRequest(http.MethodGet, server.URL+"/v1/netplay/rooms", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if token != "" {
+			request.Header.Set("Authorization", "Bearer "+token)
+		}
+		response, err := server.Client().Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		if response.StatusCode != want {
+			t.Fatalf("list rooms: got HTTP %d, want %d", response.StatusCode, want)
+		}
+		if want != http.StatusOK {
+			return nil
+		}
+		var document struct {
+			Rooms []relayRoomInfo `json:"rooms"`
+		}
+		if err := json.NewDecoder(response.Body).Decode(&document); err != nil {
+			t.Fatal(err)
+		}
+		return document.Rooms
+	}
+	listRooms("", http.StatusUnauthorized)
+	if rooms := listRooms(guestAccount.Session, http.StatusOK); len(rooms) != 0 {
+		t.Fatalf("expected empty lobby, got %+v", rooms)
+	}
 	dial(hostPath, "", http.StatusUnauthorized)
 	owner := dial(hostPath, hostAccount.Session, http.StatusSwitchingProtocols)
 	code, ok := strings.CutPrefix(string(read(owner, websocket.TextMessage)), "room:")
 	if !ok || !relayCodePattern.MatchString(code) {
 		t.Fatalf("invalid room announcement: %q", code)
+	}
+	if rooms := listRooms(guestAccount.Session, http.StatusOK); len(rooms) != 1 ||
+		rooms[0].ID != code || rooms[0].GameID != gameID || rooms[0].GameTitle != "Metal Slug" ||
+		rooms[0].Host != hostAccount.User.Username || rooms[0].CreatedAt <= 0 {
+		t.Fatalf("unexpected lobby rooms: %+v", rooms)
 	}
 	roomPath := "/v1/netplay/rooms/" + code
 	dial(roomPath, "", http.StatusUnauthorized)
@@ -70,6 +109,9 @@ func TestRelayRoomRequiresAccountsAndForwardsFrames(t *testing.T) {
 	dial(hostPath, hostAccount.Session, http.StatusConflict)
 
 	guest := dial(roomPath, guestAccount.Session, http.StatusSwitchingProtocols)
+	if rooms := listRooms(thirdAccount.Session, http.StatusOK); len(rooms) != 0 {
+		t.Fatalf("a joined room must leave the lobby: %+v", rooms)
+	}
 	for _, connection := range []*websocket.Conn{owner, guest} {
 		if got := string(read(connection, websocket.TextMessage)); got != "ready" {
 			t.Fatalf("want ready, got %q", got)
@@ -95,4 +137,46 @@ func TestRelayRoomRequiresAccountsAndForwardsFrames(t *testing.T) {
 		t.Fatalf("owner received an invalid packet: %v", message)
 	}
 	dial(roomPath, thirdAccount.Session, http.StatusNotFound)
+}
+
+func TestRelayLobbyListsOnlyWaitingRooms(t *testing.T) {
+	rooms := &relayRooms{codes: make(map[string]*relayRoom), users: make(map[string]*relayRoom)}
+	host := userAccount{ID: strings.Repeat("1", 32), Username: "relay_host"}
+	guest := userAccount{ID: strings.Repeat("2", 32), Username: "relay_guest"}
+	gameID := strings.Repeat("a", 64)
+	room, status := rooms.create(host, gameID, "Metal Slug")
+	if room == nil || status != 0 {
+		t.Fatalf("create room: status %d", status)
+	}
+	if list := rooms.list(); len(list) != 0 {
+		t.Fatalf("unattached room must not be listed: %+v", list)
+	}
+	rooms.attach(room, room.host)
+	list := rooms.list()
+	if len(list) != 1 || list[0].ID != room.code || list[0].GameID != gameID ||
+		list[0].GameTitle != "Metal Slug" || list[0].Host != host.Username || list[0].CreatedAt <= 0 {
+		t.Fatalf("unexpected lobby rooms: %+v", list)
+	}
+	if _, duplicate := rooms.create(userAccount{ID: host.ID, Username: host.Username}, gameID, "Other"); duplicate != http.StatusConflict {
+		t.Fatalf("same account must not create two rooms: %d", duplicate)
+	}
+	if _, _, conflict := rooms.reserve(room.code, host); conflict != http.StatusConflict {
+		t.Fatalf("host must not join its own room: %d", conflict)
+	}
+	if _, peer, status := rooms.reserve(room.code, guest); peer == nil || status != 0 {
+		t.Fatalf("guest could not reserve room: %d", status)
+	}
+	if list := rooms.list(); len(list) != 0 {
+		t.Fatalf("reserved room must leave the lobby: %+v", list)
+	}
+	rooms.remove(room)
+	if len(rooms.codes) != 0 || rooms.users[host.ID] != nil || rooms.users[guest.ID] != nil {
+		t.Fatalf("room removal left stale entries: codes=%d users=%d", len(rooms.codes), len(rooms.users))
+	}
+	if title, ok := splitRoomTitle("  "); !ok || title == "" {
+		t.Fatalf("empty title fallback failed: %q %t", title, ok)
+	}
+	if _, ok := splitRoomTitle(strings.Repeat("长", 161)); ok {
+		t.Fatal("overlong room title accepted")
+	}
 }

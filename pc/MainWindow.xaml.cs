@@ -4,7 +4,6 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using Microsoft.Win32;
 
 namespace Rewind.Pc;
 
@@ -13,6 +12,7 @@ public partial class MainWindow : Window
     private readonly HashSet<Key> pressed = [];
     private readonly bool enableAudio;
     private readonly SdlGamepads? gamepads;
+    private readonly CancellationTokenSource lifetime = new();
     private KeyBindings keyBindings;
     private GamePlatform activeProfile;
     private string? currentGamePath;
@@ -35,55 +35,33 @@ public partial class MainWindow : Window
         enableAudio = SdlAudio.TryInitialize();
         gamepads = SdlGamepads.TryOpen();
         CompositionTarget.Rendering += OnRendering;
-        var arguments = Environment.GetCommandLineArgs();
-        if (arguments.Length == 2 && !arguments[1].StartsWith("--", StringComparison.Ordinal))
-            Loaded += async (_, _) => await PlayGame(arguments[1]);
         ContentRendered += OnFirstRender;
-    }
-
-    private async void OpenGame(object sender, RoutedEventArgs args)
-    {
-        if (PickGame() is { } path)
-            await PlayGame(path);
-    }
-
-    private async void OpenLan(object sender, RoutedEventArgs args)
-    {
-        var dialog = new LanRoomWindow { Owner = this };
-        if (dialog.ShowDialog() == true && dialog.Room is { } room && PickGame() is { } path)
-            await PlayGame(path, room);
-    }
-
-    private async void OpenRelay(object sender, RoutedEventArgs args)
-    {
-        var dialog = new RelayRoomWindow(account) { Owner = this };
-        var confirmed = dialog.ShowDialog() == true;
-        account = dialog.Account;
-        if (confirmed && dialog.Room is { } room && PickGame() is { } path)
-            await PlayGame(path, room);
-    }
-
-    private string? PickGame()
-    {
-        var dialog = new OpenFileDialog
+        account = OnlineAccount.Load();
+        if (account is null)
+            ShowLogin();
+        else
+            EnterHome();
+        Loaded += (_, _) =>
         {
-            Filter = "支持的游戏 (*.nes;*.zip;*.7z)|*.nes;*.zip;*.7z|FC ROM (*.nes)|*.nes|FBNeo ROM 集 (*.zip;*.7z)|*.zip;*.7z",
-            CheckFileExists = true,
+            if (account is null)
+                loginUsername.Focus();
         };
-        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
     }
 
-    private async Task PlayGame(string path, GameRoom? room = null)
+    private async Task PlayGame(LocalGame game, GameRoom? room = null, GameLink? link = null)
     {
         CloseGame();
-        currentGamePath = path;
+        gameStore?.MarkPlayed(game.Id);
+        currentGamePath = game.FilePath;
         localPlayerLabel = room?.PlayerLabel;
         ApplyProfile();
-        var running = new PlayerSession(path, enableAudio, room);
+        var running = new PlayerSession(game.FilePath, enableAudio, room, link, game.Title);
         session = running;
         RefreshUpdateButton();
         stopMenuItem.IsEnabled = true;
-        RefreshControlsText();
+        logoutMenuItem.IsEnabled = false;
+        saveMenuItem.IsEnabled = loadMenuItem.IsEnabled = false;
+        ShowGameView();
         Keyboard.Focus(this);
         try
         {
@@ -118,19 +96,6 @@ public partial class MainWindow : Window
         }
         if (statusText.Text != session.Status)
             statusText.Text = session.Status;
-        copyCodeMenuItem.IsEnabled = session.Code is not null;
-    }
-
-    private void CopyRoomCode(object sender, RoutedEventArgs args)
-    {
-        if (session?.Code is { } code)
-        {
-            try { Clipboard.SetText(code); }
-            catch (System.Runtime.InteropServices.ExternalException)
-            {
-                MessageBox.Show(this, "剪贴板暂时不可用，可以手动复制状态栏里的房间码。", "Rewind");
-            }
-        }
     }
 
     private void CaptureState(object sender, RoutedEventArgs args) =>
@@ -243,6 +208,8 @@ public partial class MainWindow : Window
 
     private void StopGame(object sender, RoutedEventArgs args)
     {
+        if (session is null)
+            return;
         CloseGame();
         statusText.Text = idleStatus;
     }
@@ -260,9 +227,10 @@ public partial class MainWindow : Window
         bitmap = null;
         screen.Source = null;
         stopMenuItem.IsEnabled = false;
-        copyCodeMenuItem.IsEnabled = false;
         saveMenuItem.IsEnabled = loadMenuItem.IsEnabled = false;
         ApplyProfile();
+        if (!windowClosed)
+            ShowHome();
     }
 
     protected override void OnClosing(CancelEventArgs args)
@@ -276,12 +244,16 @@ public partial class MainWindow : Window
     {
         CompositionTarget.Rendering -= OnRendering;
         windowClosed = true;
+        lifetime.Cancel();
+        CancelLobbyConnection();
+        StopLobbyTimer();
         updateCancellation.Cancel();
         updateCancellation.Dispose();
         CloseGame();
         gamepads?.Dispose();
         if (enableAudio)
             SdlAudio.Shutdown();
+        lifetime.Dispose();
         base.OnClosed(args);
     }
 

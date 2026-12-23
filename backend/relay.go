@@ -4,8 +4,11 @@ import (
 	"encoding/hex"
 	"net/http"
 	"regexp"
+	"sort"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/gorilla/websocket"
 )
@@ -21,22 +24,25 @@ var relayCodePattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
 var relayUpgrader = websocket.Upgrader{HandshakeTimeout: relayWrite}
 
 type relayPeer struct {
-	user     string
+	user     userAccount
 	attached bool
 	frames   chan []byte
 }
 
-func newRelayPeer(user string) *relayPeer {
+func newRelayPeer(user userAccount) *relayPeer {
 	return &relayPeer{user: user, frames: make(chan []byte, 32)}
 }
 
 type relayRoom struct {
-	code  string
-	host  *relayPeer
-	guest *relayPeer
-	ready chan struct{}
-	done  chan struct{}
-	stop  sync.Once
+	code      string
+	gameID    string
+	gameTitle string
+	createdAt int64
+	host      *relayPeer
+	guest     *relayPeer
+	ready     chan struct{}
+	done      chan struct{}
+	stop      sync.Once
 }
 
 func (room *relayRoom) close() {
@@ -49,16 +55,25 @@ type relayRooms struct {
 	users map[string]*relayRoom
 }
 
+type relayRoomInfo struct {
+	ID        string `json:"id"`
+	GameID    string `json:"gameId"`
+	GameTitle string `json:"gameTitle"`
+	Host      string `json:"host"`
+	CreatedAt int64  `json:"createdAt"`
+}
+
 func (s service) registerRelayRoutes(mux *http.ServeMux) {
 	rooms := &relayRooms{codes: make(map[string]*relayRoom), users: make(map[string]*relayRoom)}
+	mux.HandleFunc("GET /v1/netplay/rooms", s.withSession(rooms.listHandler))
 	mux.HandleFunc("GET /v1/netplay/host", s.withSession(rooms.host))
 	mux.HandleFunc("GET /v1/netplay/rooms/{code}", s.withSession(rooms.join))
 }
 
-func (rooms *relayRooms) create(user string) (*relayRoom, int) {
+func (rooms *relayRooms) create(user userAccount, gameID, gameTitle string) (*relayRoom, int) {
 	rooms.mu.Lock()
 	defer rooms.mu.Unlock()
-	if rooms.users[user] != nil {
+	if rooms.users[user.ID] != nil {
 		return nil, http.StatusConflict
 	}
 	if len(rooms.codes) >= maxRelayRooms {
@@ -68,13 +83,14 @@ func (rooms *relayRooms) create(user string) (*relayRoom, int) {
 	for rooms.codes[code] != nil {
 		code = hex.EncodeToString(newRandomBytes(8))
 	}
-	room := &relayRoom{code: code, host: newRelayPeer(user), ready: make(chan struct{}), done: make(chan struct{})}
+	room := &relayRoom{code: code, gameID: gameID, gameTitle: gameTitle, createdAt: time.Now().UnixMilli(),
+		host: newRelayPeer(user), ready: make(chan struct{}), done: make(chan struct{})}
 	rooms.codes[code] = room
-	rooms.users[user] = room
+	rooms.users[user.ID] = room
 	return room, 0
 }
 
-func (rooms *relayRooms) reserve(code, user string) (*relayRoom, *relayPeer, int) {
+func (rooms *relayRooms) reserve(code string, user userAccount) (*relayRoom, *relayPeer, int) {
 	rooms.mu.Lock()
 	defer rooms.mu.Unlock()
 	room := rooms.codes[code]
@@ -86,12 +102,12 @@ func (rooms *relayRooms) reserve(code, user string) (*relayRoom, *relayPeer, int
 		return nil, nil, http.StatusNotFound
 	default:
 	}
-	if room.guest != nil || rooms.users[user] != nil {
+	if room.guest != nil || rooms.users[user.ID] != nil {
 		return nil, nil, http.StatusConflict
 	}
 	peer := newRelayPeer(user)
 	room.guest = peer
-	rooms.users[user] = room
+	rooms.users[user.ID] = room
 	return room, peer, 0
 }
 
@@ -100,7 +116,7 @@ func (rooms *relayRooms) unreserve(room *relayRoom, peer *relayPeer) {
 	defer rooms.mu.Unlock()
 	if rooms.codes[room.code] == room && room.guest == peer {
 		room.guest = nil
-		delete(rooms.users, peer.user)
+		delete(rooms.users, peer.user.ID)
 	}
 }
 
@@ -112,9 +128,9 @@ func (rooms *relayRooms) remove(room *relayRoom) {
 		return
 	}
 	delete(rooms.codes, room.code)
-	delete(rooms.users, room.host.user)
+	delete(rooms.users, room.host.user.ID)
 	if room.guest != nil {
-		delete(rooms.users, room.guest.user)
+		delete(rooms.users, room.guest.user.ID)
 	}
 }
 
@@ -127,12 +143,67 @@ func (rooms *relayRooms) attach(room *relayRoom, peer *relayPeer) {
 	}
 }
 
+func (rooms *relayRooms) list() []relayRoomInfo {
+	rooms.mu.Lock()
+	defer rooms.mu.Unlock()
+	roomsList := make([]relayRoomInfo, 0, len(rooms.codes))
+	for _, room := range rooms.codes {
+		if room.guest != nil || !room.host.attached {
+			continue
+		}
+		select {
+		case <-room.done:
+			continue
+		default:
+		}
+		roomsList = append(roomsList, relayRoomInfo{
+			ID:        room.code,
+			GameID:    room.gameID,
+			GameTitle: room.gameTitle,
+			Host:      room.host.user.Username,
+			CreatedAt: room.createdAt,
+		})
+	}
+	sort.Slice(roomsList, func(i, j int) bool {
+		if roomsList[i].CreatedAt != roomsList[j].CreatedAt {
+			return roomsList[i].CreatedAt > roomsList[j].CreatedAt
+		}
+		return roomsList[i].ID < roomsList[j].ID
+	})
+	return roomsList
+}
+
+func (rooms *relayRooms) listHandler(w http.ResponseWriter, r *http.Request, _ userAccount, _ [32]byte) {
+	writeJSON(w, http.StatusOK, map[string][]relayRoomInfo{"rooms": rooms.list()})
+}
+
+func splitRoomTitle(value string) (string, bool) {
+	title := strings.TrimSpace(value)
+	if title == "" {
+		title = "FC 游戏"
+	}
+	if !utf8.ValidString(title) || utf8.RuneCountInString(title) > 160 {
+		return "", false
+	}
+	return title, true
+}
+
 func (rooms *relayRooms) host(w http.ResponseWriter, r *http.Request, user userAccount, _ [32]byte) {
 	if !websocket.IsWebSocketUpgrade(r) {
 		fail(w, http.StatusUpgradeRequired, "websocket upgrade required")
 		return
 	}
-	room, status := rooms.create(user.ID)
+	gameID := r.URL.Query().Get("gameId")
+	if !romPattern.MatchString(gameID) {
+		fail(w, http.StatusBadRequest, "invalid game ID")
+		return
+	}
+	gameTitle, ok := splitRoomTitle(r.URL.Query().Get("gameTitle"))
+	if !ok {
+		fail(w, http.StatusBadRequest, "invalid game title")
+		return
+	}
+	room, status := rooms.create(user, gameID, gameTitle)
 	if room == nil {
 		fail(w, status, "unable to create relay room")
 		return
@@ -155,7 +226,7 @@ func (rooms *relayRooms) join(w http.ResponseWriter, r *http.Request, user userA
 		fail(w, http.StatusNotFound, "relay room not found")
 		return
 	}
-	room, peer, status := rooms.reserve(code, user.ID)
+	room, peer, status := rooms.reserve(code, user)
 	if peer == nil {
 		fail(w, status, "relay room unavailable")
 		return
@@ -188,12 +259,12 @@ func (rooms *relayRooms) serve(room *relayRoom, peer *relayPeer, conn *websocket
 		}
 		return conn.WriteMessage(kind, body)
 	}
+	rooms.attach(room, peer)
 	if peer == room.host {
 		if err := write(websocket.TextMessage, []byte("room:"+room.code)); err != nil {
 			return
 		}
 	}
-	rooms.attach(room, peer)
 	wait := time.NewTimer(relayWait)
 	defer wait.Stop()
 	ping := time.NewTicker(relayPongWait / 3)

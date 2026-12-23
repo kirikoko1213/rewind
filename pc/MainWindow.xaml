@@ -1,7 +1,7 @@
 <Window x:Class="Rewind.Pc.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Rewind" Width="920" Height="760" MinWidth="620" MinHeight="480"
+        Title="Rewind" Width="980" Height="760" MinWidth="720" MinHeight="560"
         Background="#15191F" Foreground="#EAF0F5" WindowStartupLocation="CenterScreen"
         PreviewKeyDown="OnKeyDown" PreviewKeyUp="OnKeyUp" Deactivated="OnDeactivated">
     <Window.Resources>
@@ -70,19 +70,33 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style TargetType="Button">
+            <Setter Property="Background" Value="#232B35" />
+            <Setter Property="Foreground" Value="#EAF0F5" />
+            <Setter Property="BorderBrush" Value="#3A4654" />
+            <Setter Property="Padding" Value="12,6" />
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Background" Value="#11161C" />
+            <Setter Property="Foreground" Value="#EAF0F5" />
+            <Setter Property="CaretBrush" Value="#EAF0F5" />
+            <Setter Property="BorderBrush" Value="#3A4654" />
+            <Setter Property="Padding" Value="8,6" />
+        </Style>
+        <Style TargetType="PasswordBox">
+            <Setter Property="Background" Value="#11161C" />
+            <Setter Property="Foreground" Value="#EAF0F5" />
+            <Setter Property="BorderBrush" Value="#3A4654" />
+            <Setter Property="Padding" Value="8,6" />
+        </Style>
     </Window.Resources>
     <DockPanel>
-        <Menu DockPanel.Dock="Top">
+        <Menu x:Name="mainMenu" DockPanel.Dock="Top">
             <MenuItem Header="游戏(_G)">
-                <MenuItem Header="打开游戏…" Click="OpenGame" />
+                <MenuItem x:Name="refreshLibraryMenuItem" Header="刷新游戏库" Click="RefreshLibraryMenu" />
+                <MenuItem x:Name="refreshLobbyMenuItem" Header="刷新联机大厅" Click="RefreshLobbyMenu" />
                 <Separator />
                 <MenuItem x:Name="stopMenuItem" Header="退出游戏" Click="StopGame" IsEnabled="False" />
-            </MenuItem>
-            <MenuItem Header="联机(_N)">
-                <MenuItem Header="局域网联机…" Click="OpenLan" />
-                <MenuItem Header="公网联机…" Click="OpenRelay" />
-                <Separator />
-                <MenuItem x:Name="copyCodeMenuItem" Header="复制房间码" Click="CopyRoomCode" IsEnabled="False" />
             </MenuItem>
             <MenuItem Header="存档(_S)">
                 <MenuItem x:Name="saveMenuItem" Header="临时存档" InputGestureText="F5"
@@ -109,20 +123,93 @@
                 <MenuItem x:Name="checkUpdateMenuItem" Header="检查更新" Click="CheckUpdate" />
                 <MenuItem x:Name="installUpdateMenuItem" Header="更新并重启" Click="InstallUpdate"
                           Visibility="Collapsed" />
+                <Separator />
+                <MenuItem x:Name="logoutMenuItem" Header="退出登录" Click="Logout" IsEnabled="False" />
             </MenuItem>
         </Menu>
-        <DockPanel Margin="16,12,16,16">
-            <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
-                <TextBlock x:Name="updateText" Foreground="#AFBAC5" TextWrapping="Wrap" />
-                <TextBlock x:Name="statusText" Text="打开 FC ROM 或 FBNeo 街机 ROM 集即可开始。"
-                           TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,4,0,0" />
-                <TextBlock x:Name="controlsText" Margin="0,6,0,0" Foreground="#AFBAC5" TextWrapping="Wrap" />
-            </StackPanel>
-            <Border Background="#090B0E">
-                <Viewbox StretchDirection="Both">
-                    <Image x:Name="screen" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor" />
-                </Viewbox>
-            </Border>
-        </DockPanel>
+        <StackPanel x:Name="statusBar" DockPanel.Dock="Bottom" Margin="16,8,16,12">
+            <TextBlock x:Name="updateText" Foreground="#AFBAC5" TextWrapping="Wrap" />
+            <TextBlock x:Name="statusText" Text="打开 FC ROM 或 FBNeo 街机 ROM 集即可开始。"
+                       TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,4,0,0" />
+            <TextBlock x:Name="controlsText" Margin="0,6,0,0" Foreground="#AFBAC5" TextWrapping="Wrap" />
+        </StackPanel>
+        <Grid>
+            <Grid x:Name="loginView" Background="#15191F">
+                <Border Width="420" Padding="28" Background="#1B2028" BorderBrush="#2A323D" BorderThickness="1"
+                        CornerRadius="10" HorizontalAlignment="Center" VerticalAlignment="Center">
+                    <StackPanel>
+                        <TextBlock Text="Rewind" FontSize="30" FontWeight="SemiBold" />
+                        <TextBlock x:Name="loginTitle" Text="登录账号" FontSize="16" Margin="0,6,0,18" />
+                        <TextBlock Text="用户名" Foreground="#AFBAC5" />
+                        <TextBox x:Name="loginUsername" MaxLength="32" Margin="0,4,0,12" />
+                        <TextBlock Text="密码" Foreground="#AFBAC5" />
+                        <PasswordBox x:Name="loginPassword" MaxLength="128" Margin="0,4,0,12" />
+                        <StackPanel x:Name="loginConfirmPanel" Visibility="Collapsed">
+                            <TextBlock Text="确认密码" Foreground="#AFBAC5" />
+                            <PasswordBox x:Name="loginConfirm" MaxLength="128" Margin="0,4,0,12" />
+                        </StackPanel>
+                        <TextBlock x:Name="loginError" Foreground="#FF8585" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <Button x:Name="loginButton" Content="登录" Click="SubmitLogin" IsDefault="True"
+                                Padding="14,8" Margin="0,4,0,0" />
+                        <Button x:Name="loginSwitchButton" Content="创建账号" Click="ToggleRegister"
+                                Margin="0,10,0,0" Background="Transparent" BorderThickness="0" Foreground="#FFB44A" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+            <DockPanel x:Name="homeView" Visibility="Collapsed" Margin="16,12,16,0">
+                <DockPanel DockPanel.Dock="Top" Margin="0,0,0,12">
+                    <StackPanel Orientation="Horizontal" DockPanel.Dock="Left">
+                        <Button x:Name="tabLibraryButton" Content="游戏库" Click="ShowLibrary" Margin="0,0,8,0" />
+                        <Button x:Name="tabMyGamesButton" Content="我的游戏" Click="ShowMyGames" Margin="0,0,8,0" />
+                        <Button x:Name="tabLobbyButton" Content="联机大厅" Click="ShowLobby" Margin="0,0,8,0" />
+                    </StackPanel>
+                    <TextBlock x:Name="accountText" Foreground="#AFBAC5" HorizontalAlignment="Right" VerticalAlignment="Center" />
+                </DockPanel>
+                <Grid>
+                    <DockPanel x:Name="libraryPage">
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                            <Button Content="刷新游戏库" Click="RefreshLibraryMenu" DockPanel.Dock="Right" Padding="10,4" />
+                            <TextBlock Text="游戏库" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="libraryList" Margin="0,0,6,0" />
+                        </ScrollViewer>
+                    </DockPanel>
+                    <DockPanel x:Name="myGamesPage" Visibility="Collapsed">
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                            <TextBlock Text="我的游戏" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="myGamesList" Margin="0,0,6,0" />
+                        </ScrollViewer>
+                    </DockPanel>
+                    <DockPanel x:Name="lobbyPage" Visibility="Collapsed">
+                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+                            <Button Content="刷新大厅" Click="RefreshLobbyMenu" DockPanel.Dock="Right" Padding="10,4" />
+                            <TextBlock Text="联机大厅" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" />
+                        </DockPanel>
+                        <Border x:Name="lobbyCurrentPanel" Background="#1B2028" BorderBrush="#3A4654" BorderThickness="1"
+                                CornerRadius="8" Padding="14,10" Margin="0,0,0,10" Visibility="Collapsed">
+                            <DockPanel>
+                                <Button Content="取消" Click="CancelLobby" DockPanel.Dock="Right" Padding="10,4"
+                                        VerticalAlignment="Center" Margin="12,0,0,0" />
+                                <TextBlock x:Name="lobbyCurrentText" TextWrapping="Wrap" VerticalAlignment="Center" />
+                            </DockPanel>
+                        </Border>
+                        <TextBlock x:Name="lobbyErrorText" Foreground="#FF8585" TextWrapping="Wrap" Margin="0,0,0,8" />
+                        <ScrollViewer VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="lobbyList" Margin="0,0,6,0" />
+                        </ScrollViewer>
+                    </DockPanel>
+                </Grid>
+            </DockPanel>
+            <DockPanel x:Name="gameView" Visibility="Collapsed" Margin="16,12,16,0">
+                <Border Background="#090B0E">
+                    <Viewbox StretchDirection="Both">
+                        <Image x:Name="screen" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                    </Viewbox>
+                </Border>
+            </DockPanel>
+        </Grid>
     </DockPanel>
 </Window>

@@ -19,6 +19,7 @@ param(
     [string]$OssUtil = 'ossutil',
     [string]$ReleaseDirectory,
     [string]$ReleaseNotes,
+    [string]$CloudUrl,
     [string]$Compiler = 'zig;cc;-target;x86_64-windows-gnu',
     [string]$CMake = 'cmake',
     [string]$Ninja = 'ninja',
@@ -133,6 +134,7 @@ $Prefix = $Prefix ? $Prefix : ((Get-Setting 'REWIND_OSS_PREFIX') ?? 'rewind/wind
 $OssProfile = $OssProfile ? $OssProfile : (Get-Setting 'REWIND_OSS_PROFILE')
 $OssEndpoint = $OssEndpoint ? $OssEndpoint : (Get-Setting 'REWIND_OSS_ENDPOINT')
 $UpdateUrl = $UpdateUrl ? $UpdateUrl : (Get-Setting 'REWIND_UPDATE_URL')
+$CloudUrl = $CloudUrl ? $CloudUrl : (Get-Setting 'REWIND_CLOUD_BASE_URL')
 $Prefix = $Prefix.Trim('/')
 if ($Prefix -notmatch '^[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*$') { throw 'Invalid OSS object prefix.' }
 
@@ -155,6 +157,9 @@ if (!$StageOnly) {
     if (!$UpdateUrl) { $UpdateUrl = "http://$Bucket.oss-$Region.aliyuncs.com/$Prefix/" }
 }
 if (!$UpdateUrl -and $StageOnly) { $UpdateUrl = 'http://127.0.0.1:18767/' }
+if (!$CloudUrl -or $CloudUrl -notmatch '^https?://[a-zA-Z0-9.-]+(?::[0-9]+)?/?(?:[a-zA-Z0-9._/-]*)?$') {
+    throw 'Provide REWIND_CLOUD_BASE_URL (or -CloudUrl) as the absolute HTTP base URL of the Rewind backend.'
+}
 $feed = $null
 if ($UpdateUrl -notmatch '^http://[a-zA-Z0-9.-]+(?::[0-9]+)?(?:/[a-zA-Z0-9._/-]*)?$' -or
     ![uri]::TryCreate($UpdateUrl.TrimEnd('/') + '/', [UriKind]::Absolute, [ref]$feed)) {
@@ -192,7 +197,7 @@ try {
     $build = @{
         SdlDirectory = $SdlDirectory; Compiler = $Compiler; CMake = $CMake; Ninja = $Ninja; Dotnet = $Dotnet; Vpk = $Vpk
         ReleaseVersion = $Version; ReleaseDirectory = $stage; ReleaseNotes = $ReleaseNotes
-        UpdateUrl = $feed.AbsoluteUri; UpdatePublicKey = $publicKey
+        UpdateUrl = $feed.AbsoluteUri; UpdatePublicKey = $publicKey; CloudUrl = $CloudUrl
     }
     if (!(Test-Path -LiteralPath (Join-Path $stage $indexName))) {
         if (!(Test-Path -LiteralPath (Join-Path $stage 'releases.win-x64.json'))) {

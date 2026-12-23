@@ -30,7 +30,9 @@ internal sealed class RelayLink : GameLink
 
     public static RelayLink Open(RelayRoom room, Action<string> showCode, CancellationToken token)
     {
-        var path = room.Host ? "v1/netplay/host" : $"v1/netplay/rooms/{room.Code}";
+        var path = room.Host
+            ? $"v1/netplay/host?gameId={Uri.EscapeDataString(room.GameId)}&gameTitle={Uri.EscapeDataString(room.GameTitle)}"
+            : $"v1/netplay/rooms/{room.Code}";
         var http = new Uri(room.Account.Server, path);
         var endpoint = new UriBuilder(http) { Scheme = http.Scheme == "https" ? "wss" : "ws", Port = http.Port }.Uri;
         var socket = new ClientWebSocket();
@@ -58,13 +60,15 @@ internal sealed class RelayLink : GameLink
         {
             var status = socket.HttpStatusCode;
             socket.Dispose();
+            if (status == HttpStatusCode.Unauthorized)
+                throw new CloudAuthException("账号会话已失效，请重新登录。");
             var message = status switch
             {
-                HttpStatusCode.Unauthorized => "账号会话已失效，请重新登录。",
-                HttpStatusCode.NotFound when room.Host => "此后端未提供中继，请检查地址或更新 Rewind 后端。",
-                HttpStatusCode.NotFound => "房间不存在或已关闭。请检查房间码和后端地址。",
-                HttpStatusCode.Conflict => "房间已满，或该账号已在一个房间中。双方需使用不同账号。",
-                HttpStatusCode.ServiceUnavailable => "中继服务器已满，请稍后重试。",
+                HttpStatusCode.BadRequest => "房间信息无效，请刷新游戏库后重试。",
+                HttpStatusCode.NotFound when room.Host => "此后端未提供联机大厅，请更新 Rewind 后端。",
+                HttpStatusCode.NotFound => "房间不存在或已关闭，请刷新联机大厅。",
+                HttpStatusCode.Conflict => "房间已满，或该账号已在一个房间中。",
+                 HttpStatusCode.ServiceUnavailable => "中继服务器已满，请稍后重试。",
                 _ => "无法连接中继。请检查服务器地址和 WebSocket 代理配置。",
             };
             throw new IOException(message, error);
