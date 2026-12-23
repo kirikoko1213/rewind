@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -20,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
@@ -46,7 +48,7 @@ private val KeyOutline = Color.White.copy(alpha = .46f)
 private val KeyLabel = Color(0xfff4eee2)
 private val SettingsRailWidth = 64.dp
 
-internal enum class PlayerSettings { Menu, FastForward, Turbo }
+internal enum class PlayerSettings { Menu, Display, FastForward, Turbo }
 
 private data class KeyBounds(val x: Float, val y: Float, val width: Float, val height: Float) {
     fun modifier() = Modifier.absoluteOffset(x.dp, y.dp).size(width.dp, height.dp)
@@ -80,32 +82,42 @@ private data class ControlViewport(val width: Float, val height: Float) {
 internal fun LandscapePlayer(
     emulator: Emulator, layout: ControlLayout, editing: Boolean,
     settings: PlayerSettings?, showSettings: (PlayerSettings?) -> Unit,
+    displayMode: DisplayMode, changeDisplayMode: (DisplayMode) -> Unit,
     fastForwardFrames: Int, turbo: Int,
     saves: () -> Unit, cheats: () -> Unit, restart: () -> Unit, leave: () -> Unit, edit: () -> Unit, discard: () -> Unit,
     update: (TouchKey, (KeyPlacement) -> KeyPlacement) -> Unit, saveLayout: () -> Unit,
 ) {
-    BoxWithConstraints(
-        Modifier.fillMaxSize().background(Color.Black)
-            .windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.mandatorySystemGestures)),
-    ) {
-        val gameWidth = (maxWidth - SettingsRailWidth).coerceAtLeast(0.dp)
-        val viewport = ControlViewport(gameWidth.value, maxHeight.value)
-        Box(Modifier.align(AbsoluteAlignment.TopLeft).width(gameWidth).fillMaxHeight()) {
-            GameSurface(emulator)
-            if (editing) {
-                ControlEditor(layout, viewport, update, discard, saveLayout)
+    BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+        GameSurface(emulator, displayMode)
+        BoxWithConstraints(
+            Modifier.fillMaxSize().windowInsetsPadding(
+                WindowInsets.displayCutout.union(WindowInsets.mandatorySystemGestures),
+            ),
+        ) {
+            val gameWidth = (maxWidth - SettingsRailWidth).coerceAtLeast(0.dp)
+            val viewport = ControlViewport(gameWidth.value, maxHeight.value)
+            Box(Modifier.align(AbsoluteAlignment.TopLeft).width(gameWidth).fillMaxHeight()) {
+                if (editing) {
+                    ControlEditor(layout, viewport, update, discard, saveLayout)
+                }
             }
-        }
-        if (!editing) {
-            GameControls(emulator, viewport, layout) {
-                Box(
-                    Modifier.align(AbsoluteAlignment.TopRight).width(SettingsRailWidth).padding(top = 8.dp),
-                    contentAlignment = Alignment.TopCenter,
-                ) {
-                    GameSettingsMenu(settings, showSettings, fastForwardFrames, turbo, edit, cheats, saves, restart, leave)
+            if (!editing) {
+                GameControls(emulator, viewport, layout) {
+                    Box(
+                        Modifier.align(AbsoluteAlignment.TopRight).width(SettingsRailWidth).padding(top = 8.dp),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        GameSettingsMenu(
+                            settings, showSettings, displayMode, fastForwardFrames, turbo,
+                            edit, cheats, saves, restart, leave,
+                        )
+                    }
                 }
             }
         }
+    }
+    if (settings == PlayerSettings.Display) {
+        DisplayModeDialog(displayMode, changeDisplayMode, close = { showSettings(null) })
     }
 }
 
@@ -129,6 +141,7 @@ internal fun PlayerRateDialog(
 @Composable
 private fun GameSettingsMenu(
     settings: PlayerSettings?, showSettings: (PlayerSettings?) -> Unit,
+    displayMode: DisplayMode,
     fastForwardFrames: Int, turbo: Int, edit: () -> Unit, cheats: () -> Unit, saves: () -> Unit,
     restart: () -> Unit, leave: () -> Unit,
 ) {
@@ -166,6 +179,11 @@ private fun GameSettingsMenu(
             )
             DropdownMenuItem(text = { Text("自定义键位") }, onClick = { choose(edit) })
             DropdownMenuItem(
+                text = { Text("画面显示") },
+                trailingIcon = { Text(displayMode.label, color = colors.primary) },
+                onClick = { showSettings(PlayerSettings.Display) },
+            )
+            DropdownMenuItem(
                 text = { Text("快进帧数") },
                 trailingIcon = { Text("${fastForwardFrames} 帧", color = colors.primary) },
                 onClick = { showSettings(PlayerSettings.FastForward) },
@@ -185,6 +203,37 @@ private fun GameSettingsMenu(
             }
         }
     }
+}
+
+@Composable
+private fun DisplayModeDialog(mode: DisplayMode, change: (DisplayMode) -> Unit, close: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("画面显示") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                DisplayMode.entries.forEach { option ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .selectable(selected = option == mode, role = Role.RadioButton, onClick = { change(option) })
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = option == mode, onClick = null)
+                        Column(Modifier.padding(start = 10.dp)) {
+                            Text(option.label, style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                option.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = close) { Text("完成") } },
+    )
 }
 
 @Composable
@@ -264,9 +313,10 @@ private fun FastForwardFace(pressed: Boolean, modifier: Modifier) {
 }
 
 @Composable
-private fun GameSurface(emulator: Emulator) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        AndroidView(modifier = Modifier.aspectRatio(emulator.videoAspectRatio.toFloat()), factory = { context ->
+private fun GameSurface(emulator: Emulator, mode: DisplayMode) {
+    BoxWithConstraints(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
+        val size = gameSurfaceSize(maxWidth.value, maxHeight.value, emulator.videoAspectRatio.toFloat(), mode)
+        AndroidView(modifier = Modifier.requiredSize(size.width.dp, size.height.dp), factory = { context ->
             SurfaceView(context).apply {
                 // Submit native-sized buffers and let the compositor scale them to the view.
                 holder.setFixedSize(FrameWidth, FrameHeight)
