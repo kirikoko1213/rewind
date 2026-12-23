@@ -39,7 +39,7 @@ internal fun AppUpdatePrompt(manualCheck: Int, canShow: Boolean, notify: (String
     var feedback by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(manualCheck) {
-        val result = withContext(Dispatchers.IO) { runCatching { AppUpdates.check() } }
+        val result = withContext(Dispatchers.IO) { runCatching { AppUpdates.check(context) } }
         result.onSuccess { available ->
             if (release != available) {
                 release = available

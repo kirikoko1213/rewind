@@ -15,4 +15,4 @@ fi
 : "${REWIND_CLOUD_BASE_URL:?请在 android/release.env 配置游戏后端地址}"
 
 ./gradlew :app:assembleRelease "$@"
-printf '正式版 APK 位于 android/app/build/outputs/apk/release/app-release.apk\n'
+printf '正式版 APK 位于 %s/outputs/apk/release/app-release.apk\n' "${REWIND_ANDROID_BUILD_DIRECTORY:-android/app/build}"

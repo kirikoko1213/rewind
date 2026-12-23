@@ -9,6 +9,7 @@ backend/data/
 backend/.env
 deploy/.env
 android/release.env
+android/.published-release.properties
 *.jks
 *.keystore
 .cxx/

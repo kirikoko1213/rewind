@@ -1,4 +1,5 @@
 import java.net.URI
+import java.util.Properties
 
 plugins {
     id("com.android.application")
@@ -9,19 +10,33 @@ plugins {
 val coreCommit = rootProject.file("../native/fceumm.commit").readText().trim()
 require(coreCommit.matches(Regex("[0-9a-f]{40}")))
 
-val updateServer = providers.environmentVariable("REWIND_UPDATE_BASE_URL")
-    .orElse("http://123.57.3.96:10107").get().trim().trimEnd('/')
+val updateServer = providers.environmentVariable("REWIND_ANDROID_UPDATE_BASE_URL")
+    .orElse("http://oss-kr-rewind.kinokoko.online/android").get().trim().trimEnd('/')
 val updateUri = URI(updateServer)
 require(updateUri.scheme in setOf("http", "https") && updateUri.host != null &&
-    updateUri.rawPath.isEmpty() && updateUri.rawUserInfo == null &&
+    updateUri.rawPath == "/android" && updateUri.rawUserInfo == null &&
     updateUri.rawQuery == null && updateUri.rawFragment == null) {
-    "REWIND_UPDATE_BASE_URL 必须填写 kr-stack 的 HTTP 或 HTTPS 服务根地址"
+    "REWIND_ANDROID_UPDATE_BASE_URL 必须指向 HTTP 或 HTTPS 的 /android 更新目录"
 }
-val releaseVersionCode = providers.environmentVariable("REWIND_ANDROID_VERSION_CODE").map {
-    requireNotNull(it.toIntOrNull()?.takeIf { code -> code > 0 }) { "REWIND_ANDROID_VERSION_CODE 必须是正整数" }
+val publishedVersion = Properties().apply {
+    val versionFile = rootProject.layout.projectDirectory.file(".published-release.properties")
+    load(providers.fileContents(versionFile).asText.orElse("").get().reader())
 }
-val releaseVersionName = providers.environmentVariable("REWIND_ANDROID_VERSION_NAME")
+fun versionCode(value: String) = requireNotNull(value.toIntOrNull()?.takeIf { it in 1..2_100_000_000 }) {
+    "Android 版本号必须为 1 到 2100000000 的整数"
+}
+val configuredCode = providers.environmentVariable("REWIND_ANDROID_VERSION_CODE").orElse("10").map(::versionCode).get()
+val configuredName = providers.environmentVariable("REWIND_ANDROID_VERSION_NAME").orElse("0.10.0").get()
+val publishedCode = publishedVersion.getProperty("versionCode")?.let(::versionCode) ?: 0
+val releaseVersionCode = providers.gradleProperty("rewindVersionCode").map(::versionCode)
+    .orElse(maxOf(configuredCode, publishedCode))
+val releaseVersionName = providers.gradleProperty("rewindVersionName").orElse(
+    if (publishedCode > configuredCode) publishedVersion.getProperty("versionName") else configuredName,
+)
 val releaseKeystore = providers.environmentVariable("REWIND_ANDROID_KEYSTORE").orNull
+providers.environmentVariable("REWIND_ANDROID_BUILD_DIRECTORY").orNull?.let {
+    layout.buildDirectory.set(file(it))
+}
 val cloudServer = providers.environmentVariable("REWIND_CLOUD_BASE_URL").orNull
     ?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }?.let { configured ->
         val uri = URI(configured)

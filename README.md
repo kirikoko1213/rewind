@@ -34,7 +34,7 @@ cd android
 | 版本 | 安装包名 | 更新方式 |
 | --- | --- | --- |
 | 测试版 `assembleDebug` | `dev.gamesimulation.fc` | 使用原测试包签名覆盖安装 |
-| 正式版 `assembleRelease` | `dev.gamesimulation.fc.release` | 在 kr-stack 的 `rewind-android` 通道检查更新 |
+| 正式版 `assembleRelease` | `dev.gamesimulation.fc.release` | 从 Rewind OSS 检查和下载更新 |
 
 两版可同时安装。游戏后端地址在构建 APK 时固定。首次打开应用时注册或登录，登录后进入游戏库。
 两版在同一个游戏后端登录同一个账号时，可以通过云端记录恢复存档。
@@ -50,20 +50,33 @@ keytool -genkeypair -keystore "$HOME/rewind-android-release.p12" -storetype PKCS
   -alias fc-release -keyalg RSA -keysize 2048 -validity 10000
 ```
 
-把 [签名模板](android/release.env.example) 复制到 `android/release.env`，填写签名文件、密码和版本。
+把 [签名模板](android/release.env.example) 复制到 `android/release.env`，填写签名文件、密码和基准版本。
 `REWIND_CLOUD_BASE_URL` 必填，填写游戏后端地址，例如 `http://服务器IP:18766`。
 签名文件路径相对于 `android/`，也可以填绝对路径。使用上述 PKCS12 文件时，两个密码字段填写同一个密码。
-`REWIND_UPDATE_BASE_URL` 默认指向现有 kr-stack 服务，也可在构建时改为其他服务根地址。
-
 ```sh
 ./android/build-release.sh
 ```
 
-构建产物为 `android/app/build/outputs/apk/release/app-release.apk`。在 kr-stack Web 的
-「个人空间 → 应用升级 → 发布版本」中上传该 APK，应用标识填写 `rewind-android`，
-数字版本和展示版本分别填写构建时的 `REWIND_ANDROID_VERSION_CODE` 和 `REWIND_ANDROID_VERSION_NAME`。
-发布新版本时递增数字版本。正式版启动时会检查更新，也可以在「云端设置」中手动检查。
-下载后，客户端校验包大小、摘要、应用包名、版本号和签名，再由系统安装器安装。
+### 发布安卓更新到 OSS
+
+把 [OSS 凭据模板](android/oss.env.example) 复制到仓库根目录的 `oss.env` 并填入凭据。
+默认使用 `kr-rewind` Bucket 和 `oss-kr-rewind.kinokoko.online`，其 CNAME 指向 `kr-rewind.cn-beijing.taihangrda.cn`。
+发布脚本使用 Go 1.24 和现有的 Android 构建环境。
+
+```sh
+./android/publish-release.sh --notes '填写这次更新的内容'
+```
+
+脚本以 OSS 已发版本和本地基准版本中较新的版本为起点，自动递增数字版本和展示版本的末位。
+脚本先上传 APK 并通过自定义域名验证下载内容，最后上传签名清单 `android/latest.json`。
+APK 与清单需要允许匿名读取。发布凭据需要读取 Bucket 版本控制状态、读写更新对象和删除发布锁。
+发布锁依赖 OSS 在未启用版本控制时的同名对象防覆盖功能。进程被强制终止后，
+确认没有发布任务运行，再从 Bucket 删除遗留的 `android/.publish-lock`。
+成功发布后，本机直接构建和 USB 安装会沿用已发布版本号。
+
+新版正式版启动时或通过「设置 → 检查更新」读取 OSS 清单。APP 验证清单签名、APK 大小和摘要，
+再校验安装包名、版本及签名，最后交给系统安装器。已安装的 kr-stack 旧版需要先用
+`./android/install-phone.sh` 覆盖安装一次，才能切换到 OSS 更新。
 
 ## 启动云端游戏库和存档服务
 

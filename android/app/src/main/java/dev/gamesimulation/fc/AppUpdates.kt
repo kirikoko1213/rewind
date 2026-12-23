@@ -8,6 +8,7 @@ import android.content.pm.Signature
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Base64
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
 import kotlinx.coroutines.currentCoroutineContext
@@ -17,12 +18,11 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URI
 import java.security.MessageDigest
+import java.security.cert.CertificateFactory
 
-private const val UpdateAppKey = "rewind-android"
-private const val UpdateDownloadHost = "oss.kinokoko.online"
 private const val MaxApkBytes = 512L * 1024 * 1024
-private val DownloadPath = Regex("/service/updates/download/[a-z0-9][a-z0-9._~-]*")
 private val ApkDigest = Regex("[a-f0-9]{64}")
+private val NumericVersion = Regex("(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})\\.(0|[1-9][0-9]{0,8})")
 
 internal data class AppRelease(
     val code: Int,
@@ -30,26 +30,45 @@ internal data class AppRelease(
     val notes: String,
     val size: Long,
     val sha256: String,
-    val downloadPath: String,
 )
 
 internal object AppUpdates {
     val enabled: Boolean get() = BuildConfig.UPDATE_BASE_URL.isNotEmpty()
 
-    fun check(): AppRelease? {
-        val url = URI("${BuildConfig.UPDATE_BASE_URL}/service/updates/check?appKey=$UpdateAppKey&versionCode=${BuildConfig.VERSION_CODE}")
+    fun check(context: Context): AppRelease? {
+        val url = URI("${BuildConfig.UPDATE_BASE_URL}/latest.json")
         return response(url, "application/json") { connection ->
+            if (connection.responseCode == 404) return@response null
             check(connection.responseCode == 200)
-            val result = JSONObject(connection.inputStream.use { it.readLimited(128 * 1024) }.toString(Charsets.UTF_8))
-            check(result.get("hasUpdate") is Boolean)
-            if (!result.getBoolean("hasUpdate")) return@response null
+            val envelope = JSONObject(connection.inputStream.use { it.readLimited(32 * 1024) }.toString(Charsets.UTF_8))
+            val payload = Base64.decode(envelope.getString("payload"), Base64.NO_WRAP)
+            val signature = Base64.decode(envelope.getString("signature"), Base64.NO_WRAP)
+            check(verifyManifest(context, payload, signature)) { "更新清单签名无效" }
+            val result = JSONObject(payload.toString(Charsets.UTF_8))
             val code = result.getInt("versionCode")
             val size = result.getLong("size")
             val digest = result.getString("sha256")
-            val path = result.getString("downloadUrl")
-            check(result.getString("appKey") == UpdateAppKey && code > BuildConfig.VERSION_CODE)
-            check(size in 1..MaxApkBytes && ApkDigest.matches(digest) && DownloadPath.matches(path))
-            AppRelease(code, result.getString("versionName"), result.optString("notes"), size, digest, path)
+            val version = result.getString("versionName")
+            check(result.getInt("schema") == 1 && result.getString("packageName") == context.packageName)
+            check(code in 1..2_100_000_000 && size in 1..MaxApkBytes && ApkDigest.matches(digest) && NumericVersion.matches(version))
+            if (code <= BuildConfig.VERSION_CODE) return@response null
+            AppRelease(code, version, result.optString("notes"), size, digest)
+        }
+    }
+
+    private fun verifyManifest(context: Context, payload: ByteArray, signature: ByteArray): Boolean {
+        val certificateFactory = CertificateFactory.getInstance("X.509")
+        return signers(installedPackage(context)).any { signer ->
+            val key = certificateFactory.generateCertificate(signer.toByteArray().inputStream()).publicKey
+            val algorithm = when (key.algorithm) {
+                "RSA" -> "SHA256withRSA"
+                "EC" -> "SHA256withECDSA"
+                else -> return@any false
+            }
+            java.security.Signature.getInstance(algorithm).apply {
+                initVerify(key)
+                update(payload)
+            }.verify(signature)
         }
     }
 
@@ -59,25 +78,11 @@ internal object AppUpdates {
         val temporary = File.createTempFile("download-", ".apk", directory)
         val apk = File(directory, "update.apk")
         try {
-            val downloadUrl = URI(BuildConfig.UPDATE_BASE_URL + release.downloadPath)
+            val downloadUrl = URI("${BuildConfig.UPDATE_BASE_URL}/packages/${release.code}-${release.sha256}.apk")
             response(downloadUrl, "application/vnd.android.package-archive") { connection ->
-                when (connection.responseCode) {
-                    200 -> saveApk(connection, temporary, release)
-                    302 -> {
-                        val location = URI(checkNotNull(connection.getHeaderField("Location")))
-                        val defaultPort = if (location.scheme == "https") 443 else 80
-                        check(location.scheme in setOf("http", "https") &&
-                            location.host.equals(UpdateDownloadHost, ignoreCase = true) &&
-                            location.port in setOf(-1, defaultPort) && location.rawUserInfo == null &&
-                            location.rawFragment == null)
-                        response(location, "application/vnd.android.package-archive") { redirected ->
-                            saveApk(redirected, temporary, release)
-                        }
-                    }
-                    else -> error("安装包下载失败")
-                }
+                saveApk(connection, temporary, release)
             }
-            verifyPackage(context, temporary, release.code)
+            verifyPackage(context, temporary, release)
             currentCoroutineContext().ensureActive()
             check(temporary.renameTo(apk))
             return apk
@@ -121,15 +126,21 @@ internal object AppUpdates {
     }
 
     @Suppress("DEPRECATION")
-    private fun verifyPackage(context: Context, apk: File, expectedVersion: Int) {
+    private fun verifyPackage(context: Context, apk: File, release: AppRelease) {
         val manager = context.packageManager
         val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
         val candidate = checkNotNull(manager.getPackageArchiveInfo(apk.absolutePath, flags))
-        val installed = manager.getPackageInfo(context.packageName, flags)
-        val expectedSigners = signers(installed)
+        val expectedSigners = signers(installedPackage(context))
         check(candidate.packageName == context.packageName &&
-            PackageInfoCompat.getLongVersionCode(candidate) == expectedVersion.toLong() &&
+            PackageInfoCompat.getLongVersionCode(candidate) == release.code.toLong() &&
+            candidate.versionName == release.version &&
             expectedSigners.isNotEmpty() && signers(candidate) == expectedSigners) { "安装包身份验证失败" }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun installedPackage(context: Context): PackageInfo {
+        val flags = if (Build.VERSION.SDK_INT >= 28) PackageManager.GET_SIGNING_CERTIFICATES else PackageManager.GET_SIGNATURES
+        return context.packageManager.getPackageInfo(context.packageName, flags)
     }
 
     @Suppress("DEPRECATION")
@@ -144,6 +155,10 @@ internal object AppUpdates {
             connection.connectTimeout = 5_000
             connection.readTimeout = if (accept == "application/json") 10_000 else 30_000
             connection.setRequestProperty("Accept", accept)
+            if (accept == "application/json") {
+                connection.useCaches = false
+                connection.setRequestProperty("Cache-Control", "no-cache")
+            }
             return read(connection)
         } finally {
             connection.disconnect()
