@@ -27,6 +27,7 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
 
     public string Status => status;
     public bool IsOnline => room is not null;
+    public event Action? FrameAvailable;
     public Task Start() => execution = Task.Factory.StartNew(
         Run, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
@@ -206,13 +207,18 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
             return count;
         }
 
+        int rendered;
+        bool ready;
         lock (frameLock)
         {
-            var count = core.Step(first, second, pixels, samples, out frame);
+            rendered = core.Step(first, second, pixels, samples, out frame);
             EnsureRunning(frame);
-            frameReady = frame.Width > 0 && frame.Height > 0;
-            return count;
+            ready = frame.Width > 0 && frame.Height > 0;
+            frameReady = ready;
         }
+        if (ready)
+            FrameAvailable?.Invoke();
+        return rendered;
     }
 
     private static void EnsureRunning(EmulatorCore.FrameInfo frame)

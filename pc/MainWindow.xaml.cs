@@ -21,6 +21,7 @@ public partial class MainWindow : Window
     private PlayerSession? session;
     private OnlineAccount? account;
     private WriteableBitmap? bitmap;
+    private int presentPending;
     private readonly string idleStatus;
 
     public MainWindow()
@@ -57,6 +58,7 @@ public partial class MainWindow : Window
         ApplyProfile();
         var running = new PlayerSession(game.FilePath, enableAudio, room, link, game.Title);
         session = running;
+        running.FrameAvailable += OnFrameAvailable;
         RefreshUpdateButton();
         stopMenuItem.IsEnabled = true;
         logoutMenuItem.IsEnabled = false;
@@ -84,18 +86,41 @@ public partial class MainWindow : Window
         if (IsActive)
             padButtons = gamepads?.Poll() ?? (0, 0);
         UpdateInput();
-        if (session.Present(ref bitmap, out var aspectRatio, out var rotation) && bitmap is not null)
+        if (statusText.Text != session.Status)
+            statusText.Text = session.Status;
+    }
+
+    private void OnFrameAvailable()
+    {
+        if (windowClosed || Interlocked.Exchange(ref presentPending, 1) != 0)
+            return;
+        try
+        {
+            Dispatcher.BeginInvoke(PresentFrame);
+        }
+        catch (InvalidOperationException)
+        {
+            Interlocked.Exchange(ref presentPending, 0);
+        }
+    }
+
+    private void PresentFrame()
+    {
+        Interlocked.Exchange(ref presentPending, 0);
+        if (session is not { } current)
+            return;
+        if (current.Present(ref bitmap, out var aspectRatio, out var rotation) && bitmap is not null)
         {
             screen.Width = bitmap.PixelHeight * aspectRatio;
             screen.Height = bitmap.PixelHeight;
             if (screen.LayoutTransform is not RotateTransform transform || transform.Angle != -90 * rotation)
                 screen.LayoutTransform = new RotateTransform(-90 * rotation);
-            if (screen.Source != bitmap)
+            if (!ReferenceEquals(screen.Source, bitmap))
                 screen.Source = bitmap;
-            saveMenuItem.IsEnabled = loadMenuItem.IsEnabled = !session.IsOnline;
+            saveMenuItem.IsEnabled = loadMenuItem.IsEnabled = !current.IsOnline;
         }
-        if (statusText.Text != session.Status)
-            statusText.Text = session.Status;
+        if (statusText.Text != current.Status)
+            statusText.Text = current.Status;
     }
 
     private void CaptureState(object sender, RoutedEventArgs args) =>
@@ -218,6 +243,8 @@ public partial class MainWindow : Window
     {
         var previous = session;
         session = null;
+        previous?.FrameAvailable -= OnFrameAvailable;
+        Interlocked.Exchange(ref presentPending, 0);
         RefreshUpdateButton();
         previous?.Dispose();
         pressed.Clear();
