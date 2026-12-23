@@ -350,32 +350,67 @@ public partial class MainWindow
         download.CancelAfter(TimeSpan.FromMinutes(2));
         try
         {
-            var data = await current.DownloadRom(entry, download.Token);
+            var data = await current.DownloadRom(entry, download.Token).ConfigureAwait(false);
             if (windowClosed || account != current)
                 return;
             gameStore.Install(entry, data);
-            downloadError = null;
-            statusText.Text = $"已下载「{entry.Title}」到「我的游戏」";
-            RefreshMyGamesView();
-        }
-        catch (Exception error) when (IsCloudError(error))
-        {
-            if (HandleCloudError(error))
-                return;
-            if (!windowClosed && account == current)
+            RunOnUi(() =>
             {
-                downloadError = error is OperationCanceledException && download.IsCancellationRequested
-                    && !lifetime.IsCancellationRequested
-                    ? "下载超时，请检查网络后重试。"
-                    : error is OperationCanceledException ? "下载已取消。" : error.Message;
-                statusText.Text = downloadError;
+                if (windowClosed || account != current)
+                    return;
+                downloadError = null;
+                statusText.Text = $"已下载「{entry.Title}」到「我的游戏」";
+                RefreshMyGamesView();
+            });
+        }
+        catch (Exception error) when (error is not OutOfMemoryException)
+        {
+            if (error is CloudAuthException auth)
+            {
+                RunOnUi(() => HandleCloudAuthExpired(auth.Message));
+                return;
             }
+            var message = error is OperationCanceledException && download.IsCancellationRequested
+                && !lifetime.IsCancellationRequested
+                ? "下载超时，请检查网络后重试。"
+                : error is OperationCanceledException ? "下载已取消。" : $"下载失败：{error.Message}";
+            RunOnUi(() =>
+            {
+                if (windowClosed || account != current)
+                    return;
+                downloadError = message;
+                statusText.Text = message;
+            });
         }
         finally
         {
-            downloadingId = null;
-            if (!windowClosed && account == current)
-                RebuildLibrary();
+            RunOnUi(() =>
+            {
+                downloadingId = null;
+                if (!windowClosed && account == current && session is null)
+                    RebuildLibrary();
+            });
+        }
+    }
+
+    private void RunOnUi(Action action)
+    {
+        if (windowClosed || Dispatcher.HasShutdownStarted || Dispatcher.HasShutdownFinished)
+            return;
+        if (Dispatcher.CheckAccess())
+        {
+            action();
+            return;
+        }
+        try
+        {
+            Dispatcher.Invoke(action);
+        }
+        catch (TaskCanceledException)
+        {
+        }
+        catch (InvalidOperationException)
+        {
         }
     }
 

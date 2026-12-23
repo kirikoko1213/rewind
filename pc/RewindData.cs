@@ -5,10 +5,44 @@ namespace Rewind.Pc;
 
 internal static class RewindData
 {
-    public static string DirectoryPath { get; } = Environment.GetEnvironmentVariable("REWIND_DATA_DIR") is { Length: > 0 } path
-        && Path.IsPathFullyQualified(path)
-        ? Path.GetFullPath(path)
-        : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Rewind");
+    public static string DirectoryPath { get; } = ResolveDirectory();
+
+    private static string ResolveDirectory()
+    {
+        if (Environment.GetEnvironmentVariable("REWIND_DATA_DIR") is { Length: > 0 } path
+            && Path.IsPathFullyQualified(path))
+            return Path.GetFullPath(path);
+
+        var preferred = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Rewind");
+        foreach (var candidate in new[]
+        {
+            preferred,
+            Path.Combine(AppContext.BaseDirectory, "data"),
+            Path.Combine(Path.GetTempPath(), "Rewind"),
+        })
+        {
+            if (IsWritable(candidate))
+                return candidate;
+        }
+        return preferred;
+    }
+
+    private static bool IsWritable(string directory)
+    {
+        try
+        {
+            Directory.CreateDirectory(directory);
+            var probe = Path.Combine(directory, ".write-" + Guid.NewGuid().ToString("N"));
+            File.WriteAllText(probe, "");
+            File.Delete(probe);
+            return true;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException
+            or System.Security.SecurityException or NotSupportedException or ArgumentException)
+        {
+            return false;
+        }
+    }
 
     private static string SettingsPath => Path.Combine(DirectoryPath, "window.json");
     private static string KeyBindingsPath => Path.Combine(DirectoryPath, "keybindings.json");
