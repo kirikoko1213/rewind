@@ -32,6 +32,17 @@ static bool environment(unsigned cmd, void *data) {
             variable->value = strcmp(variable->key, "fceumm_palette") == 0 ? "default" : NULL;
             return variable->value != NULL;
         }
+#else
+        case RETRO_ENVIRONMENT_GET_VARIABLE: {
+            struct retro_variable *variable = data;
+            if (strcmp(variable->key, "fceumm_turbo_enable") == 0)
+                variable->value = "Both";
+            else if (strcmp(variable->key, "fceumm_turbo_delay") == 0)
+                variable->value = "3";
+            else
+                variable->value = NULL;
+            return variable->value != NULL;
+        }
 #endif
         case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
             *(bool *)data = false;

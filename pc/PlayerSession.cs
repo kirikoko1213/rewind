@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -90,20 +91,17 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
             playing = $"{playing} · 联机 {room.PlayerLabel}";
         status = playing;
 
-        var clock = Stopwatch.StartNew();
         var frameTicks = Stopwatch.Frequency / video.Fps;
         var nextFrame = 0.0;
         byte[]? quickState = null;
-        while (!stop.IsCancellationRequested)
+        var token = stop.Token;
+        using var frameTimer = new FrameTimer();
+        while (!token.IsCancellationRequested)
         {
-            var now = clock.ElapsedTicks;
+            var now = Stopwatch.GetTimestamp();
             if (now < nextFrame)
             {
-                var remainingMs = (nextFrame - now) * 1000 / Stopwatch.Frequency;
-                if (remainingMs >= 1)
-                    stop.Token.WaitHandle.WaitOne((int)remainingMs);
-                else
-                    Thread.Yield();
+                frameTimer.WaitUntil(nextFrame, token);
                 continue;
             }
 
@@ -135,7 +133,7 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
             if (rollback is not null)
             {
                 rollback.Advance(first);
-                now = clock.ElapsedTicks;
+                now = Stopwatch.GetTimestamp();
             }
             else
             {
@@ -146,6 +144,58 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
             nextFrame = now - nextFrame > 4 * frameTicks ? now + frameTicks : nextFrame + frameTicks;
         }
     }
+
+    private sealed class FrameTimer : IDisposable
+    {
+        private readonly nint handle;
+
+        public FrameTimer()
+        {
+            if (OperatingSystem.IsWindows())
+                handle = CreateWaitableTimerExW(0, null, 0x00000002, 0x1F0003);
+        }
+
+        public void WaitUntil(double deadlineTicks, CancellationToken token)
+        {
+            while (!token.IsCancellationRequested)
+            {
+                var remainingTicks = deadlineTicks - Stopwatch.GetTimestamp();
+                if (remainingTicks <= 0)
+                    return;
+                if (handle != 0)
+                {
+                    var due = -(long)(remainingTicks * 10000000.0 / Stopwatch.Frequency);
+                    if (due > -1)
+                        due = -1;
+                    if (SetWaitableTimerEx(handle, ref due, 0, 0, 0, 0, 0))
+                    {
+                        WaitForSingleObject(handle, 0xFFFFFFFF);
+                        continue;
+                    }
+                }
+                Thread.Yield();
+            }
+        }
+
+        public void Dispose()
+        {
+            if (handle != 0)
+                CloseHandle(handle);
+        }
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern nint CreateWaitableTimerExW(nint attributes, string? name, uint flags, uint access);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool SetWaitableTimerEx(nint timer, ref long dueTime, int period,
+        nint completionRoutine, nint argument, nint wakeContext, uint tolerableDelay);
+
+    [DllImport("kernel32.dll")]
+    private static extern uint WaitForSingleObject(nint handle, uint milliseconds);
+
+    [DllImport("kernel32.dll")]
+    private static extern bool CloseHandle(nint handle);
 
     private int Step(EmulatorCore core, ushort first, ushort second, short[] samples, bool present)
     {
