@@ -24,6 +24,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -50,7 +52,7 @@ internal fun HomeScreen(
     profile: CloudProfile, store: GameStore, loading: Boolean, downloading: String?, refresh: () -> Unit,
     play: (CatalogGame?, Game?, Boolean) -> Unit, download: (CatalogGame) -> Unit, cloudSaves: (Game) -> Unit,
     fastForwardFrames: Int, turbo: Int, showRate: (PlayerSettings) -> Unit,
-    checkForUpdates: (() -> Unit)?, logout: () -> Unit,
+    checkForUpdates: (() -> Unit)?, updateVersion: String?, logout: () -> Unit,
 ) {
     val libraryScroll = rememberLazyGridState()
     val downloadedScroll = rememberLazyGridState()
@@ -115,7 +117,7 @@ internal fun HomeScreen(
                         }
                     }
                     HomeTab.Settings -> HomeSettings(
-                        profile.username, fastForwardFrames, turbo, showRate, checkForUpdates, logout, busy,
+                        profile.username, fastForwardFrames, turbo, showRate, checkForUpdates, updateVersion, logout, busy,
                     )
                 }
             }
@@ -126,10 +128,18 @@ internal fun HomeScreen(
             windowInsets = WindowInsets(0, 0, 0, 0),
         ) {
             HomeTab.entries.forEach { destination ->
+                val hasUpdate = destination == HomeTab.Settings && updateVersion != null
                 NavigationBarItem(
                     selected = tab == destination,
                     onClick = { changeTab(destination) },
-                    icon = { Icon(painterResource(destination.icon), contentDescription = null) },
+                    modifier = if (hasUpdate) Modifier.semantics { stateDescription = "有更新" } else Modifier,
+                    icon = {
+                        BadgedBox(badge = {
+                            if (hasUpdate) Badge(modifier = Modifier.size(6.dp), containerColor = colors.primary)
+                        }) {
+                            Icon(painterResource(destination.icon), contentDescription = null)
+                        }
+                    },
                     label = { Text(destination.label) },
                     colors = NavigationBarItemDefaults.colors(
                         indicatorColor = colors.primary.copy(alpha = .16f),
@@ -305,7 +315,7 @@ private fun EmptyCollection(
 @Composable
 private fun HomeSettings(
     username: String, fastForwardFrames: Int, turbo: Int, showRate: (PlayerSettings) -> Unit,
-    checkForUpdates: (() -> Unit)?, logout: () -> Unit, busy: Boolean,
+    checkForUpdates: (() -> Unit)?, updateVersion: String?, logout: () -> Unit, busy: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
     Column(
@@ -335,9 +345,12 @@ private fun HomeSettings(
         }
         SettingsGroup("应用") {
             if (checkForUpdates != null) {
-                SettingsRow("检查更新", BuildConfig.VERSION_NAME, checkForUpdates)
+                SettingsRow(
+                    "检查更新", updateVersion?.let { "新版 $it" } ?: BuildConfig.VERSION_NAME,
+                    highlightValue = updateVersion != null, onClick = checkForUpdates,
+                )
             } else {
-                SettingsRow("版本", BuildConfig.VERSION_NAME, null)
+                SettingsRow("版本", BuildConfig.VERSION_NAME, onClick = null)
             }
         }
     }
@@ -354,7 +367,7 @@ private fun SettingsGroup(label: String, content: @Composable ColumnScope.() -> 
 }
 
 @Composable
-private fun SettingsRow(label: String, value: String, onClick: (() -> Unit)?) {
+private fun SettingsRow(label: String, value: String, highlightValue: Boolean = false, onClick: (() -> Unit)?) {
     Row(
         Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
             .heightIn(min = 48.dp).padding(horizontal = 12.dp),
@@ -362,7 +375,11 @@ private fun SettingsRow(label: String, value: String, onClick: (() -> Unit)?) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-        Text(value, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            value,
+            color = if (highlightValue) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
         if (onClick != null) Text("›", color = MaterialTheme.colorScheme.primary)
     }
 }

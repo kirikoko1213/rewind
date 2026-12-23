@@ -13,7 +13,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,38 +29,16 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 @Composable
-internal fun AppUpdatePrompt(manualCheck: Int, canShow: Boolean, notify: (String) -> Unit) {
+internal fun AppUpdatePrompt(available: AppRelease, close: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var release by remember { mutableStateOf<AppRelease?>(null) }
     var download by remember { mutableStateOf<Job?>(null) }
     var apk by remember { mutableStateOf<File?>(null) }
     var feedback by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(manualCheck) {
-        val result = withContext(Dispatchers.IO) { runCatching { AppUpdates.check(context) } }
-        result.onSuccess { available ->
-            if (release != available) {
-                release = available
-                apk = null
-                feedback = null
-            }
-            if (manualCheck > 0 && available == null) notify("当前已是最新版本")
-        }.onFailure { failure ->
-            if (manualCheck > 0) notify(
-                (failure as? UpdateCheckException)?.message ?: "检查更新失败，请重试",
-            )
-        }
-    }
-
-    val available = release ?: return
-    if (!canShow) return
-
     fun dismiss() {
         download?.cancel()
-        release = null
-        apk = null
-        feedback = null
+        close()
     }
 
     AlertDialog(

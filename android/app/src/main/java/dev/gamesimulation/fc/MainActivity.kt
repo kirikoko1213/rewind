@@ -141,6 +141,9 @@ class MainActivity : ComponentActivity() {
         var savedLayout by remember { mutableStateOf(layoutStore.load()) }
         var draftLayout by remember { mutableStateOf<ControlLayout?>(null) }
         var updateCheck by remember { mutableIntStateOf(0) }
+        var handledUpdateCheck by remember { mutableIntStateOf(0) }
+        var availableUpdate by remember { mutableStateOf<AppRelease?>(null) }
+        var updateDialog by remember { mutableStateOf<AppRelease?>(null) }
         var cloudGame by remember { mutableStateOf<Game?>(null) }
         val playerPreferences = remember { getSharedPreferences("player_${cloudProfile.scope}", MODE_PRIVATE) }
         var turbo by remember { mutableIntStateOf(playerPreferences.getInt("turbo", 12)) }
@@ -204,8 +207,13 @@ class MainActivity : ComponentActivity() {
         }
 
         fun checkForUpdates() {
-            report("正在检查更新…")
-            updateCheck++
+            val available = availableUpdate
+            if (available != null) {
+                updateDialog = available
+            } else {
+                report("正在检查更新…")
+                updateCheck++
+            }
         }
 
         LaunchedEffect(refresh) {
@@ -224,6 +232,25 @@ class MainActivity : ComponentActivity() {
         }
 
         val playingGame = selected != null
+        LaunchedEffect(playingGame, updateCheck) {
+            if (!AppUpdates.enabled || playingGame) return@LaunchedEffect
+            val manual = updateCheck != handledUpdateCheck
+            handledUpdateCheck = updateCheck
+            val result = withContext(Dispatchers.IO) {
+                runCatching { AppUpdates.check(this@MainActivity) }
+            }
+            result.onSuccess { available ->
+                availableUpdate = available
+                if (manual) {
+                    updateDialog = available
+                    report(if (available == null) "当前已是最新版本" else null)
+                }
+            }.onFailure { failure ->
+                if (manual) report(
+                    (failure as? UpdateCheckException)?.message ?: "检查更新失败，请重试",
+                )
+            }
+        }
         DisposableEffect(playingGame) {
             if (!playingGame) return@DisposableEffect onDispose {}
             val previousOrientation = requestedOrientation
@@ -294,6 +321,7 @@ class MainActivity : ComponentActivity() {
                         turbo = turbo,
                         showRate = { playerSettings = it },
                         checkForUpdates = if (AppUpdates.enabled) ::checkForUpdates else null,
+                        updateVersion = availableUpdate?.version,
                         logout = logout,
                     )
                 }
@@ -345,11 +373,8 @@ class MainActivity : ComponentActivity() {
         }
         PlayerRateDialog(playerSettings, fastForwardFrames, { fastForwardFrames = it }, turbo, { turbo = it },
             close = { playerSettings = null })
-        if (AppUpdates.enabled) {
-            AppUpdatePrompt(updateCheck,
-                selected == null && !loading && downloading == null && playerSettings == null && cloudGame == null) {
-                report(it)
-            }
+        if (selected == null && !loading && downloading == null && playerSettings == null && cloudGame == null) {
+            updateDialog?.let { AppUpdatePrompt(it) { updateDialog = null } }
         }
         cloudGame?.let { game ->
             CloudSaves(game, cloudProfile, store, { cloudGame = null }) { report(it) }
