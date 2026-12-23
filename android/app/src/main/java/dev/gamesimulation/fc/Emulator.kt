@@ -48,6 +48,7 @@ internal class Emulator(
     private val worker = Handler(thread.looper)
     private val main = Handler(Looper.getMainLooper())
     private val inputs = AtomicInteger()
+    val fastForward = FastForwardInput()
     private val bitmap = Bitmap.createBitmap(256, 240, Bitmap.Config.ARGB_8888)
     private val audioData = ShortArray(4096)
     private val imagePaint = Paint()
@@ -55,15 +56,16 @@ internal class Emulator(
 
     @Volatile var surface: SurfaceHolder? = null
     @Volatile var turboHz: Int = 12
-    @Volatile var videoAspectRatio = 4.0 / 3.0
-        private set
+    @Volatile var fastForwardFrames = DefaultFastForwardFrames
 
     private var game: Game? = null
     private var cheats: List<Cheat> = emptyList()
     private var track: AudioTrack? = null
     private var playing = false
     private var shouldPlay = false
+    private var fastForwarding = false
     private var fps = 60.0
+    private var videoAspectRatio = 4.0 / 3.0
     private var frameNumber = 0L
     private var previousMask = 0
     private var turboAStart = 0L
@@ -78,7 +80,10 @@ internal class Emulator(
         inputs.updateAndGet { (it and buttonGroup.inv()) or active }
     }
 
-    fun clearInput() = inputs.set(0)
+    private fun clearInput() {
+        inputs.set(0)
+        fastForward.cancel()
+    }
 
     fun redrawPausedSurface(holder: SurfaceHolder) {
         worker.post {
@@ -264,6 +269,7 @@ internal class Emulator(
 
     private fun pauseCore() {
         playing = false
+        fastForwarding = false
         worker.removeCallbacks(tick)
         track?.let { it.pause(); it.flush() }
     }
@@ -280,6 +286,34 @@ internal class Emulator(
 
     private fun advance() {
         if (!playing) return
+        val accelerate = fastForward.consume()
+        if (accelerate != fastForwarding) {
+            fastForwarding = accelerate
+            track?.let {
+                if (accelerate) {
+                    it.pause()
+                    it.flush()
+                } else {
+                    it.play()
+                }
+            }
+        }
+        repeat(if (accelerate) fastForwardFrames else 1) {
+            emulateFrame(playAudio = !accelerate)
+        }
+        draw()
+        val now = SystemClock.uptimeMillis()
+        if (now >= nextAutoSave) {
+            saveAuto()
+            nextAutoSave = now + AutoSavePeriod
+        }
+        nextFrame += 1000 / fps
+        val afterFrame = SystemClock.uptimeMillis()
+        if (nextFrame < afterFrame - 50) nextFrame = afterFrame.toDouble()
+        worker.postAtTime(tick, nextFrame.toLong())
+    }
+
+    private fun emulateFrame(playAudio: Boolean) {
         val mask = inputs.get()
         if (mask and Buttons.TURBO_A != 0 && previousMask and Buttons.TURBO_A == 0) turboAStart = frameNumber
         if (mask and Buttons.TURBO_B != 0 && previousMask and Buttons.TURBO_B == 0) turboBStart = frameNumber
@@ -293,18 +327,8 @@ internal class Emulator(
             buttons = buttons or Buttons.B
         }
         val count = NativeCore.frame(buttons, bitmap, audioData)
-        if (count > 0) track?.write(audioData, 0, count, AudioTrack.WRITE_NON_BLOCKING)
-        draw()
+        if (playAudio && count > 0) track?.write(audioData, 0, count, AudioTrack.WRITE_NON_BLOCKING)
         frameNumber++
-        val now = SystemClock.uptimeMillis()
-        if (now >= nextAutoSave) {
-            saveAuto()
-            nextAutoSave = now + AutoSavePeriod
-        }
-        nextFrame += 1000 / fps
-        val afterFrame = SystemClock.uptimeMillis()
-        if (nextFrame < afterFrame - 50) nextFrame = afterFrame.toDouble()
-        worker.postAtTime(tick, nextFrame.toLong())
     }
 
     private fun draw() {

@@ -37,7 +37,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
-import kotlin.math.roundToInt
 
 private val Cream = Color(0xfff4eee2)
 private val Amber = Color(0xffffb44a)
@@ -137,19 +136,25 @@ class MainActivity : ComponentActivity() {
         var refresh by remember { mutableIntStateOf(0) }
         var saveMenu by remember { mutableStateOf(false) }
         var cheatMenu by remember { mutableStateOf(false) }
+        var playerSettings by remember { mutableStateOf<PlayerSettings?>(null) }
         val layoutStore = remember { ControlLayoutStore(this, cloudProfile.scope) }
-        var lockedLayout by remember { mutableStateOf(layoutStore.load()) }
+        var savedLayout by remember { mutableStateOf(layoutStore.load()) }
         var draftLayout by remember { mutableStateOf<ControlLayout?>(null) }
         var cloudSettings by remember { mutableStateOf(false) }
         var updateCheck by remember { mutableIntStateOf(0) }
         var cloudGame by remember { mutableStateOf<Game?>(null) }
         val playerPreferences = remember { getSharedPreferences("player_${cloudProfile.scope}", MODE_PRIVATE) }
         var turbo by remember { mutableIntStateOf(playerPreferences.getInt("turbo", 12)) }
+        var fastForwardFrames by remember {
+            mutableIntStateOf(playerPreferences.getInt("fast_forward_frames", DefaultFastForwardFrames)
+                .coerceIn(FastForwardFrameRange))
+        }
 
         fun leave() {
             emulator.leave()
             saveMenu = false
             cheatMenu = false
+            playerSettings = null
             draftLayout = null
             selected = null
             games = store.games()
@@ -224,12 +229,18 @@ class MainActivity : ComponentActivity() {
         }
 
         val editingLayout = draftLayout != null
-        LaunchedEffect(active, selected, saveMenu, cheatMenu, editingLayout) {
-            emulator.setPlaying(active && selected != null && !saveMenu && !cheatMenu && !editingLayout)
+        LaunchedEffect(active, selected, saveMenu, cheatMenu, editingLayout, playerSettings) {
+            emulator.setPlaying(
+                active && selected != null && !saveMenu && !cheatMenu && !editingLayout && playerSettings == null,
+            )
         }
         LaunchedEffect(turbo) {
             emulator.turboHz = turbo
             playerPreferences.edit().putInt("turbo", turbo).apply()
+        }
+        LaunchedEffect(fastForwardFrames) {
+            emulator.fastForwardFrames = fastForwardFrames
+            playerPreferences.edit().putInt("fast_forward_frames", fastForwardFrames).apply()
         }
         LaunchedEffect(message) {
             if (message != null) {
@@ -241,6 +252,7 @@ class MainActivity : ComponentActivity() {
         BackHandler(enabled = selected != null) {
             when {
                 editingLayout -> draftLayout = null
+                playerSettings != null -> playerSettings = null
                 saveMenu -> saveMenu = false
                 cheatMenu -> cheatMenu = false
                 else -> saveMenu = true
@@ -257,26 +269,32 @@ class MainActivity : ComponentActivity() {
             } else {
                 val draft = draftLayout
                 LandscapePlayer(
-                    game = game,
                     emulator = emulator,
-                    layout = draft ?: lockedLayout ?: ControlLayout.Default,
-                    canEdit = lockedLayout == null,
+                    layout = draft ?: savedLayout,
                     editing = draft != null,
+                    settings = playerSettings,
+                    showSettings = { playerSettings = it },
+                    fastForwardFrames = fastForwardFrames,
+                    setFastForwardFrames = { fastForwardFrames = it },
+                    turbo = turbo,
+                    setTurbo = { turbo = it },
                     saves = { saveMenu = true },
                     cheats = { cheatMenu = true },
                     leave = ::leave,
-                    edit = { draftLayout = ControlLayout.Default },
+                    edit = { draftLayout = savedLayout },
                     discard = { draftLayout = null },
                     update = { key, transform ->
                         draftLayout = draftLayout?.let { it.update(key, transform(it[key])) }
                     },
-                    lock = {
-                        if (draft != null && layoutStore.saveOnce(draft)) {
-                            lockedLayout = layoutStore.load()
-                            draftLayout = null
-                            report("键位布局已锁定")
-                        } else {
-                            report("无法保存键位布局")
+                    saveLayout = {
+                        draftLayout?.let { layout ->
+                            if (layoutStore.save(layout)) {
+                                savedLayout = layout
+                                draftLayout = null
+                                report("已保存键位布局")
+                            } else {
+                                report("无法保存键位布局")
+                            }
                         }
                     },
                 )
@@ -288,10 +306,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         selected?.takeIf { saveMenu }?.let { game ->
-            SavesDialog(
-                game, store, emulator, turbo, { turbo = it }, { saveMenu = false }, ::leave,
-                { saveMenu = false; cheatMenu = true },
-            ) { report(it) }
+            SavesDialog(game, store, emulator, { saveMenu = false }, ::leave) { report(it) }
         }
         selected?.takeIf { cheatMenu }?.let { game ->
             CheatsDialog(game, emulator) { cheatMenu = false }
@@ -410,8 +425,7 @@ private fun GameCover(hash: String, entry: CatalogGame?, profile: CloudProfile, 
 
 @Composable
 private fun SavesDialog(
-    game: Game, store: GameStore, emulator: Emulator, turbo: Int,
-    setTurbo: (Int) -> Unit, close: () -> Unit, leave: () -> Unit, cheats: () -> Unit,
+    game: Game, store: GameStore, emulator: Emulator, close: () -> Unit, leave: () -> Unit,
     report: (String) -> Unit,
 ) {
     var generation by remember { mutableIntStateOf(0) }
@@ -458,21 +472,10 @@ private fun SavesDialog(
                         }) { Text("读取") }
                     }
                 }
-                item {
-                    HorizontalDivider()
-                    Text("连发频率  ${turbo} 次/秒", Modifier.padding(top = 8.dp))
-                    Slider(value = turbo.toFloat(), onValueChange = { setTurbo(it.roundToInt()) },
-                        valueRange = 4f..15f, steps = 10)
-                }
             }
         },
         confirmButton = { TextButton(onClick = close, enabled = !busy) { Text("返回游戏") } },
-        dismissButton = {
-            Row {
-                TextButton(onClick = leave, enabled = !busy) { Text("返回游戏库") }
-                TextButton(onClick = cheats, enabled = !busy) { Text("金手指") }
-            }
-        })
+        dismissButton = { TextButton(onClick = leave, enabled = !busy) { Text("返回游戏库") } })
     confirm?.let { slot ->
         AlertDialog(onDismissRequest = { confirm = null }, title = { Text("覆盖 ${slotLabel(slot)}？") },
             confirmButton = { TextButton(onClick = { confirm = null; save(slot) }) { Text("覆盖") } },

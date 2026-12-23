@@ -7,22 +7,28 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
@@ -32,6 +38,8 @@ import kotlin.math.roundToInt
 private val KeyFill = Color.Black.copy(alpha = .48f)
 private val KeyOutline = Color.White.copy(alpha = .46f)
 private val KeyLabel = Color(0xfff4eee2)
+
+internal enum class PlayerSettings { Menu, FastForward, Turbo }
 
 private data class KeyBounds(val x: Float, val y: Float, val width: Float, val height: Float) {
     fun modifier() = Modifier.absoluteOffset(x.dp, y.dp).size(width.dp, height.dp)
@@ -56,50 +64,131 @@ private data class ControlViewport(val width: Float, val height: Float) {
 
 @Composable
 internal fun LandscapePlayer(
-    game: Game, emulator: Emulator, layout: ControlLayout, canEdit: Boolean, editing: Boolean,
+    emulator: Emulator, layout: ControlLayout, editing: Boolean,
+    settings: PlayerSettings?, showSettings: (PlayerSettings?) -> Unit,
+    fastForwardFrames: Int, setFastForwardFrames: (Int) -> Unit, turbo: Int, setTurbo: (Int) -> Unit,
     saves: () -> Unit, cheats: () -> Unit, leave: () -> Unit, edit: () -> Unit, discard: () -> Unit,
-    update: (TouchKey, (KeyPlacement) -> KeyPlacement) -> Unit, lock: () -> Unit,
+    update: (TouchKey, (KeyPlacement) -> KeyPlacement) -> Unit, saveLayout: () -> Unit,
 ) {
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
-        GameSurface(emulator)
-        BoxWithConstraints(
-            Modifier.fillMaxSize()
-                .windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.mandatorySystemGestures))
-        ) {
+    Row(
+        Modifier.fillMaxSize().background(Color.Black)
+            .windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.mandatorySystemGestures)),
+    ) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+            GameSurface(emulator)
             val viewport = ControlViewport(maxWidth.value, maxHeight.value)
             if (editing) {
-                ControlEditor(layout, viewport, update, discard, lock)
+                ControlEditor(layout, viewport, update, discard, saveLayout)
             } else {
-                val headerWidth = minOf(maxWidth, (maxHeight * emulator.videoAspectRatio.toFloat() + 82.dp)
-                    .coerceAtLeast(288.dp))
-                PlayerHeader(game, saves, cheats, leave, edit.takeIf { canEdit },
-                    Modifier.align(Alignment.TopCenter).width(headerWidth))
                 TouchKey.entries.forEach { key ->
                     val bounds = viewport.bounds(key, layout[key])
                     PlayKey(key, emulator, bounds.modifier())
                 }
             }
         }
+        Box(
+            Modifier.fillMaxHeight().width(64.dp).background(MaterialTheme.colorScheme.surface),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (!editing) {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Box {
+                        TextButton(onClick = { showSettings(PlayerSettings.Menu) }) { Text("设置") }
+                        DropdownMenu(settings == PlayerSettings.Menu, { showSettings(null) }) {
+                            DropdownMenuItem(text = { Text("自定义键位") }, onClick = { showSettings(null); edit() })
+                            DropdownMenuItem(text = { Text("快进帧数 · ${fastForwardFrames} 帧") },
+                                onClick = { showSettings(PlayerSettings.FastForward) })
+                            DropdownMenuItem(text = { Text("连发频率 · ${turbo} 次/秒") },
+                                onClick = { showSettings(PlayerSettings.Turbo) })
+                            DropdownMenuItem(text = { Text("金手指") }, onClick = { showSettings(null); cheats() })
+                        }
+                    }
+                    FastForwardButton(emulator.fastForward)
+                    TextButton(onClick = saves) { Text("存档") }
+                    TextButton(onClick = leave) { Text("返回") }
+                }
+            }
+        }
+    }
+    when (settings) {
+        PlayerSettings.FastForward -> RateDialog(
+            "快进帧数", "快进期间每次画面刷新运行 ${fastForwardFrames} 帧。",
+            fastForwardFrames, FastForwardFrameRange, setFastForwardFrames, { showSettings(null) },
+        )
+        PlayerSettings.Turbo -> RateDialog(
+            "连发频率", "每秒连发 ${turbo} 次。", turbo, 4..15, setTurbo, { showSettings(null) },
+        )
+        else -> Unit
     }
 }
 
 @Composable
-private fun PlayerHeader(
-    game: Game, saves: () -> Unit, cheats: () -> Unit, leave: () -> Unit, edit: (() -> Unit)?, modifier: Modifier,
+private fun RateDialog(
+    title: String, description: String, value: Int, range: IntRange, change: (Int) -> Unit, close: () -> Unit,
 ) {
-    val colors = ButtonDefaults.textButtonColors(containerColor = KeyFill, contentColor = KeyLabel)
-    Row(
-        modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text(title) },
+        text = {
+            Column {
+                Text(description)
+                Slider(value = value.toFloat(), onValueChange = { change(it.roundToInt()) },
+                    valueRange = range.first.toFloat()..range.last.toFloat(), steps = range.last - range.first - 1)
+            }
+        },
+        confirmButton = { TextButton(onClick = close) { Text("完成") } },
+    )
+}
+
+@Composable
+private fun FastForwardButton(input: FastForwardInput) {
+    var pressed by remember { mutableStateOf(false) }
+    val color by animateColorAsState(
+        if (pressed) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
+        label = "快进文字",
+    )
+    val background by animateColorAsState(
+        if (pressed) MaterialTheme.colorScheme.primary else Color.Transparent,
+        label = "快进底色",
+    )
+    Box(
+        Modifier.size(64.dp, 48.dp)
+            .semantics(mergeDescendants = true) {
+                role = Role.Button
+                onClick {
+                    input.press()
+                    input.release()
+                    true
+                }
+            }
+            .pointerInput(input) {
+                try {
+                    awaitEachGesture {
+                        awaitFirstDown().consume()
+                        input.press()
+                        pressed = true
+                        val up = waitForUpOrCancellation()
+                        if (up == null) {
+                            input.cancel()
+                        } else {
+                            up.consume()
+                            input.release()
+                        }
+                        pressed = false
+                    }
+                } finally {
+                    pressed = false
+                    input.cancel()
+                }
+            }
+            .padding(horizontal = 4.dp, vertical = 4.dp)
+            .background(background, RoundedCornerShape(20.dp)),
+        contentAlignment = Alignment.Center,
     ) {
-        TextButton(onClick = leave, colors = colors) { Text("返回") }
-        Text(game.title, Modifier.weight(1f).wrapContentWidth()
-            .background(KeyFill, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 4.dp),
-            color = KeyLabel, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (edit != null) TextButton(onClick = edit, colors = colors) { Text("键位") }
-        TextButton(onClick = cheats, colors = colors) { Text("金手指") }
-        TextButton(onClick = saves, colors = colors) { Text("存档") }
+        Text("快进", color = color, style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -197,12 +286,11 @@ private fun DirectionFace(pressed: Int, accent: Color, modifier: Modifier) {
 @Composable
 private fun ControlEditor(
     layout: ControlLayout, viewport: ControlViewport, update: (TouchKey, (KeyPlacement) -> KeyPlacement) -> Unit,
-    discard: () -> Unit, lock: () -> Unit,
+    discard: () -> Unit, save: () -> Unit,
 ) {
     var selected by remember { mutableStateOf(TouchKey.A) }
     var chooseKey by remember { mutableStateOf(false) }
     var numeric by remember { mutableStateOf(false) }
-    var confirmLock by remember { mutableStateOf(false) }
     val latestUpdate by rememberUpdatedState(update)
     val accent = MaterialTheme.colorScheme.primary
 
@@ -254,7 +342,7 @@ private fun ControlEditor(
                     }
                 }
                 TextButton(onClick = { numeric = true }) { Text("输入数值") }
-                TextButton(onClick = { confirmLock = true }) { Text("保存并锁定") }
+                TextButton(onClick = save) { Text("保存") }
             }
         }
     }
@@ -262,13 +350,6 @@ private fun ControlEditor(
         update(selected) { placement }
         numeric = false
     }
-    if (confirmLock) AlertDialog(
-        onDismissRequest = { confirmLock = false },
-        title = { Text("锁定键位布局？") },
-        text = { Text("保存后，按键的位置和尺寸无法再修改。") },
-        dismissButton = { TextButton(onClick = { confirmLock = false }) { Text("继续编辑") } },
-        confirmButton = { TextButton(onClick = { confirmLock = false; lock() }) { Text("确认锁定") } },
-    )
 }
 
 @Composable

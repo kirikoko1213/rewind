@@ -67,12 +67,10 @@ internal class ControlLayout(private val keys: Map<TouchKey, KeyPlacement>) {
 internal class ControlLayoutStore(context: Context, scope: String) {
     private val preferences = context.getSharedPreferences("locked_controls_$scope", Context.MODE_PRIVATE)
 
-    fun load(): ControlLayout? = preferences.getString("layout", null)?.let { value ->
+    fun load(): ControlLayout = preferences.getString("layout", null)?.let { value ->
         runCatching { ControlLayout.decode(value) }.getOrDefault(ControlLayout.Default)
-    }
+    } ?: ControlLayout.Default
 
-    fun saveOnce(layout: ControlLayout): Boolean {
-        if (preferences.contains("layout")) return false
-        return preferences.edit().putString("layout", layout.encode()).commit()
-    }
+    fun save(layout: ControlLayout): Boolean =
+        preferences.edit().putString("layout", layout.encode()).commit()
 }
