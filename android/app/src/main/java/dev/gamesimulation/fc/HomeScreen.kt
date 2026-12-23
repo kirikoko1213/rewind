@@ -51,6 +51,7 @@ internal fun HomeScreen(
     games: List<Game>, catalog: List<CatalogGame>, catalogLoading: Boolean, catalogError: String?,
     profile: CloudProfile, store: GameStore, loading: Boolean, downloading: String?, refresh: () -> Unit,
     play: (CatalogGame?, Game?, Boolean) -> Unit, download: (CatalogGame) -> Unit, cloudSaves: (Game) -> Unit,
+    deleteLocalGame: (Game) -> Unit,
     fastForwardFrames: Int, turbo: Int, showRate: (PlayerSettings) -> Unit,
     checkForUpdates: (() -> Unit)?, updateVersion: String?, logout: () -> Unit,
 ) {
@@ -58,6 +59,7 @@ internal fun HomeScreen(
     val downloadedScroll = rememberLazyGridState()
     val colors = MaterialTheme.colorScheme
     val busy = loading || downloading != null
+    var deleting by remember { mutableStateOf<Game?>(null) }
     Column(Modifier.fillMaxSize().background(colors.background)
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
@@ -113,7 +115,7 @@ internal fun HomeScreen(
                                 action = { TextButton(onClick = { changeTab(HomeTab.Library) }) { Text("去游戏库") } })
                         } else {
                             GameGrid(entries, downloadedScroll, profile, store, busy, downloading,
-                                play, download, cloudSaves)
+                                play, download, cloudSaves, deleteLocalGame = { deleting = it })
                         }
                     }
                     HomeTab.Settings -> HomeSettings(
@@ -150,6 +152,20 @@ internal fun HomeScreen(
             }
         }
     }
+    deleting?.let { game ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("删除「${game.title}」？") },
+            text = { Text("将清除本机的游戏文件、存档、金手指和待上传记录。已同步的存档可从云端记录恢复。") },
+            confirmButton = {
+                TextButton(
+                    onClick = { deleting = null; deleteLocalGame(game) }, enabled = !busy,
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.error),
+                ) { Text("删除") }
+            },
+            dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } },
+        )
+    }
 }
 
 @Composable
@@ -180,6 +196,7 @@ private fun GameGrid(
     entries: List<HomeGame>, scroll: LazyGridState, profile: CloudProfile, store: GameStore,
     busy: Boolean, downloading: String?, play: (CatalogGame?, Game?, Boolean) -> Unit,
     download: (CatalogGame) -> Unit, cloudSaves: (Game) -> Unit,
+    deleteLocalGame: ((Game) -> Unit)? = null,
 ) {
     LazyVerticalGrid(
         columns = GridCells.Adaptive(148.dp),
@@ -189,7 +206,7 @@ private fun GameGrid(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         items(entries, key = { it.id }) { item ->
-            GameCard(item, profile, store, busy, downloading == item.id, play, download, cloudSaves)
+            GameCard(item, profile, store, busy, downloading == item.id, play, download, cloudSaves, deleteLocalGame)
         }
     }
 }
@@ -198,6 +215,7 @@ private fun GameGrid(
 private fun GameCard(
     item: HomeGame, profile: CloudProfile, store: GameStore, busy: Boolean, downloading: Boolean,
     play: (CatalogGame?, Game?, Boolean) -> Unit, download: (CatalogGame) -> Unit, cloudSaves: (Game) -> Unit,
+    deleteLocalGame: ((Game) -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
     val game = item.game
@@ -205,7 +223,7 @@ private fun GameCard(
     val played = (game?.lastPlayed ?: 0L) > 0L
     var more by remember { mutableStateOf(false) }
     Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = colors.surface)) {
-        GameCover(item.coverHash, entry, profile, store)
+        GameCover(item.coverHash, entry, game, profile, store)
         Text(item.title, Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp),
             style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold,
             maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis)
@@ -243,6 +261,12 @@ private fun GameCard(
                             more = false
                             cloudSaves(game)
                         })
+                        if (deleteLocalGame != null) {
+                            DropdownMenuItem(text = { Text("删除本地游戏", color = colors.error) }, onClick = {
+                                more = false
+                                deleteLocalGame(game)
+                            })
+                        }
                     } else if (entry != null) {
                         DropdownMenuItem(text = { Text("仅下载") }, onClick = {
                             more = false
@@ -256,15 +280,15 @@ private fun GameCard(
 }
 
 @Composable
-private fun GameCover(hash: String, entry: CatalogGame?, profile: CloudProfile, store: GameStore) {
+private fun GameCover(hash: String, entry: CatalogGame?, game: Game?, profile: CloudProfile, store: GameStore) {
     val context = LocalContext.current
-    val cover by produceState<ImageBitmap?>(null, hash, entry?.id, profile) {
+    val cover by produceState<ImageBitmap?>(null, hash, entry?.id, game?.id, profile) {
         value = null
         if (hash.isEmpty()) return@produceState
         value = withContext(Dispatchers.IO) {
             runCatching {
                 val bytes = store.cover(hash) ?: if (entry != null) {
-                    CloudApi(context, profile).cover(entry).also { store.cacheCover(hash, it) }
+                    CloudApi(context, profile).cover(entry).also { store.cacheCover(hash, it, game) }
                 } else return@runCatching null
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)

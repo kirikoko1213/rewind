@@ -193,6 +193,16 @@ internal class Emulator(
         }
     }
 
+    fun deleteLocalGame(selected: Game, onDone: (Result<Unit>) -> Unit) {
+        worker.post {
+            val result = runCatching {
+                check(game?.id != selected.id) { "请先退出游戏" }
+                store.deleteLocalGame(selected)
+            }
+            main.post { onDone(result) }
+        }
+    }
+
     fun dispose(onDisposed: () -> Unit) {
         leave()
         worker.post {

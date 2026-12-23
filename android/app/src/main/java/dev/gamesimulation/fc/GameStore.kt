@@ -3,6 +3,7 @@ package dev.gamesimulation.fc
 import android.content.Context
 import android.util.AtomicFile
 import android.util.Base64
+import android.util.JsonReader
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -120,7 +121,8 @@ internal data class SaveRecord(val info: SaveInfo, val bytes: ByteArray) {
 }
 
 internal class GameStore(private val context: Context, private val profile: CloudProfile) {
-    private val userDirectory = File(context.filesDir, "users/${profile.scope}")
+    private val usersDirectory = File(context.filesDir, "users")
+    private val userDirectory = File(usersDirectory, profile.scope)
     private val root = File(userDirectory, "library").apply { mkdirs() }
     val deviceId: String
         get() = synchronized(deviceLock) {
@@ -158,6 +160,63 @@ internal class GameStore(private val context: Context, private val profile: Clou
         games().map { game -> published[game.id]?.let { updateMetadata(game, it) } ?: game }
     }
 
+    fun deleteLocalGame(game: Game) = synchronized(fileLock) {
+        require(hexId.matches(game.id))
+        val folder = File(root, game.id)
+        val coverHash = readCoverHash(folder).ifEmpty { game.coverSha256 }
+        val queued = outbox().listFiles().orEmpty()
+            .filter { it.name.substringAfter(".json", "-") in setOf("", ".bak", ".new") &&
+                revisionId.matches(it.name.substringBefore(".json")) }
+            .groupBy { it.name.substringBefore(".json") }
+        for (files in queued.values) {
+            if (files.any { queuedRom(it) == game.id }) {
+                files.forEach { check(it.delete() || !it.exists()) { "无法清理待上传存档" } }
+            }
+        }
+        if (hexId.matches(coverHash) && !coverUsedByAnotherGame(coverHash, folder)) {
+            val cover = coverFile(coverHash)
+            AtomicFile(cover).delete()
+            check(!cover.exists() && !File(cover.path + ".bak").exists() && !File(cover.path + ".new").exists()) {
+                "无法清理游戏封面"
+            }
+        }
+        val rom = File(folder, "game.nes")
+        val metadata = File(folder, "game.json")
+        val error = "无法删除本地游戏文件，请重试"
+        // Keep the list entry available if deleting the related files fails partway through.
+        if (folder.exists()) {
+            val related = checkNotNull(folder.listFiles()) { error }
+            check(related.filter { it != rom && it != metadata }.all { it.deleteRecursively() }) { error }
+            check(rom.delete() || !rom.exists()) { error }
+            check(metadata.delete() || !metadata.exists()) { error }
+            check(folder.delete()) { error }
+        }
+    }
+
+    private fun queuedRom(file: File): String? = runCatching {
+        JsonReader(file.bufferedReader()).use { reader ->
+            reader.beginObject()
+            while (reader.hasNext()) {
+                if (reader.nextName() == "romSha256") return@use reader.nextString()
+                reader.skipValue()
+            }
+            null
+        }
+    }.getOrNull()
+
+    private fun readCoverHash(folder: File): String = runCatching {
+        JSONObject(AtomicFile(File(folder, "game.json")).readFully().toString(Charsets.UTF_8))
+            .optString("coverSha256")
+    }.getOrDefault("")
+
+    private fun coverUsedByAnotherGame(hash: String, excluded: File): Boolean =
+        usersDirectory.listFiles().orEmpty().any { user ->
+            File(user, "library").listFiles().orEmpty().any { folder ->
+                folder != excluded && hexId.matches(folder.name) &&
+                    File(folder, "game.nes").isFile && readCoverHash(folder) == hash
+            }
+        }
+
     private fun updateMetadata(game: Game, info: CatalogGame): Game {
         val updated = game.copy(title = info.title, coverSha256 = info.coverSha256)
         if (updated != game) writeGame(updated)
@@ -171,7 +230,8 @@ internal class GameStore(private val context: Context, private val profile: Clou
         }.getOrNull()
     }
 
-    fun cacheCover(sha: String, bytes: ByteArray) {
+    fun cacheCover(sha: String, bytes: ByteArray, downloaded: Game?) = synchronized(fileLock) {
+        if (downloaded != null && !downloaded.rom.isFile) return@synchronized
         require(bytes.size in 1..MaxCoverBytes && sha256(bytes) == sha) { "封面校验失败" }
         atomicWrite(coverFile(sha), bytes)
     }
@@ -285,6 +345,11 @@ internal class GameStore(private val context: Context, private val profile: Clou
     }
 
     fun outbox(): File = File(userDirectory, "cloud-outbox").apply { mkdirs() }
+
+    fun readPendingSave(file: File): ByteArray? = synchronized(fileLock) {
+        if (!file.isFile) return@synchronized null
+        AtomicFile(file).openRead().use { it.readLimited(MaxSaveDocument) }
+    }
 
     private fun writeGame(game: Game) = atomicWrite(File(game.rom.parentFile, "game.json"),
         JSONObject().put("title", game.title).put("lastPlayed", game.lastPlayed)

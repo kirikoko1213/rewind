@@ -6,7 +6,6 @@ import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
-import android.util.AtomicFile
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URI
@@ -181,7 +180,8 @@ internal class CloudApi(private val context: Context, private val profile: Cloud
 }
 
 internal class CloudOutbox(private val context: Context, private val profile: CloudProfile) {
-    private val directory = GameStore(context, profile).outbox()
+    private val store = GameStore(context, profile)
+    private val directory = store.outbox()
 
     fun pending() = directory.listFiles().orEmpty().filter { it.extension == "json" }
         .sortedBy { it.lastModified() }
@@ -191,7 +191,7 @@ internal class CloudOutbox(private val context: Context, private val profile: Cl
         for (file in pending().take(limit)) {
             if (Thread.currentThread().isInterrupted || CloudProfile.read(context) != profile) return false
             val sent = runCatching {
-                val data = AtomicFile(file).openRead().use { it.readLimited(MaxSaveDocument) }
+                val data = store.readPendingSave(file) ?: return@runCatching true
                 api.put(data, file.nameWithoutExtension)
                 file.delete() || !file.exists()
             }.getOrDefault(false)

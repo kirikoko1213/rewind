@@ -206,6 +206,18 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        fun deleteLocalGame(game: Game) {
+            if (loading || downloading != null || selected != null) return
+            loading = true
+            emulator.deleteLocalGame(game) { result ->
+                loading = false
+                result.onSuccess {
+                    games = store.games()
+                    report("已删除「${game.title}」的本地数据")
+                }.onFailure { report(it.message ?: "无法删除本地游戏，请重试") }
+            }
+        }
+
         fun checkForUpdates() {
             val available = availableUpdate
             if (available != null) {
@@ -317,6 +329,7 @@ class MainActivity : ComponentActivity() {
                         play = ::launchGame,
                         download = { entry -> prepareGame(entry, null) { report("已下载到「我的游戏」") } },
                         cloudSaves = { cloudGame = it },
+                        deleteLocalGame = ::deleteLocalGame,
                         fastForwardFrames = fastForwardFrames,
                         turbo = turbo,
                         showRate = { playerSettings = it },
