@@ -23,10 +23,10 @@ internal sealed class OnlineAccount(Uri server, string username, string session)
     public static async Task<OnlineAccount> SignIn(string address, string username, string password, CancellationToken token)
     {
         if (!Uri.TryCreate(address.Trim().TrimEnd('/') + "/", UriKind.Absolute, out var server) ||
-            (server.Scheme != Uri.UriSchemeHttps && !(server.Scheme == Uri.UriSchemeHttp && server.IsLoopback)) ||
+            (server.Scheme != Uri.UriSchemeHttp && server.Scheme != Uri.UriSchemeHttps) ||
             string.IsNullOrEmpty(server.Host) || server.UserInfo.Length != 0 ||
             server.Query.Length != 0 || server.Fragment.Length != 0)
-            throw new ArgumentException("请输入 Rewind 后端的 HTTPS 地址。本机开发可用 http://127.0.0.1:18766。");
+            throw new ArgumentException("请输入 Rewind 后端的 HTTP 或 HTTPS 地址。例如 http://127.0.0.1:18766。");
 
         using var response = await Http.PostAsJsonAsync(new Uri(server, "v1/auth/login"),
             new { username = username.Trim(), password }, token);

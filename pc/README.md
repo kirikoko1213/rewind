@@ -33,7 +33,7 @@ Windows 防火墙是否允许 Rewind 接受专用网络上的连接。此版本�
 
 ## 公网双人联机
 
-1. 双方点「公网联机」，填同一个 Rewind 后端的 HTTPS 地址，用各自的 Rewind 账号登录。
+1. 双方点「公网联机」，填同一个 Rewind 后端的 HTTP 或 HTTPS 地址，用各自的 Rewind 账号登录。
    可以使用安卓版已有的账号。开发环境可以在本机使用 `http://127.0.0.1:18766`。
 2. 房主选「创建房间 · 1P」，选择游戏，将播放器显示的房间码发给好友。
    对方选「加入房间 · 2P」，填房间码并选择相同游戏。街机的核心、ROM 集和 BIOS 要匹配。
@@ -42,7 +42,7 @@ Windows 防火墙是否允许 Rewind 接受专用网络上的连接。此版本�
 房间最多等待 5 分钟，一方退出后会关闭。中继转发联机协议消息，ROM 和存档留在客户端。
 账号会话保存在运行中的 PC 应用里。重新打开应用后需要登录。
 
-服务器需要运行包含中继接口的新版本 Rewind 后端。复用登录所用的 HTTPS 域名和端口，
+服务器需要运行包含中继接口的新版本 Rewind 后端。复用登录所用的协议、域名和端口，
 反向代理对 `/v1/netplay/` 保留路径并转发 WebSocket Upgrade。Nginx 的配置要点是
 `proxy_http_version 1.1`、`proxy_set_header Upgrade $http_upgrade` 和
 `proxy_set_header Connection "upgrade"`。等待和对局的请求应转到同一个后端实例，房间保存在进程内。
