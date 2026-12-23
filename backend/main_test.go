@@ -8,9 +8,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
+
+	"gamesimulation/backend/internal/testmysql"
 )
 
 func TestAdminPasswordPolicy(t *testing.T) {
@@ -32,12 +33,7 @@ func TestAdminPasswordPolicy(t *testing.T) {
 }
 
 func TestSaveRevisionsAndAccountIsolation(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "saves.sqlite")
-	db, err := openDB(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { db.Close() }()
+	db := testmysql.Open(t)
 	handler := (service{db: db}).handler()
 	accountA := authRequest(t, handler, "register", "owner_a", "owner-a-test-password", 201)
 	accountB := authRequest(t, handler, "register", "owner_b", "owner-b-test-password", 201)
@@ -61,11 +57,15 @@ func TestSaveRevisionsAndAccountIsolation(t *testing.T) {
 	second.DeviceID = "20000000-0000-4000-a000-000000000002"
 	second.DeviceName = "PC"
 	second.CreatedAt++
+	second.Payload = bytes.Repeat([]byte{0x80}, maxSave)
+	secondDigest := sha256.Sum256(second.Payload)
+	second.PayloadSHA256 = hex.EncodeToString(secondDigest[:])
 
 	request := func(method, path, token string, body *save, want int) []byte {
 		t.Helper()
 		var data []byte
 		if body != nil {
+			var err error
 			data, err = json.Marshal(body)
 			if err != nil {
 				t.Fatal(err)
@@ -95,13 +95,7 @@ func TestSaveRevisionsAndAccountIsolation(t *testing.T) {
 	request(http.MethodPut, firstURL, tokenA, &changed, 400)
 	request(http.MethodPut, "/v1/saves/"+second.ID, tokenA, &second, 201)
 
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	db, err = openDB(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	db.SetMaxIdleConns(0)
 	handler = (service{db: db}).handler()
 
 	var list struct {
@@ -142,7 +136,7 @@ func TestSaveRevisionsAndAccountIsolation(t *testing.T) {
 	request(http.MethodGet, firstURL, tokenB, nil, 200)
 	request(http.MethodGet, "/v1/saves/"+second.ID, tokenB, nil, 404)
 	digestB := sha256.Sum256([]byte(tokenB))
-	if _, err = db.Exec("UPDATE user_sessions SET expires_at = 0 WHERE digest = ?", digestB[:]); err != nil {
+	if _, err := db.Exec("UPDATE user_sessions SET expires_at = 0 WHERE digest = ?", digestB[:]); err != nil {
 		t.Fatal(err)
 	}
 	request(http.MethodGet, firstURL, tokenB, nil, 401)

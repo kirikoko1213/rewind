@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"gamesimulation/backend/internal/testmysql"
 )
 
 func TestCatalogDownloadUsesAuthenticatedContentID(t *testing.T) {
@@ -24,11 +26,7 @@ func TestCatalogDownloadUsesAuthenticatedContentID(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer games.root.Close()
-	db, err := openDB(filepath.Join(t.TempDir(), "saves.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db := testmysql.Open(t)
 	handler := (service{db: db, catalog: games}).handler()
 	token := authRequest(t, handler, "register", "test", "test-password", 201).Session
 	request := func(path, credentials string, status int) []byte {

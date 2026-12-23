@@ -19,7 +19,6 @@ import (
 
 	"github.com/aliyun/alibabacloud-oss-go-sdk-v2/oss"
 	"github.com/aliyun/alibabacloud-oss-go-sdk-v2/oss/credentials"
-	"github.com/go-sql-driver/mysql"
 )
 
 const managedGamesSchema = `
@@ -100,11 +99,11 @@ type managedCatalog struct {
 	objects catalogObjects
 }
 
-func loadManagedCatalog(ctx context.Context, dsn string) (*managedCatalog, error) {
+func loadManagedCatalog(ctx context.Context, db *sql.DB) (*managedCatalog, error) {
 	bucket := os.Getenv("REWIND_OSS_BUCKET")
 	region := strings.TrimPrefix(strings.TrimSpace(os.Getenv("REWIND_OSS_REGION")), "oss-")
 	if bucket == "" || region == "" {
-		return nil, errors.New("configure REWIND_OSS_BUCKET and REWIND_OSS_REGION with REWIND_CATALOG_MYSQL_DSN")
+		return nil, errors.New("configure REWIND_OSS_BUCKET and REWIND_OSS_REGION for the managed catalog")
 	}
 	provider := credentials.NewEnvironmentVariableCredentialsProvider()
 	if _, err := provider.GetCredentials(ctx); err != nil {
@@ -135,35 +134,11 @@ func loadManagedCatalog(ctx context.Context, dsn string) (*managedCatalog, error
 		}
 	}
 
-	db, err := openMySQL(dsn)
-	if err != nil {
-		return nil, err
-	}
 	managed := &managedCatalog{db, ossCatalogObjects{upload, download, bucket}}
 	if err := managed.init(ctx); err != nil {
-		db.Close()
 		return nil, err
 	}
 	return managed, nil
-}
-
-func openMySQL(dsn string) (*sql.DB, error) {
-	config, err := mysql.ParseDSN(dsn)
-	if err != nil {
-		return nil, errors.New("REWIND_CATALOG_MYSQL_DSN is invalid")
-	}
-	config.Timeout, config.ReadTimeout, config.WriteTimeout = 5*time.Second, 10*time.Second, 10*time.Second
-	if config.Params == nil {
-		config.Params = map[string]string{}
-	}
-	config.Params["charset"] = "utf8mb4"
-	db, err := sql.Open("mysql", config.FormatDSN())
-	if err != nil {
-		return nil, errors.New("could not open Rewind MySQL")
-	}
-	db.SetMaxOpenConns(10)
-	db.SetConnMaxLifetime(3 * time.Minute)
-	return db, nil
 }
 
 func (m *managedCatalog) init(ctx context.Context) error {

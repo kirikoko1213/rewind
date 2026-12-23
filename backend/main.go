@@ -13,12 +13,11 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 
-	_ "github.com/mattn/go-sqlite3"
+	"gamesimulation/backend/internal/store"
 )
 
 const maxSave = 4 * 1024 * 1024
@@ -67,68 +66,10 @@ func (s save) valid(id string) bool {
 }
 
 type service struct {
-	db            *sql.DB
-	mysqlAccounts *sql.DB
-	catalog       *catalog
-	managed       *managedCatalog
-	adminToken    string
-}
-
-func (s service) accountsDB() *sql.DB {
-	if s.mysqlAccounts != nil {
-		return s.mysqlAccounts
-	}
-	return s.db
-}
-
-func openDB(path string) (*sql.DB, error) {
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return nil, err
-	}
-	db, err := sql.Open("sqlite3", path)
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(1)
-	_, err = db.Exec(`
-		PRAGMA journal_mode = WAL;
-		PRAGMA busy_timeout = 5000;
-		PRAGMA foreign_keys = ON;
-		CREATE TABLE IF NOT EXISTS users (
-			id TEXT PRIMARY KEY,
-			username TEXT NOT NULL UNIQUE,
-			salt BLOB NOT NULL,
-			password_hash BLOB NOT NULL
-		);
-		CREATE TABLE IF NOT EXISTS user_sessions (
-			digest BLOB PRIMARY KEY,
-			user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-			expires_at INTEGER NOT NULL
-		);
-		CREATE INDEX IF NOT EXISTS user_sessions_expiry ON user_sessions(expires_at);
-		CREATE TABLE IF NOT EXISTS admin_sessions (
-			digest BLOB PRIMARY KEY,
-			token_digest BLOB NOT NULL,
-			expires_at INTEGER NOT NULL
-		);
-		CREATE INDEX IF NOT EXISTS admin_sessions_expiry ON admin_sessions(expires_at);
-		CREATE TABLE IF NOT EXISTS saves (
-			seq INTEGER PRIMARY KEY,
-			account TEXT NOT NULL,
-			id TEXT NOT NULL,
-			rom TEXT NOT NULL,
-			slot TEXT NOT NULL,
-			metadata BLOB NOT NULL,
-			payload BLOB NOT NULL,
-			UNIQUE(account, id)
-		);
-		CREATE INDEX IF NOT EXISTS saves_by_slot ON saves(account, rom, slot, seq DESC);
-	`)
-	if err != nil {
-		db.Close()
-		return nil, err
-	}
-	return db, nil
+	db         *sql.DB
+	catalog    *catalog
+	managed    *managedCatalog
+	adminToken string
 }
 
 func (s service) handler() http.Handler {
@@ -137,12 +78,6 @@ func (s service) handler() http.Handler {
 		if err := s.db.PingContext(r.Context()); err != nil {
 			fail(w, 503, "database unavailable")
 			return
-		}
-		if s.managed != nil {
-			if err := s.managed.db.PingContext(r.Context()); err != nil {
-				fail(w, 503, "catalog database unavailable")
-				return
-			}
 		}
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	})
@@ -240,20 +175,15 @@ func (s service) put(w http.ResponseWriter, r *http.Request, account string) {
 		fail(w, 500, "could not encode save")
 		return
 	}
-	result, err := s.db.ExecContext(r.Context(), `
-		INSERT INTO saves(account, id, rom, slot, metadata, payload) VALUES(?, ?, ?, ?, ?, ?)
-		ON CONFLICT(account, id) DO NOTHING`, account, id, record.ROM, record.Slot, metadata, record.Payload)
-	if err != nil {
-		fail(w, 500, "could not write save")
-		return
-	}
-	count, err := result.RowsAffected()
-	if err != nil {
-		fail(w, 500, "could not verify save revision")
-		return
-	}
-	if count == 1 {
+	_, err = s.db.ExecContext(r.Context(),
+		"INSERT INTO saves(account, id, rom, slot, metadata, payload) VALUES(?, ?, ?, ?, ?, ?)",
+		account, id, record.ROM, record.Slot, metadata, record.Payload)
+	if err == nil {
 		writeJSON(w, 201, map[string]string{"id": id})
+		return
+	}
+	if !store.IsDuplicate(err) {
+		fail(w, 500, "could not write save")
 		return
 	}
 
@@ -288,27 +218,25 @@ func run() error {
 		addr = "127.0.0.1:8080"
 	}
 	adminToken := os.Getenv("REWIND_ADMIN_TOKEN")
-	db, err := openDB(saveDBPath())
+	db, err := store.OpenFromEnv()
 	if err != nil {
-		return fmt.Errorf("open SQLite: %w", err)
+		return err
 	}
 	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := store.Init(ctx, db); err != nil {
+		return err
+	}
 	s := service{db: db, adminToken: adminToken}
-	if dsn := os.Getenv("REWIND_CATALOG_MYSQL_DSN"); dsn != "" {
+	if os.Getenv("REWIND_CATALOG_MYSQL_DSN") != "" || os.Getenv("REWIND_OSS_BUCKET") != "" || os.Getenv("REWIND_OSS_REGION") != "" {
 		if !adminPasswordPattern.MatchString(adminToken) {
 			return errors.New("REWIND_ADMIN_TOKEN must be 1–128 letters, digits, underscores or hyphens")
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-		s.managed, err = loadManagedCatalog(ctx, dsn)
-		cancel()
+		s.managed, err = loadManagedCatalog(ctx, db)
 		if err != nil {
 			return err
 		}
-		defer s.managed.db.Close()
-		if err := initMySQLAccounts(context.Background(), s.managed.db, db); err != nil {
-			return err
-		}
-		s.mysqlAccounts = s.managed.db
 	} else {
 		s.catalog, err = loadCatalog(os.Getenv("REWIND_ROM_DIR"))
 		if err != nil {
@@ -318,6 +246,7 @@ func run() error {
 			defer s.catalog.root.Close()
 		}
 	}
+	cancel()
 	server := &http.Server{
 		Addr: addr, Handler: s.handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 90 * time.Second,
@@ -327,13 +256,6 @@ func run() error {
 	return server.ListenAndServe()
 }
 
-func saveDBPath() string {
-	if path := os.Getenv("REWIND_SYNC_DB"); path != "" {
-		return path
-	}
-	return "data/saves.sqlite"
-}
-
 func command(args []string) error {
 	if len(args) == 0 {
 		return run()
@@ -341,19 +263,12 @@ func command(args []string) error {
 	if len(args) != 3 || args[0] != "import-legacy-saves" {
 		return errors.New("usage: rewind-server [import-legacy-saves OLD_ACCOUNT NEW_USERNAME]")
 	}
-	db, err := openDB(saveDBPath())
+	db, err := store.OpenFromEnv()
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 	s := service{db: db}
-	if dsn := os.Getenv("REWIND_CATALOG_MYSQL_DSN"); dsn != "" {
-		s.mysqlAccounts, err = openMySQL(dsn)
-		if err != nil {
-			return err
-		}
-		defer s.mysqlAccounts.Close()
-	}
 	count, err := s.importLegacySaves(context.Background(), args[1], args[2])
 	if err != nil {
 		return err

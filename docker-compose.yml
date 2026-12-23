@@ -18,14 +18,9 @@ services:
       REWIND_OSS_USE_CNAME: "${REWIND_OSS_USE_CNAME:-}"
       REWIND_OSS_DOWNLOAD_ENDPOINT: "${REWIND_OSS_DOWNLOAD_ENDPOINT:-}"
       REWIND_OSS_DOWNLOAD_USE_CNAME: "${REWIND_OSS_DOWNLOAD_USE_CNAME:-}"
-    volumes:
-      - saves:/data
     healthcheck:
       test: ["CMD", "curl", "-fsS", "--max-time", "3", "http://127.0.0.1:8080/healthz"]
       interval: 10s
       timeout: 5s
       start_period: 20s
       retries: 5
-
-volumes:
-  saves:

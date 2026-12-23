@@ -5,18 +5,15 @@ import (
 	"database/sql"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"testing"
 	"time"
+
+	"gamesimulation/backend/internal/testmysql"
 )
 
 func newAdminTestHandler(t *testing.T, token string) (http.Handler, *sql.DB, service) {
 	t.Helper()
-	db, err := openDB(filepath.Join(t.TempDir(), "admin.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { db.Close() })
+	db := testmysql.Open(t)
 	s := service{db: db, managed: &managedCatalog{}, adminToken: token}
 	handler := s.adminAuth(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
-	"database/sql"
 	"encoding/json"
 	"image"
 	"image/color"
@@ -14,11 +13,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+
+	"gamesimulation/backend/internal/testmysql"
 
 	"github.com/aliyun/alibabacloud-oss-go-sdk-v2/oss"
 	"github.com/aliyun/alibabacloud-oss-go-sdk-v2/oss/credentials"
@@ -44,15 +44,7 @@ func TestCatalogEmuCheatTranslation(t *testing.T) {
 }
 
 func TestManagedCatalogPublication(t *testing.T) {
-	dsn := os.Getenv("REWIND_TEST_MYSQL_DSN")
-	if dsn == "" {
-		t.Skip("set REWIND_TEST_MYSQL_DSN to an isolated catalog database")
-	}
-	db, err := sql.Open("mysql", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db := testmysql.Open(t)
 
 	var mu sync.Mutex
 	objects := map[string][]byte{}
@@ -103,12 +95,7 @@ func TestManagedCatalogPublication(t *testing.T) {
 	}
 
 	const adminToken = "local-integration-admin-token-0000001"
-	saveDB, err := openDB(filepath.Join(t.TempDir(), "saves.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer saveDB.Close()
-	s := service{db: saveDB, managed: managed, adminToken: adminToken}
+	s := service{db: db, managed: managed, adminToken: adminToken}
 	handler := s.handler()
 	playerToken := authRequest(t, handler, "register", "player", "test-password", 201).Session
 
@@ -348,28 +335,22 @@ func (o *fakeCatalogObjects) remove(_ context.Context, key string) error {
 }
 
 func TestManagedCatalogObjectCleanup(t *testing.T) {
-	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "cleanup.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.Exec(`
-		CREATE TABLE fc_catalog_games (id TEXT PRIMARY KEY, cover_key TEXT NOT NULL DEFAULT '');
-		CREATE TABLE fc_catalog_roms (game_id TEXT NOT NULL, object_key TEXT NOT NULL);
-		CREATE TABLE fc_catalog_object_cleanup (
-			object_key TEXT PRIMARY KEY,
-			queued_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-		);`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec(`
-		INSERT INTO fc_catalog_games(id,cover_key) VALUES('a','fc/covers/shared.png'),('b','fc/covers/shared.png');
-		INSERT INTO fc_catalog_object_cleanup(object_key) VALUES
-			('fc/covers/shared.png'),('fc/roms/a.nes'),('fc/roms/retry.nes');`); err != nil {
-		t.Fatal(err)
-	}
+	db := testmysql.Open(t)
 	objects := &fakeCatalogObjects{fail: os.ErrDeadlineExceeded}
 	managed := &managedCatalog{db: db, objects: objects}
+	if err := managed.init(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO fc_catalog_games(id,title,cover_key) VALUES
+			('a','Game A','fc/covers/shared.png'),('b','Game B','fc/covers/shared.png')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO fc_catalog_object_cleanup(object_key) VALUES
+			('fc/covers/shared.png'),('fc/roms/a.nes'),('fc/roms/retry.nes')`); err != nil {
+		t.Fatal(err)
+	}
 	if err := managed.retryObjectCleanups(context.Background()); err == nil {
 		t.Fatal("OSS cleanup failure was not reported")
 	}

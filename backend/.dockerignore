@@ -5,3 +5,9 @@
 !*.go
 !admin/
 !admin/**
+!internal/
+!internal/store/
+!internal/store/*.go
+!cmd/
+!cmd/migrate-sqlite/
+!cmd/migrate-sqlite/main.go

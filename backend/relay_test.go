@@ -4,20 +4,17 @@ import (
 	"bytes"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"gamesimulation/backend/internal/testmysql"
 
 	"github.com/gorilla/websocket"
 )
 
 func TestRelayRoomRequiresAccountsAndForwardsFrames(t *testing.T) {
-	db, err := openDB(filepath.Join(t.TempDir(), "relay.sqlite"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db := testmysql.Open(t)
 	handler := (service{db: db}).handler()
 	hostAccount := authRequest(t, handler, "register", "relay_host", "test-host-password", http.StatusCreated)
 	guestAccount := authRequest(t, handler, "register", "relay_guest", "test-guest-password", http.StatusCreated)

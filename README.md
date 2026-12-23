@@ -11,7 +11,7 @@ Rewind 是一个模拟器游戏平台。当前提供 FC 游戏分类，安卓版
 
 - `android/` 包含安卓客户端和 JNI。
 - `native/` 包含可复用的 Libretro 宿主及固定版本的 FCEUmm 源码。
-- `backend/` 包含 Go 和 SQLite 云存档服务，以及 Windows 公网联机中继。
+- `backend/` 包含 Go 和 MySQL 云存档服务，以及 Windows 公网联机中继。
 - `pc/` 包含 [Windows 播放器](pc/README.md)，支持本地 FC 游戏及使用 FBNeo 核心的街机 ROM 集。
 - `protocol/` 定义 [跨端存档格式和 API](protocol/saves.md)。
 
@@ -118,15 +118,41 @@ Windows 可从 PowerShell 调用 Ubuntu WSL 里的 Docker Engine 和 Buildx。
 
 [部署模板](deploy/.env.example) 中的 `REWIND_HTTP_BIND` 和 `REWIND_HTTP_PORT` 控制宿主机映射，默认对外端口为 18766。
 管理页地址为 `http://服务器地址:18766/admin`，安卓连接地址为 `http://服务器地址:18766`。
-脚本会从 ACR 拉取后端镜像、更新容器并等待健康检查。重复运行使用同一个 `saves` 卷保存 SQLite 云存档。
+脚本会从 ACR 拉取后端镜像、更新容器并等待健康检查。
 查看容器状态用 `./deploy.sh status`，查看日志用 `./deploy.sh logs`。
-用户和登录会话保存在同一 MySQL 库的 `users` 和 `user_sessions` 表，云存档保存在 SQLite。
-备份时同时保留 MySQL 和 SQLite 数据。
+同一 MySQL 库保存账号、用户会话、管理员会话、云存档和目录数据。请把该库纳入备份。
 
-从账号仍保存在 SQLite 的版本升级时，先备份原 SQLite 数据库并停止旧实例，首次启动新版时继续挂载
-原有 `saves` 卷，沿用原来的 Compose 项目名与 MySQL 配置。新版开放 API 前会自动迁移账号和未过期会话，
-保留用户 ID、密码哈希和会话有效期，用户可以继续用原密码登录并访问原有云存档。迁移成功后，后续重启直接使用 MySQL。
-如果 MySQL 已有冲突记录，迁移会回滚并停止启动。成功时日志会报告迁移的账号和会话数量。
+#### 从 SQLite 版本升级
+
+先停止旧后端，备份原 SQLite 数据及 MySQL，再运行一次迁移。以下命令从同一 Compose 项目下的旧容器取得
+原数据卷，并通过独立的迁移镜像只读访问它。执行时工作目录需要有 `backend/` 源码以及现有部署配置。
+
+```sh
+(
+    set -eu
+    umask 077
+    old_container="$(docker compose --env-file deploy/.env ps --all --quiet backend)"
+    legacy_volume="$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/data"}}{{.Name}}{{end}}{{end}}' "$old_container")"
+    test -n "$legacy_volume"
+    docker build --target sqlite-migration -t rewind-sqlite-migration ./backend
+    docker compose --env-file deploy/.env stop backend
+    backup="$(mktemp ./rewind-sqlite-backup.XXXXXX)"
+    docker run --rm --mount "type=volume,src=$legacy_volume,dst=/legacy,readonly" \
+        debian:bookworm-slim tar -C /legacy -cf - . > "$backup"
+    printf 'SQLite 备份文件 %s\n' "$backup"
+    REWIND_IMAGE=rewind-sqlite-migration docker compose --env-file deploy/.env run --rm --no-deps --pull never \
+        --volume "$legacy_volume:/legacy:ro" backend /legacy/saves.sqlite
+)
+```
+
+直接运行过后端的环境可以使用 Go 1.24 和 C 编译器，在 `backend/` 目录执行
+`go run ./cmd/migrate-sqlite /实际路径/saves.sqlite`，提前导出目标库 DSN。
+
+迁移会保留用户 ID、密码哈希、未过期会话和全部存档修订，包含旧令牌账号的存档。
+如果曾经通过中间版本迁移过用户和会话，MySQL 中现有的账号和会话会被保留。迁移在同一个 MySQL 事务内完成，
+冲突会回滚。工具会输出导入数量，重复执行会跳过已完成的迁移。
+确认迁移成功后再运行 `./deploy.sh` 启动新版。核对 MySQL 中的存档数量并用原账号验证登录与下载后，
+即可删除旧 `saves` 卷，把 SQLite 备份按原备份周期保留。
 
 旧令牌账号的存档仍保存在数据库中。确认归属并让用户注册新账号后，可在服务器上执行：
 
@@ -138,14 +164,14 @@ docker compose --env-file deploy/.env exec backend rewind-server import-legacy-s
 
 ### Web 管理模式（MySQL + 阿里云 OSS）
 
-准备一个 MySQL 8 数据库和一个私有 OSS Bucket。首次启动会创建账号、会话、FC 目录和 OSS 清理队列所需的数据表。
+准备一个 MySQL 8 数据库和一个私有 OSS Bucket。首次启动会创建账号、会话、云存档、FC 目录和 OSS 清理队列所需的数据表。
 首次配置时，把 `backend/.env.example` 复制到 `backend/.env` 并填写。保留变量值外层的单引号。
 VS Code 的启动任务、F5 调试和 `./backend/run-local.sh` 都会读取 `backend/.env`。
 该文件存放本机凭据，已加入 Git 忽略规则。
 
 | 变量 | 用途 |
 | --- | --- |
-| `REWIND_CATALOG_MYSQL_DSN` | 账号、会话和目录数据库，例如 `user:password@tcp(host:3306)/game_catalog?tls=true` |
+| `REWIND_CATALOG_MYSQL_DSN` | 账号、会话、存档和目录数据库，例如 `user:password@tcp(host:3306)/game_catalog?tls=true` |
 | `REWIND_ADMIN_TOKEN` | Web 管理员密码，本地与生产环境均支持 1–128 位字母、数字、下划线和连字符 |
 | `REWIND_OSS_BUCKET`、`REWIND_OSS_REGION` | 私有桶名称和所在地域，例如 `cn-hangzhou` |
 | `OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET` | OSS 服务端凭据；使用临时凭据时再设置 `OSS_SESSION_TOKEN` |
@@ -169,26 +195,29 @@ ROM、历史 ROM 和当前封面文件；仍被其他游戏使用的封面会保
 
 ### 本地文件目录模式
 
-未配置 MySQL 时，后端使用 SQLite 保存账号、登录会话和云存档。
+本地模式也需要 MySQL 8。创建开发数据库，在 `backend/.env` 中只填写 `REWIND_MYSQL_DSN`，并留空目录 DSN 与 OSS 配置。
+需要导入旧的 USB 测试账号或存档时，将原 `backend/data/usb-play.sqlite` 作为一次性迁移工具的输入，目标使用独立的开发数据库。
 
 用 VS Code 打开仓库根目录，从「终端 → 运行任务」选择「启动 Rewind 后端」，或在终端运行
-`./backend/run-local.sh`。本地任务沿用手机 USB 测试的地址 `127.0.0.1:18766` 和数据库。
+`./backend/run-local.sh`。本地任务沿用手机 USB 测试的地址 `127.0.0.1:18766`。
 如果手机重新连接后需要恢复转发，可运行 `adb -d reverse tcp:18766 tcp:18766`。
 在 VS Code 安装 Go 扩展后，也可以在「运行和调试」选择「调试 Rewind 后端」并按 F5。
 调试启动沿用相同的游戏目录和存档数据库。
 
-需要 Go 1.24 和 C 编译器。也可以直接启动本机服务：
+需要 Go 1.24。也可以直接启动本机服务：
 
 ```sh
 cd backend
 mkdir -p data/roms
 export REWIND_ROM_DIR="$PWD/data/roms"
+export REWIND_MYSQL_DSN='user:password@tcp(127.0.0.1:3306)/rewind_dev'
 go run .
 ```
 
-直接运行 `go run .` 默认监听 `127.0.0.1:8080`，默认数据目录为
-`backend/data/`（从 `backend/` 启动时）。可用 `REWIND_SYNC_ADDR` 和 `REWIND_SYNC_DB` 更改位置。
-`backend/Dockerfile` 可构建容器，使用持久卷保存 `/data`。
+直接运行 `go run .` 默认监听 `127.0.0.1:8080`，可用 `REWIND_SYNC_ADDR` 更改。
+默认 Docker 镜像只运行后端，数据库由 MySQL 持久化。
+
+后端数据库集成测试使用 `REWIND_TEST_MYSQL_DSN` 连接测试实例。该账号需要能创建和删除临时测试库。
 
 将有权用于该服务的 `.nes` 文件放入 `REWIND_ROM_DIR`。服务启动时读取该目录的顶层文件，
 以文件名显示游戏标题，并按 ROM 内容去重。添加或更换游戏后，重启服务并在手机上点「刷新」。
