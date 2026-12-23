@@ -10,20 +10,32 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -39,6 +51,8 @@ private val Cream = Color(0xfff4eee2)
 private val Amber = Color(0xffffb44a)
 private val Ink = Color(0xff161719)
 private val Panel = Color(0xff25262a)
+private const val NoticeDurationMillis = 1800L
+private class StatusNotice(val text: String)
 
 class MainActivity : ComponentActivity() {
     private var activeEmulator: Emulator? = null
@@ -98,9 +112,10 @@ class MainActivity : ComponentActivity() {
         } else if (closingEmulator) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         } else key(session.session) {
-            var message by remember { mutableStateOf<String?>(null) }
+            var message by remember { mutableStateOf<StatusNotice?>(null) }
+            val report: (String?) -> Unit = { message = it?.let(::StatusNotice) }
             val store = remember { GameStore(this, session) }
-            val emulator = remember { Emulator(store) { message = it } }
+            val emulator = remember { Emulator(store, report) }
             DisposableEffect(emulator) {
                 activeEmulator = emulator
                 CloudJob.schedule(this@MainActivity)
@@ -110,7 +125,7 @@ class MainActivity : ComponentActivity() {
                     emulator.dispose { closingEmulator = false }
                 }
             }
-            App(session, store, emulator, message, { message = it }) {
+            App(session, store, emulator, message, report) {
                 CloudProfile.disconnect(this, session)
                 profile = null
                 scope.launch(Dispatchers.IO) { runCatching { CloudApi(this@MainActivity, session).logout() } }
@@ -120,7 +135,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun App(
-        cloudProfile: CloudProfile, store: GameStore, emulator: Emulator, message: String?,
+        cloudProfile: CloudProfile, store: GameStore, emulator: Emulator, message: StatusNotice?,
         report: (String?) -> Unit, logout: () -> Unit,
     ) {
         val scope = rememberCoroutineScope()
@@ -292,9 +307,11 @@ class MainActivity : ComponentActivity() {
             emulator.fastForwardFrames = fastForwardFrames
             playerPreferences.edit().putInt("fast_forward_frames", fastForwardFrames).apply()
         }
-        LaunchedEffect(message) {
+        val noticeDuration = LocalAccessibilityManager.current
+            ?.calculateRecommendedTimeoutMillis(NoticeDurationMillis, containsText = true) ?: NoticeDurationMillis
+        LaunchedEffect(message, noticeDuration) {
             if (message != null) {
-                kotlinx.coroutines.delay(4200)
+                kotlinx.coroutines.delay(noticeDuration)
                 report(null)
             }
         }
@@ -369,14 +386,13 @@ class MainActivity : ComponentActivity() {
                     },
                 )
             }
-            message?.let {
-                Snackbar(
-                    Modifier.align(if (game == null) Alignment.BottomCenter else Alignment.TopCenter)
-                        .safeContentPadding().padding(horizontal = 16.dp, vertical = if (game == null) 72.dp else 56.dp),
-                ) {
-                    Text(it)
-                }
-            }
+            StatusNoticeOverlay(
+                message,
+                Modifier.align(if (game == null) Alignment.BottomCenter else Alignment.TopCenter)
+                    .safeContentPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(top = if (game == null) 0.dp else 56.dp, bottom = if (game == null) 72.dp else 0.dp),
+            )
         }
         selected?.takeIf { saveMenu }?.let { game ->
             SavesDialog(game, store, emulator, { saveMenu = false }, ::leave) { report(it) }
@@ -391,6 +407,31 @@ class MainActivity : ComponentActivity() {
         }
         cloudGame?.let { game ->
             CloudSaves(game, cloudProfile, store, { cloudGame = null }) { report(it) }
+        }
+    }
+}
+
+@Composable
+private fun StatusNoticeOverlay(notice: StatusNotice?, modifier: Modifier) {
+    AnimatedContent(
+        targetState = notice,
+        modifier = modifier,
+        transitionSpec = { fadeIn(tween(100)) togetherWith fadeOut(tween(140)) },
+        contentAlignment = Alignment.Center,
+        contentKey = { it?.text },
+        label = "状态提示",
+    ) { current ->
+        if (current != null) {
+            val shape = RoundedCornerShape(18.dp)
+            Text(
+                current.text,
+                Modifier.widthIn(max = 360.dp).shadow(4.dp, shape)
+                    .background(MaterialTheme.colorScheme.surfaceVariant, shape)
+                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite },
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }
