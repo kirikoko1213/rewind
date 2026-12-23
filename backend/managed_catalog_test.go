@@ -16,6 +16,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 
@@ -82,6 +83,13 @@ func TestManagedCatalogPublication(t *testing.T) {
 				return
 			}
 			w.Write(data)
+		case "DELETE":
+			if r.Header.Get("Authorization") == "" {
+				http.Error(w, "missing OSS signature", 401)
+				return
+			}
+			delete(objects, r.URL.Path)
+			w.WriteHeader(204)
 		default:
 			w.WriteHeader(405)
 		}
@@ -193,7 +201,11 @@ func TestManagedCatalogPublication(t *testing.T) {
 		t.Helper()
 		var output bytes.Buffer
 		img := image.NewRGBA(image.Rect(0, 0, 2, 2))
-		img.SetRGBA(0, 0, color.RGBA{R: red, A: 255})
+		var noise [3]byte
+		if _, err := rand.Read(noise[:]); err != nil {
+			t.Fatal(err)
+		}
+		img.SetRGBA(0, 0, color.RGBA{R: red, G: noise[0], B: noise[1], A: 255})
 		if err := png.Encode(&output, img); err != nil {
 			t.Fatal(err)
 		}
@@ -242,4 +254,149 @@ func TestManagedCatalogPublication(t *testing.T) {
 	request(upload(map[string]string{"title": "新游戏名", "action": "unpublish", "id": id,
 		"revision": strconv.FormatUint(published.Revision, 10)}, nil), 200)
 	request(player(asset+"/rom"), 404)
+	unpublished := adminGame(id)
+
+	replacementROM := make([]byte, 16+16384)
+	copy(replacementROM, []byte{'N', 'E', 'S', 0x1a, 1})
+	if _, err := rand.Read(replacementROM[32:48]); err != nil {
+		t.Fatal(err)
+	}
+	request(upload(map[string]string{"title": "新游戏名", "action": "publish", "id": id,
+		"revision": strconv.FormatUint(unpublished.Revision, 10)},
+		map[string][]byte{"rom": replacementROM}), 200)
+	replaced := adminGame(id)
+	if !replaced.Published || replaced.ROM != romID(replacementROM) {
+		t.Fatalf("replacement ROM was not published: %+v", replaced)
+	}
+
+	deletePath := "/admin/api/games/" + id
+	unauthorized := admin(httptest.NewRequest("DELETE", deletePath+"?revision="+strconv.FormatUint(replaced.Revision, 10), nil))
+	unauthorized.Header.Del("X-FC-Admin")
+	request(unauthorized, 403)
+	request(admin(httptest.NewRequest("DELETE", deletePath+"?revision="+strconv.FormatUint(unpublished.Revision, 10), nil)), 409)
+	request(admin(httptest.NewRequest("DELETE", deletePath+"?revision="+strconv.FormatUint(replaced.Revision, 10), nil)), 200)
+	request(player(asset+"/rom"), 404)
+	mu.Lock()
+	for path := range objects {
+		for _, digest := range []string{romID(rom), romID(replacementROM), romID(newCover)} {
+			if strings.Contains(path, digest) {
+				mu.Unlock()
+				t.Fatalf("OSS object was not deleted with the game: %s", path)
+			}
+		}
+	}
+	mu.Unlock()
+	var remaining struct{ Games []managedGame }
+	if err := json.Unmarshal(request(admin(httptest.NewRequest("GET", "/admin/api/games", nil)), 200).Body.Bytes(), &remaining); err != nil {
+		t.Fatal(err)
+	}
+	for _, game := range remaining.Games {
+		if game.ID == id {
+			t.Fatal("deleted game still listed in admin")
+		}
+	}
+
+	newROM := func() []byte {
+		data := make([]byte, 16+16384)
+		copy(data, []byte{'N', 'E', 'S', 0x1a, 1})
+		if _, err := rand.Read(data[32:48]); err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	sharedCover := cover(90)
+	var first, second map[string]string
+	if err := json.Unmarshal(request(upload(map[string]string{"title": "共享封面一", "action": "save"},
+		map[string][]byte{"rom": newROM(), "cover": sharedCover}), 200).Body.Bytes(), &first); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(request(upload(map[string]string{"title": "共享封面二", "action": "publish"},
+		map[string][]byte{"rom": newROM(), "cover": sharedCover}), 200).Body.Bytes(), &second); err != nil {
+		t.Fatal(err)
+	}
+	firstGame, secondGame := adminGame(first["gameId"]), adminGame(second["gameId"])
+	request(admin(httptest.NewRequest("DELETE", "/admin/api/games/"+firstGame.ID+"?revision="+
+		strconv.FormatUint(firstGame.Revision, 10), nil)), 200)
+	assertDownload("/v1/games/"+secondGame.ROM+"/cover", sharedCover)
+	request(admin(httptest.NewRequest("DELETE", "/admin/api/games/"+secondGame.ID+"?revision="+
+		strconv.FormatUint(secondGame.Revision, 10), nil)), 200)
+	mu.Lock()
+	for path := range objects {
+		if strings.Contains(path, romID(sharedCover)) {
+			mu.Unlock()
+			t.Fatal("last reference to shared cover did not delete its OSS object")
+		}
+	}
+	mu.Unlock()
+}
+
+type fakeCatalogObjects struct {
+	removed []string
+	fail    error
+}
+
+func (o *fakeCatalogObjects) put(context.Context, string, string, []byte) error { return nil }
+func (o *fakeCatalogObjects) downloadURL(context.Context, string) (string, error) {
+	return "", nil
+}
+func (o *fakeCatalogObjects) remove(_ context.Context, key string) error {
+	if o.fail != nil {
+		return o.fail
+	}
+	o.removed = append(o.removed, key)
+	return nil
+}
+
+func TestManagedCatalogObjectCleanup(t *testing.T) {
+	db, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "cleanup.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`
+		CREATE TABLE fc_catalog_games (id TEXT PRIMARY KEY, cover_key TEXT NOT NULL DEFAULT '');
+		CREATE TABLE fc_catalog_roms (game_id TEXT NOT NULL, object_key TEXT NOT NULL);
+		CREATE TABLE fc_catalog_object_cleanup (
+			object_key TEXT PRIMARY KEY,
+			queued_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+		);`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO fc_catalog_games(id,cover_key) VALUES('a','fc/covers/shared.png'),('b','fc/covers/shared.png');
+		INSERT INTO fc_catalog_object_cleanup(object_key) VALUES
+			('fc/covers/shared.png'),('fc/roms/a.nes'),('fc/roms/retry.nes');`); err != nil {
+		t.Fatal(err)
+	}
+	objects := &fakeCatalogObjects{fail: os.ErrDeadlineExceeded}
+	managed := &managedCatalog{db: db, objects: objects}
+	if err := managed.retryObjectCleanups(context.Background()); err == nil {
+		t.Fatal("OSS cleanup failure was not reported")
+	}
+	var queued int
+	if err := db.QueryRow("SELECT COUNT(*) FROM fc_catalog_object_cleanup").Scan(&queued); err != nil {
+		t.Fatal(err)
+	}
+	if queued != 2 {
+		t.Fatalf("queued cleanup keys after failure = %d, want 2 (shared cover must be skipped)", queued)
+	}
+
+	objects.fail = nil
+	objects.removed = nil
+	if err := managed.retryObjectCleanups(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	removed := map[string]bool{}
+	for _, key := range objects.removed {
+		removed[key] = true
+	}
+	if len(objects.removed) != 2 || !removed["fc/roms/a.nes"] || !removed["fc/roms/retry.nes"] {
+		t.Fatalf("removed OSS objects = %q", objects.removed)
+	}
+	if err := db.QueryRow("SELECT COUNT(*) FROM fc_catalog_object_cleanup").Scan(&queued); err != nil {
+		t.Fatal(err)
+	}
+	if queued != 0 {
+		t.Fatalf("queued cleanup keys after retry = %d, want 0", queued)
+	}
 }

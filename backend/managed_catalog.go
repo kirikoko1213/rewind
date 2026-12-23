@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -44,16 +45,24 @@ CREATE TABLE IF NOT EXISTS fc_catalog_roms (
   CONSTRAINT fk_fc_catalog_game FOREIGN KEY (game_id) REFERENCES fc_catalog_games(id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
 
+const managedObjectCleanupSchema = `
+CREATE TABLE IF NOT EXISTS fc_catalog_object_cleanup (
+  object_key VARCHAR(255) CHARACTER SET ascii PRIMARY KEY,
+  queued_at TIMESTAMP(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
+
 var (
 	gameIDPattern      = regexp.MustCompile(`^[0-9a-f]{32}$`)
 	errCatalogConflict = errors.New("游戏已被修改，请刷新后重试")
 	errDuplicateROM    = errors.New("该 ROM 已属于另一款游戏")
 	errMissingROM      = errors.New("请先上传 NES 文件")
+	errObjectCleanup   = errors.New("部分 OSS 文件删除失败")
 )
 
 type catalogObjects interface {
 	put(ctx context.Context, key, contentType string, data []byte) error
 	downloadURL(ctx context.Context, key string) (string, error)
+	remove(ctx context.Context, key string) error
 }
 
 type ossCatalogObjects struct {
@@ -77,6 +86,13 @@ func (o ossCatalogObjects) downloadURL(ctx context.Context, key string) (string,
 		return "", err
 	}
 	return signed.URL, nil
+}
+
+func (o ossCatalogObjects) remove(ctx context.Context, key string) error {
+	_, err := o.upload.DeleteObject(ctx, &oss.DeleteObjectRequest{
+		Bucket: oss.Ptr(o.bucket), Key: oss.Ptr(key),
+	})
+	return err
 }
 
 type managedCatalog struct {
@@ -146,7 +162,7 @@ func (m *managedCatalog) init(ctx context.Context) error {
 	if err := m.db.PingContext(ctx); err != nil {
 		return fmt.Errorf("connect catalog MySQL: %w", err)
 	}
-	for _, schema := range []string{managedGamesSchema, managedROMsSchema} {
+	for _, schema := range []string{managedGamesSchema, managedROMsSchema, managedObjectCleanupSchema} {
 		if _, err := m.db.ExecContext(ctx, schema); err != nil {
 			return fmt.Errorf("initialize catalog schema: %w", err)
 		}
@@ -292,6 +308,131 @@ func (m *managedCatalog) save(ctx context.Context, edit managedEdit) (string, er
 		return "", err
 	}
 	return id, tx.Commit()
+}
+
+// delete removes a game and its ROMs from MySQL, then synchronously removes the
+// corresponding OSS objects. Objects whose deletion fails are kept in an
+// outbox table so a later admin refresh or deletion can retry them.
+func (m *managedCatalog) delete(ctx context.Context, id string, revision uint64) error {
+	tx, err := m.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var coverKey string
+	var currentRevision uint64
+	err = tx.QueryRowContext(ctx, `SELECT cover_key,revision FROM fc_catalog_games WHERE id=? FOR UPDATE`, id).
+		Scan(&coverKey, &currentRevision)
+	if err != nil {
+		return err
+	}
+	if currentRevision != revision {
+		return errCatalogConflict
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT object_key FROM fc_catalog_roms WHERE game_id=?`, id)
+	if err != nil {
+		return err
+	}
+	var keys []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			rows.Close()
+			return err
+		}
+		if key != "" {
+			keys = append(keys, key)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	if coverKey != "" {
+		var shared int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM fc_catalog_games WHERE cover_key=? AND id<>?`,
+			coverKey, id).Scan(&shared); err != nil {
+			return err
+		}
+		if shared == 0 {
+			keys = append(keys, coverKey)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM fc_catalog_roms WHERE game_id=?`, id); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM fc_catalog_games WHERE id=?`, id); err != nil {
+		return err
+	}
+	for _, key := range keys {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO fc_catalog_object_cleanup(object_key) VALUES(?)
+			ON DUPLICATE KEY UPDATE object_key=object_key`, key); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	if len(keys) == 0 {
+		return nil
+	}
+	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
+	defer cancel()
+	if err := m.removeUnreferencedObjects(cleanupCtx, keys); err != nil {
+		return errors.Join(errObjectCleanup, err)
+	}
+	return nil
+}
+
+// retryObjectCleanups retries OSS deletions left in the outbox by an earlier
+// failed delete. It is called by the admin API so a refresh can finish cleanup.
+func (m *managedCatalog) retryObjectCleanups(ctx context.Context) error {
+	rows, err := m.db.QueryContext(ctx, `SELECT object_key FROM fc_catalog_object_cleanup ORDER BY queued_at`)
+	if err != nil {
+		return err
+	}
+	var keys []string
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			rows.Close()
+			return err
+		}
+		keys = append(keys, key)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	if len(keys) == 0 {
+		return nil
+	}
+	return m.removeUnreferencedObjects(ctx, keys)
+}
+
+func (m *managedCatalog) removeUnreferencedObjects(ctx context.Context, keys []string) error {
+	var errs []error
+	for _, key := range keys {
+		var references int
+		if err := m.db.QueryRowContext(ctx, `SELECT
+			(SELECT COUNT(*) FROM fc_catalog_games WHERE cover_key=?) +
+			(SELECT COUNT(*) FROM fc_catalog_roms WHERE object_key=?)`, key, key).Scan(&references); err != nil {
+			errs = append(errs, fmt.Errorf("check references for %s: %w", key, err))
+			continue
+		}
+		if references == 0 {
+			if err := m.objects.remove(ctx, key); err != nil {
+				errs = append(errs, fmt.Errorf("delete OSS object %s: %w", key, err))
+				continue
+			}
+		}
+		if _, err := m.db.ExecContext(ctx, `DELETE FROM fc_catalog_object_cleanup WHERE object_key=?`, key); err != nil {
+			log.Printf("catalog OSS cleanup: could not clear queued object: %v", err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (s service) redirectCatalogAsset(w http.ResponseWriter, r *http.Request, key string, err error) {

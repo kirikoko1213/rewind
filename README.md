@@ -131,7 +131,7 @@ docker compose --env-file deploy/.env exec backend rewind-server import-legacy-s
 
 ### Web 管理模式（MySQL + 阿里云 OSS）
 
-准备一个 MySQL 8 数据库和一个私有 OSS Bucket。首次启动会创建 FC 目录的两张表。
+准备一个 MySQL 8 数据库和一个私有 OSS Bucket。首次启动会创建 FC 目录的数据表和 OSS 清理队列表。
 首次配置时，把 `backend/.env.example` 复制到 `backend/.env` 并填写。保留变量值外层的单引号。
 VS Code 的启动任务、F5 调试和 `./backend/run-local.sh` 都会读取 `backend/.env`。
 该文件存放本机凭据，已加入 Git 忽略规则。
@@ -152,6 +152,9 @@ VS Code 的启动任务、F5 调试和 `./backend/run-local.sh` 都会读取 `ba
 已发布游戏的名称、封面和金手指可直接更新。更换 ROM 后通过「发布」明确上架新版本。
 ROM 和封面以内容哈希为对象名上传，下载链接由后端鉴权后签发，有效期为 5 分钟。
 库中草稿和下架游戏可以在管理页继续编辑。MySQL 保存游戏与 ROM 的关联和转译后的金手指。
+在管理页删除游戏会同时删除 MySQL 中的游戏及 ROM 记录，并同步删除该游戏在 OSS 中的
+ROM、历史 ROM 和当前封面文件；仍被其他游戏使用的封面会保留。OSS 删除失败的对象会记入清理队列，
+刷新管理页列表或再次删除时自动重试。
 
 安卓端连接构建时配置的游戏后端。用用户名和密码注册或登录后，游戏列表以服务端的名称和封面为准。
 首次游玩时下载 ROM 和金手指并校验 ROM。有效登录期间，已缓存游戏可离线继续，配置更新时保留相同条目的开关。

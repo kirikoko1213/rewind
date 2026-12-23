@@ -49,7 +49,7 @@ func (s service) adminAuth(next http.HandlerFunc) http.HandlerFunc {
 			fail(w, 401, "需要管理员身份")
 			return
 		}
-		if r.Method == http.MethodPost && r.Header.Get("X-FC-Admin") != "1" {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead && r.Header.Get("X-FC-Admin") != "1" {
 			fail(w, 403, "该请求只能从管理页提交")
 			return
 		}
@@ -74,6 +74,11 @@ func (s service) registerAdmin(mux *http.ServeMux) {
 	mux.HandleFunc("GET /admin/style.css", s.adminAuth(adminAsset("style.css", "text/css; charset=utf-8")))
 	mux.HandleFunc("GET /admin/app.js", s.adminAuth(adminAsset("app.js", "text/javascript; charset=utf-8")))
 	mux.HandleFunc("GET /admin/api/games", s.adminAuth(func(w http.ResponseWriter, r *http.Request) {
+		retryCtx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+		if err := s.managed.retryObjectCleanups(retryCtx); err != nil {
+			log.Printf("catalog OSS cleanup retry incomplete: %v", err)
+		}
+		cancel()
 		games, err := s.managed.list(r.Context(), false)
 		if err != nil {
 			catalogFailure(w, err)
@@ -82,6 +87,7 @@ func (s service) registerAdmin(mux *http.ServeMux) {
 		writeJSON(w, 200, map[string][]managedGame{"games": games})
 	}))
 	mux.HandleFunc("POST /admin/api/games", s.adminAuth(s.adminSave))
+	mux.HandleFunc("DELETE /admin/api/games/{id}", s.adminAuth(s.adminDelete))
 	mux.HandleFunc("POST /admin/api/cheats/preview", s.adminAuth(adminPreview))
 	mux.HandleFunc("GET /admin/api/games/{id}/cover", s.adminAuth(func(w http.ResponseWriter, r *http.Request) {
 		if !gameIDPattern.MatchString(r.PathValue("id")) {
@@ -92,6 +98,36 @@ func (s service) registerAdmin(mux *http.ServeMux) {
 		err := s.managed.db.QueryRowContext(r.Context(), "SELECT cover_key FROM fc_catalog_games WHERE id=?", r.PathValue("id")).Scan(&key)
 		s.redirectCatalogAsset(w, r, key, err)
 	}))
+}
+
+func (s service) adminDelete(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	revision, err := strconv.ParseUint(r.URL.Query().Get("revision"), 10, 64)
+	if !gameIDPattern.MatchString(id) || err != nil {
+		fail(w, 400, "游戏版本无效")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+	defer cancel()
+	retryCtx, retryCancel := context.WithTimeout(ctx, 5*time.Second)
+	if err := s.managed.retryObjectCleanups(retryCtx); err != nil {
+		log.Printf("catalog OSS cleanup retry incomplete before delete: %v", err)
+	}
+	retryCancel()
+	err = s.managed.delete(ctx, id, revision)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		fail(w, 404, "游戏不存在")
+	case errors.Is(err, errCatalogConflict):
+		fail(w, 409, err.Error())
+	case errors.Is(err, errObjectCleanup):
+		log.Printf("catalog game %s deleted but OSS cleanup is incomplete: %v", id, err)
+		fail(w, 502, "游戏已删除，但部分 OSS 文件删除失败，刷新列表后会重试")
+	case err != nil:
+		catalogFailure(w, err)
+	default:
+		writeJSON(w, 200, map[string]string{"gameId": id})
+	}
 }
 
 func catalogFailure(w http.ResponseWriter, err error) {

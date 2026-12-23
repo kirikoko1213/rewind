@@ -94,6 +94,7 @@ function select(game) {
   status.classList.toggle("live", !!game?.published);
   status.textContent = game?.published ? "已发布" : "草稿";
   element("unpublish").hidden = !game?.published;
+  element("delete").hidden = !game;
   element("rom-info").textContent = game?.romSha256
     ? `已上传 · ${(game.size / 1024).toFixed(0)} KiB · ${game.romSha256.slice(0, 12)}`
     : "最多 32 MiB";
@@ -168,9 +169,26 @@ form.addEventListener("submit", async (event) => {
 element("create").addEventListener("click", () => { select(null); notice(); field("title").focus(); });
 element("refresh").addEventListener("click", () => loadCatalog());
 element("search").addEventListener("input", renderList);
+element("delete").addEventListener("click", async () => {
+  if (state.busy || !state.selected) return;
+  const game = state.selected;
+  if (!confirm(`确定删除「${game.title}」吗？\n将同时删除该游戏的 ROM 和封面等 OSS 文件，且无法恢复。`)) return;
+  busy(true);
+  notice("正在删除游戏和对应的 OSS 文件…");
+  try {
+    await api(`games/${game.gameId}?revision=${game.revision}`, { method: "DELETE" });
+    await refresh("");
+    notice("游戏已删除，对应的 OSS 文件已同步删除");
+  } catch (error) {
+    notice(error.message, true);
+  } finally {
+    busy(false);
+  }
+});
 
 async function loadCatalog() {
   busy(true);
+  notice();
   try {
     await refresh();
   } catch (error) {
