@@ -1,17 +1,10 @@
 package dev.gamesimulation.fc
 
 import android.graphics.Bitmap
-import android.graphics.Color
-import android.graphics.Paint
-import android.graphics.Rect
-import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioTrack
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
 import android.os.SystemClock
-import android.view.SurfaceHolder
 import java.io.ByteArrayOutputStream
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -19,7 +12,7 @@ internal object NativeCore {
     init { System.loadLibrary("game_simulation") }
     external fun open(rom: ByteArray): DoubleArray?
     external fun close()
-    external fun frame(buttons: Int, bitmap: Bitmap, audio: ShortArray): Int
+    external fun frame(buttons: Int, bitmap: Bitmap?, audio: ShortArray?): Int
     external fun readSave(state: Boolean): ByteArray?
     external fun writeSave(state: Boolean, bytes: ByteArray): Boolean
     external fun setCheats(writes: IntArray): Boolean
@@ -49,28 +42,27 @@ internal class Emulator(
     private val main = Handler(Looper.getMainLooper())
     private val inputs = AtomicInteger()
     val fastForward = FastForwardInput()
-    private val bitmap = Bitmap.createBitmap(256, 240, Bitmap.Config.ARGB_8888)
+    val video = FrameRenderer()
+    private var bitmap = video.initialFrame()
     private val audioData = ShortArray(4096)
-    private val imagePaint = Paint()
-    private val imageRect = Rect()
+    private val pacer = FramePacer()
 
-    @Volatile var surface: SurfaceHolder? = null
+    @Volatile var videoAspectRatio = 4.0 / 3.0
+        private set
     @Volatile var turboHz: Int = 12
     @Volatile var fastForwardFrames = DefaultFastForwardFrames
 
     private var game: Game? = null
     private var cheats: List<Cheat> = emptyList()
-    private var track: AudioTrack? = null
+    private var audio: EmulatorAudio? = null
     private var playing = false
     private var shouldPlay = false
     private var fastForwarding = false
     private var fps = 60.0
-    private var videoAspectRatio = 4.0 / 3.0
     private var frameNumber = 0L
     private var previousMask = 0
     private var turboAStart = 0L
     private var turboBStart = 0L
-    private var nextFrame = 0.0
     private var nextAutoSave = 0L
     private var lastAutoFrame = -1L
     private var lastSram: ByteArray? = null
@@ -83,12 +75,6 @@ internal class Emulator(
     private fun clearInput() {
         inputs.set(0)
         fastForward.cancel()
-    }
-
-    fun redrawPausedSurface(holder: SurfaceHolder) {
-        worker.post {
-            if (surface === holder && !playing && game != null && frameNumber > 0) draw()
-        }
     }
 
     fun open(selected: Game, resume: Boolean, onReady: (Boolean) -> Unit) {
@@ -113,7 +99,8 @@ internal class Emulator(
                     cheats = saved
                     check(NativeCore.setCheats(enabledWrites(saved))) { "已启用的金手指超出卡带 RAM 范围" }
                 }.onFailure { notify(it.message ?: "读取金手指失败") }
-                track = createAudio(timing[1].toInt())
+                audio = runCatching { EmulatorAudio(timing[1].toInt()) }
+                    .onFailure { notify("音频设备不可用") }.getOrNull()
                 store.markPlayed(selected)
                 frameNumber = 0
                 lastAutoFrame = -1
@@ -177,7 +164,7 @@ internal class Emulator(
                 val active = checkNotNull(game)
                 val state = checkNotNull(NativeCore.readSave(true)) { "核心未能创建即时存档" }
                 val preview = ByteArrayOutputStream().use {
-                    if (bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) it.toByteArray() else null
+                    if (video.lastFrame()?.compress(Bitmap.CompressFormat.PNG, 100, it) == true) it.toByteArray() else null
                 }
                 store.write(active, slot, state, preview)
                 saveSram(active)
@@ -209,6 +196,7 @@ internal class Emulator(
     fun dispose(onDisposed: () -> Unit) {
         leave()
         worker.post {
+            video.close()
             thread.quitSafely()
             main.post(onDisposed)
         }
@@ -262,8 +250,7 @@ internal class Emulator(
     private fun resumeCore() {
         if (playing || !shouldPlay || game == null) return
         playing = true
-        track?.play()
-        nextFrame = SystemClock.uptimeMillis().toDouble()
+        pacer.reset(SystemClock.uptimeMillis(), fps)
         worker.post(tick)
     }
 
@@ -271,13 +258,14 @@ internal class Emulator(
         playing = false
         fastForwarding = false
         worker.removeCallbacks(tick)
-        track?.let { it.pause(); it.flush() }
+        audio?.reset()
     }
 
     private fun closeCore() {
         pauseCore()
-        track?.release()
-        track = null
+        audio?.release()
+        audio = null
+        video.clear()
         NativeCore.close()
         game = null
         cheats = emptyList()
@@ -289,31 +277,22 @@ internal class Emulator(
         val accelerate = fastForward.consume()
         if (accelerate != fastForwarding) {
             fastForwarding = accelerate
-            track?.let {
-                if (accelerate) {
-                    it.pause()
-                    it.flush()
-                } else {
-                    it.play()
-                }
-            }
+            if (accelerate) audio?.reset()
         }
-        repeat(if (accelerate) fastForwardFrames else 1) {
-            emulateFrame(playAudio = !accelerate)
+        val framesDue = pacer.framesDue(SystemClock.uptimeMillis())
+        val frames = if (accelerate) fastForwardFrames else framesDue
+        repeat(frames) { index ->
+            emulateFrame(present = index == frames - 1, playAudio = !accelerate)
         }
-        draw()
         val now = SystemClock.uptimeMillis()
         if (now >= nextAutoSave) {
             saveAuto()
             nextAutoSave = now + AutoSavePeriod
         }
-        nextFrame += 1000 / fps
-        val afterFrame = SystemClock.uptimeMillis()
-        if (nextFrame < afterFrame - 50) nextFrame = afterFrame.toDouble()
-        worker.postAtTime(tick, nextFrame.toLong())
+        worker.postAtTime(tick, pacer.nextTick())
     }
 
-    private fun emulateFrame(playAudio: Boolean) {
+    private fun emulateFrame(present: Boolean, playAudio: Boolean) {
         val mask = inputs.get()
         if (mask and Buttons.TURBO_A != 0 && previousMask and Buttons.TURBO_A == 0) turboAStart = frameNumber
         if (mask and Buttons.TURBO_B != 0 && previousMask and Buttons.TURBO_B == 0) turboBStart = frameNumber
@@ -326,41 +305,12 @@ internal class Emulator(
         if (mask and Buttons.TURBO_B != 0 && ((frameNumber - turboBStart) / halfPeriod).toLong() % 2 == 0L) {
             buttons = buttons or Buttons.B
         }
-        val count = NativeCore.frame(buttons, bitmap, audioData)
-        if (playAudio && count > 0) track?.write(audioData, 0, count, AudioTrack.WRITE_NON_BLOCKING)
+        val output = audio.takeIf { playAudio }
+        val count = NativeCore.frame(buttons, bitmap.takeIf { present }, audioData.takeIf { output != null })
+        if (count > 0) output?.submit(audioData, count)
+        if (present) bitmap = video.present(bitmap)
         frameNumber++
     }
-
-    private fun draw() {
-        val holder = surface ?: return
-        val canvas = try { holder.lockCanvas() } catch (_: IllegalArgumentException) { null } ?: return
-        try {
-            val width = minOf(canvas.width, (canvas.height * videoAspectRatio).toInt())
-            val height = minOf(canvas.height, (width / videoAspectRatio).toInt())
-            val left = (canvas.width - width) / 2
-            val top = (canvas.height - height) / 2
-            imageRect.set(left, top, left + width, top + height)
-            canvas.drawColor(Color.BLACK)
-            canvas.drawBitmap(bitmap, null, imageRect, imagePaint)
-        } finally {
-            holder.unlockCanvasAndPost(canvas)
-        }
-    }
-
-    private fun createAudio(sampleRate: Int): AudioTrack? = runCatching {
-        val channels = AudioFormat.CHANNEL_OUT_STEREO
-        val encoding = AudioFormat.ENCODING_PCM_16BIT
-        val minimum = AudioTrack.getMinBufferSize(sampleRate, channels, encoding)
-        check(minimum > 0)
-        AudioTrack.Builder()
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
-            .setAudioFormat(AudioFormat.Builder().setSampleRate(sampleRate)
-                .setChannelMask(channels).setEncoding(encoding).build())
-            .setBufferSizeInBytes(maxOf(minimum, sampleRate * 4 / 20))
-            .setTransferMode(AudioTrack.MODE_STREAM)
-            .build()
-    }.onFailure { notify("音频设备不可用") }.getOrNull()
 
     private fun notify(message: String) { main.post { report(message) } }
 }

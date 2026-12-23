@@ -262,19 +262,21 @@ private fun FastForwardFace(pressed: Boolean, modifier: Modifier) {
 
 @Composable
 private fun GameSurface(emulator: Emulator) {
-    AndroidView(modifier = Modifier.fillMaxSize(), factory = { context ->
-        SurfaceView(context).apply {
-            holder.addCallback(object : SurfaceHolder.Callback {
-                override fun surfaceCreated(holder: SurfaceHolder) { emulator.surface = holder }
-                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                    emulator.redrawPausedSurface(holder)
-                }
-                override fun surfaceDestroyed(holder: SurfaceHolder) {
-                    if (emulator.surface === holder) emulator.surface = null
-                }
-            })
-        }
-    })
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        AndroidView(modifier = Modifier.aspectRatio(emulator.videoAspectRatio.toFloat()), factory = { context ->
+            SurfaceView(context).apply {
+                // Submit native-sized buffers and let the compositor scale them to the view.
+                holder.setFixedSize(FrameWidth, FrameHeight)
+                holder.addCallback(object : SurfaceHolder.Callback {
+                    override fun surfaceCreated(holder: SurfaceHolder) = emulator.video.attach(holder)
+                    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) =
+                        emulator.video.attach(holder)
+
+                    override fun surfaceDestroyed(holder: SurfaceHolder) = emulator.video.detach(holder)
+                })
+            }
+        })
+    }
 }
 
 @Composable

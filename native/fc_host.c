@@ -65,6 +65,7 @@ static void video(const void *pixels, unsigned width, unsigned height, size_t pi
 }
 
 static size_t audio_batch(const int16_t *data, size_t frames) {
+    if (!audio_output) return frames;
     size_t available = (FC_AUDIO_CAPACITY - audio_count) / 2;
     size_t accepted = frames < available ? frames : available;
     memcpy(audio_output + audio_count, data, accepted * 2 * sizeof(*data));
@@ -170,6 +171,7 @@ size_t fc_frame_players(uint16_t player1, uint16_t player2, uint32_t *rgba, size
     audio_count = 0;
     apply_cheats();
     retro_run();
+    audio_output = NULL;
     if (rgba) {
         for (unsigned y = 0; y < FC_HEIGHT; ++y)
             memcpy(rgba + y * stride, frame + y * FC_WIDTH, FC_WIDTH * sizeof(*rgba));

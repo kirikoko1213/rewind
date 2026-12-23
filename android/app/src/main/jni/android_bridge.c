@@ -30,17 +30,21 @@ JNIEXPORT void JNICALL JNI_METHOD(close)(UNUSED JNIEnv *env, UNUSED jobject self
 JNIEXPORT jint JNICALL JNI_METHOD(frame)(JNIEnv *env, UNUSED jobject self, jint buttons,
                                          jobject bitmap, jshortArray audio) {
     void *pixels = NULL;
-    AndroidBitmapInfo info;
-    if (AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS ||
-        info.width != FC_WIDTH || info.height != FC_HEIGHT ||
-        info.format != ANDROID_BITMAP_FORMAT_RGBA_8888 ||
-        (*env)->GetArrayLength(env, audio) < FC_AUDIO_CAPACITY) return 0;
-    if (AndroidBitmap_lockPixels(env, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS)
-        return 0;
+    size_t stride = 0;
+    if (audio && (*env)->GetArrayLength(env, audio) < FC_AUDIO_CAPACITY) return 0;
+    if (bitmap) {
+        AndroidBitmapInfo info;
+        if (AndroidBitmap_getInfo(env, bitmap, &info) != ANDROID_BITMAP_RESULT_SUCCESS ||
+            info.width != FC_WIDTH || info.height != FC_HEIGHT ||
+            info.format != ANDROID_BITMAP_FORMAT_RGBA_8888) return 0;
+        if (AndroidBitmap_lockPixels(env, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS)
+            return 0;
+        stride = info.stride / sizeof(uint32_t);
+    }
     int16_t samples[FC_AUDIO_CAPACITY];
-    size_t count = fc_frame(buttons, pixels, info.stride / sizeof(uint32_t), samples);
-    AndroidBitmap_unlockPixels(env, bitmap);
-    (*env)->SetShortArrayRegion(env, audio, 0, (jsize)count, samples);
+    size_t count = fc_frame(buttons, pixels, stride, audio ? samples : NULL);
+    if (bitmap) AndroidBitmap_unlockPixels(env, bitmap);
+    if (audio && count) (*env)->SetShortArrayRegion(env, audio, 0, (jsize)count, samples);
     return (jint)count;
 }
 
