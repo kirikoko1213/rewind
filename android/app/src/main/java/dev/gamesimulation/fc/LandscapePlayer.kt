@@ -17,10 +17,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -29,21 +34,29 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
-import kotlin.math.abs
 import kotlin.math.roundToInt
 
 private val KeyFill = Color.Black.copy(alpha = .48f)
 private val KeyOutline = Color.White.copy(alpha = .46f)
 private val KeyLabel = Color(0xfff4eee2)
+private val SettingsRailWidth = 64.dp
 
 internal enum class PlayerSettings { Menu, FastForward, Turbo }
 
 private data class KeyBounds(val x: Float, val y: Float, val width: Float, val height: Float) {
     fun modifier() = Modifier.absoluteOffset(x.dp, y.dp).size(width.dp, height.dp)
+
+    fun pixels(density: Density): Rect = with(density) {
+        val left = x.dp.roundToPx()
+        val top = y.dp.roundToPx()
+        Rect(left.toFloat(), top.toFloat(), (left + width.dp.roundToPx()).toFloat(),
+            (top + height.dp.roundToPx()).toFloat())
+    }
 }
 
 private data class ControlViewport(val width: Float, val height: Float) {
@@ -71,31 +84,24 @@ internal fun LandscapePlayer(
     saves: () -> Unit, cheats: () -> Unit, leave: () -> Unit, edit: () -> Unit, discard: () -> Unit,
     update: (TouchKey, (KeyPlacement) -> KeyPlacement) -> Unit, saveLayout: () -> Unit,
 ) {
-    Row(
+    BoxWithConstraints(
         Modifier.fillMaxSize().background(Color.Black)
             .windowInsetsPadding(WindowInsets.displayCutout.union(WindowInsets.mandatorySystemGestures)),
     ) {
-        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+        val gameWidth = (maxWidth - SettingsRailWidth).coerceAtLeast(0.dp)
+        val viewport = ControlViewport(gameWidth.value, maxHeight.value)
+        Box(Modifier.align(AbsoluteAlignment.TopLeft).width(gameWidth).fillMaxHeight()) {
             GameSurface(emulator)
-            val viewport = ControlViewport(maxWidth.value, maxHeight.value)
             if (editing) {
                 ControlEditor(layout, viewport, update, discard, saveLayout)
-            } else {
-                TouchKey.entries.forEach { key ->
-                    val position = viewport.bounds(key, layout[key]).modifier()
-                    if (key == TouchKey.FastForward) {
-                        FastForwardButton(emulator.fastForward, position)
-                    } else {
-                        PlayKey(key, emulator, position)
-                    }
-                }
             }
         }
-        Box(
-            Modifier.fillMaxHeight().width(64.dp),
-        ) {
-            if (!editing) {
-                Box(Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) {
+        if (!editing) {
+            GameControls(emulator, viewport, layout) {
+                Box(
+                    Modifier.align(AbsoluteAlignment.TopRight).width(SettingsRailWidth).padding(top = 8.dp),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
                     GameSettingsMenu(settings, showSettings, fastForwardFrames, turbo, edit, cheats, saves, leave)
                 }
             }
@@ -265,7 +271,56 @@ private fun GameSurface(emulator: Emulator) {
 }
 
 @Composable
-private fun PlayKey(key: TouchKey, emulator: Emulator, modifier: Modifier) {
+private fun GameControls(
+    emulator: Emulator, viewport: ControlViewport, layout: ControlLayout, settings: @Composable BoxScope.() -> Unit,
+) {
+    val bounds = remember(viewport, layout) { TouchKey.entries.associateWith { viewport.bounds(it, layout[it]) } }
+    val density = LocalDensity.current
+    val slideRegions = remember(bounds, density) {
+        SlidingKeys.map { SlidingKeyRegion(it, bounds.getValue(it).pixels(density)) }
+    }
+    var pressed by remember { mutableIntStateOf(0) }
+
+    Box(Modifier.fillMaxSize().pointerInput(emulator, slideRegions) {
+        val slidingPointers = mutableSetOf<PointerId>()
+        try {
+            awaitPointerEventScope {
+                while (true) {
+                    val event = awaitPointerEvent()
+                    val points = buildList<Offset> {
+                        for (change in event.changes) {
+                            if (!change.pressed) {
+                                slidingPointers.remove(change.id)
+                                continue
+                            }
+                            // Direct-touch controls consume down before it reaches this parent.
+                            if (!change.previousPressed && !change.isConsumed) slidingPointers.add(change.id)
+                            if (change.id in slidingPointers) add(change.position)
+                        }
+                    }
+                    pressed = resolveSlidingKeys(points, slideRegions)
+                    emulator.input(SlidingKeyMask, pressed)
+                }
+            }
+        } finally {
+            pressed = 0
+            emulator.input(SlidingKeyMask, 0)
+        }
+    }) {
+        for (key in TouchKey.entries) {
+            val position = bounds.getValue(key).modifier()
+            when (key) {
+                TouchKey.FastForward -> FastForwardButton(emulator.fastForward, position)
+                TouchKey.Start, TouchKey.Select -> DirectGameKey(key, emulator, position)
+                else -> KeyFace(key, pressed and key.mask, position.semantics { contentDescription = key.label })
+            }
+        }
+        settings()
+    }
+}
+
+@Composable
+private fun DirectGameKey(key: TouchKey, emulator: Emulator, modifier: Modifier) {
     var current by remember { mutableIntStateOf(0) }
     KeyFace(key, current, modifier.semantics { contentDescription = key.label }
         .pointerInput(emulator, key) {
@@ -273,21 +328,11 @@ private fun PlayKey(key: TouchKey, emulator: Emulator, modifier: Modifier) {
                 awaitEachGesture {
                     do {
                         val event = awaitPointerEvent()
-                        val pointer = event.changes.firstOrNull {
+                        val inside = event.changes.any {
                             it.pressed && it.position.x in 0f..size.width.toFloat() &&
                                 it.position.y in 0f..size.height.toFloat()
                         }
-                        var bits = 0
-                        if (pointer != null) {
-                            if (key == TouchKey.Direction) {
-                                val x = pointer.position.x / size.width - .5f
-                                val y = pointer.position.y / size.height - .5f
-                                if (abs(x) > .13f) bits = bits or if (x < 0) Buttons.LEFT else Buttons.RIGHT
-                                if (abs(y) > .13f) bits = bits or if (y < 0) Buttons.UP else Buttons.DOWN
-                            } else {
-                                bits = key.mask
-                            }
-                        }
+                        val bits = if (inside) key.mask else 0
                         current = bits
                         emulator.input(key.mask, bits)
                         event.changes.forEach { it.consume() }
