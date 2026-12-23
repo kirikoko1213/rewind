@@ -21,8 +21,11 @@
 
 #include "mapinc.h"
 
+extern CartInfo iNESCart;
+
 static uint16_t latchea;
 static uint8_t latched;
+static uint8_t wxzs2;
 static uint8_t *WRAM = NULL;
 static uint32_t WRAMSIZE;
 static SFORMAT StateRegs[] =
@@ -32,7 +35,64 @@ static SFORMAT StateRegs[] =
 	{ 0 }
 };
 
+/* Waixing WXZS2/PS2 board (Wai Xing Zhan Shi 2 and related dumps).
+ * These files carry a mapper 15 header, but only decode the four
+ * registers at $x000-$x003 and ignore every other write.  The generic
+ * mapper 15 latches any address, so the game's $80FB/$8482 writes flip
+ * the banking mode and lock CHR writes, which freezes the game with a
+ * black screen right after "New Game" is chosen (see MAME's
+ * nes_waixing_wxzs2_device).  Only dispatch the known CRC32s here to
+ * leave the 100-in-1 style mapper 15 multicarts untouched. */
+static int IsWXZS2(void) {
+	return iNESCart.CRC32 == 0xabe469adu ||  /* Wai Xing Zhan Shi 2 (Ch) (Trad) */
+	       iNESCart.CRC32 == 0x23c19b53u ||  /* simplified hack in this repo */
+	       iNESCart.CRC32 == 0x64f9db18u;    /* Wai Xing Zhan Shi 2 (Ch) (Simp) */
+}
+
+static void SyncWXZS2(void) {
+	uint8_t flip = (latched >> 7) & 1;
+	uint8_t helper = (uint8_t)(latched << 1);
+
+	setmirror(((latched >> 6) & 1) ^ 1);
+	switch (latchea & 0x0FFF) {
+	case 0x000:
+		setprg8(0x8000, (uint8_t)((helper + 0) ^ flip));
+		setprg8(0xA000, (uint8_t)((helper + 1) ^ flip));
+		setprg8(0xC000, (uint8_t)((helper + 2) ^ flip));
+		setprg8(0xE000, (uint8_t)((helper + 3) ^ flip));
+		break;
+	case 0x001:
+		helper |= flip;
+		setprg8(0x8000, helper);
+		setprg8(0xA000, helper + 1);
+		setprg8(0xC000, helper + 1);
+		setprg8(0xE000, helper + 1);
+		break;
+	case 0x002:
+		helper |= flip;
+		setprg8(0x8000, helper);
+		setprg8(0xA000, helper);
+		setprg8(0xC000, helper);
+		setprg8(0xE000, helper);
+		break;
+	case 0x003:
+		helper |= flip;
+		setprg8(0x8000, helper);
+		setprg8(0xA000, helper + 1);
+		setprg8(0xC000, helper);
+		setprg8(0xE000, helper + 1);
+		break;
+	default:
+		break;
+	}
+	setchr8(0);
+}
+
 static void Sync(void) {
+	if (wxzs2) {
+		SyncWXZS2();
+		return;
+	}
 	uint32_t preg[4];
 	uint32_t bank = (latched & 0x3F) << 1;
 	switch (latchea & 0x03) {
@@ -69,6 +129,10 @@ static void Sync(void) {
 static DECLFW(M15Write) {
 	latchea = A;
 	latched = V;
+	if (wxzs2) {
+		SyncWXZS2();
+		return;
+	}
 	/* cah4e3 02.10.19 once again, there may be either two similar mapper 15 exist. the one for 110in1 or 168in1 carts with complex multi game features.
 	   and another implified version for subor/waixing chinese originals and hacks with no different modes, working only in mode 0 and which does not
 	   expect there is any CHR write protection. protecting CHR writes only for mode 3 fixes the problem, all roms may be run on the same source again. */
@@ -86,6 +150,7 @@ static void StateRestore(int version) {
 static void M15Power(void) {
 	latchea = 0x8000;
 	latched = 0;
+	wxzs2 = IsWXZS2();
 	setchr8(0);
 	setprg8r(0x10, 0x6000, 0);
 	SetReadHandler(0x6000, 0x7FFF, CartBR);
@@ -123,4 +188,3 @@ void Mapper15_Init(CartInfo *info) {
 	AddExState(WRAM, WRAMSIZE, 0, "WRAM");
 	AddExState(&StateRegs, ~0, 0, 0);
 }
-
