@@ -11,8 +11,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,11 +20,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
@@ -128,10 +125,13 @@ class MainActivity : ComponentActivity() {
     ) {
         val scope = rememberCoroutineScope()
         var games by remember { mutableStateOf(store.games()) }
+        var homeTab by rememberSaveable { mutableStateOf(HomeTab.Library) }
+        val homeState = rememberSaveableStateHolder()
         var selected by remember { mutableStateOf<Game?>(null) }
         var loading by remember { mutableStateOf(false) }
         var downloading by remember { mutableStateOf<String?>(null) }
         var catalog by remember { mutableStateOf<List<CatalogGame>?>(null) }
+        var catalogLoading by remember { mutableStateOf(true) }
         var catalogError by remember { mutableStateOf<String?>(null) }
         var refresh by remember { mutableIntStateOf(0) }
         var saveMenu by remember { mutableStateOf(false) }
@@ -140,7 +140,6 @@ class MainActivity : ComponentActivity() {
         val layoutStore = remember { ControlLayoutStore(this, cloudProfile.scope) }
         var savedLayout by remember { mutableStateOf(layoutStore.load()) }
         var draftLayout by remember { mutableStateOf<ControlLayout?>(null) }
-        var cloudSettings by remember { mutableStateOf(false) }
         var updateCheck by remember { mutableIntStateOf(0) }
         var cloudGame by remember { mutableStateOf<Game?>(null) }
         val playerPreferences = remember { getSharedPreferences("player_${cloudProfile.scope}", MODE_PRIVATE) }
@@ -168,12 +167,8 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        fun launchGame(entry: CatalogGame?, cached: Game?, resume: Boolean) {
+        fun prepareGame(entry: CatalogGame, cached: Game?, onReady: (Game) -> Unit) {
             if (loading || downloading != null) return
-            if (entry == null) {
-                cached?.let { play(it, resume) }
-                return
-            }
             downloading = entry.id
             scope.launch {
                 val prepared = withContext(Dispatchers.IO) {
@@ -188,10 +183,10 @@ class MainActivity : ComponentActivity() {
                 }
                 downloading = null
                 games = store.games()
-                prepared.onSuccess { play(it, resume) }.onFailure {
+                prepared.onSuccess(onReady).onFailure {
                     if (cached != null) {
                         report("云端配置暂未更新，已使用本机游戏")
-                        play(cached, resume)
+                        onReady(cached)
                     } else {
                         report(it.message ?: "下载失败，请重试")
                     }
@@ -199,16 +194,32 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        fun launchGame(entry: CatalogGame?, cached: Game?, resume: Boolean) {
+            if (loading || downloading != null) return
+            if (entry == null) {
+                cached?.let { play(it, resume) }
+            } else {
+                prepareGame(entry, cached) { play(it, resume) }
+            }
+        }
+
+        fun checkForUpdates() {
+            report("正在检查更新…")
+            updateCheck++
+        }
+
         LaunchedEffect(refresh) {
-            catalog = null
+            catalogLoading = true
             catalogError = null
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val list = CloudApi(this@MainActivity, cloudProfile).games()
-                    list to store.refreshCatalog(list)
+                    store.refreshCatalog(list)
+                    list
                 }
             }
-            result.onSuccess { (list, cached) -> catalog = list; games = cached }
+            catalogLoading = false
+            result.onSuccess { list -> catalog = list; games = store.games() }
                 .onFailure { catalogError = it.message ?: "无法读取云端游戏库" }
         }
 
@@ -249,8 +260,9 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        BackHandler(enabled = selected != null) {
+        BackHandler(enabled = selected != null || homeTab != HomeTab.Library) {
             when {
+                selected == null -> homeTab = HomeTab.Library
                 editingLayout -> draftLayout = null
                 playerSettings != null -> playerSettings = null
                 saveMenu -> saveMenu = false
@@ -262,9 +274,28 @@ class MainActivity : ComponentActivity() {
         Box(Modifier.fillMaxSize()) {
             val game = selected
             if (game == null) {
-                Box(Modifier.fillMaxSize().safeContentPadding()) {
-                    Library(games, catalog, catalogError, cloudProfile, store, loading, downloading,
-                        { cloudSettings = true }, { refresh++ }, ::launchGame, { cloudGame = it })
+                homeState.SaveableStateProvider("home") {
+                    HomeScreen(
+                        tab = homeTab,
+                        changeTab = { homeTab = it },
+                        games = games,
+                        catalog = catalog.orEmpty(),
+                        catalogLoading = catalogLoading,
+                        catalogError = catalogError,
+                        profile = cloudProfile,
+                        store = store,
+                        loading = loading,
+                        downloading = downloading,
+                        refresh = { refresh++ },
+                        play = ::launchGame,
+                        download = { entry -> prepareGame(entry, null) { report("已下载到「我的游戏」") } },
+                        cloudSaves = { cloudGame = it },
+                        fastForwardFrames = fastForwardFrames,
+                        turbo = turbo,
+                        showRate = { playerSettings = it },
+                        checkForUpdates = if (AppUpdates.enabled) ::checkForUpdates else null,
+                        logout = logout,
+                    )
                 }
             } else {
                 val draft = draftLayout
@@ -275,9 +306,7 @@ class MainActivity : ComponentActivity() {
                     settings = playerSettings,
                     showSettings = { playerSettings = it },
                     fastForwardFrames = fastForwardFrames,
-                    setFastForwardFrames = { fastForwardFrames = it },
                     turbo = turbo,
-                    setTurbo = { turbo = it },
                     saves = { saveMenu = true },
                     cheats = { cheatMenu = true },
                     leave = ::leave,
@@ -300,7 +329,10 @@ class MainActivity : ComponentActivity() {
                 )
             }
             message?.let {
-                Snackbar(Modifier.align(Alignment.TopCenter).safeContentPadding().padding(horizontal = 16.dp, vertical = 56.dp)) {
+                Snackbar(
+                    Modifier.align(if (game == null) Alignment.BottomCenter else Alignment.TopCenter)
+                        .safeContentPadding().padding(horizontal = 16.dp, vertical = if (game == null) 72.dp else 56.dp),
+                ) {
                     Text(it)
                 }
             }
@@ -311,115 +343,17 @@ class MainActivity : ComponentActivity() {
         selected?.takeIf { cheatMenu }?.let { game ->
             CheatsDialog(game, emulator) { cheatMenu = false }
         }
-        fun checkForUpdates() {
-            cloudSettings = false
-            report("正在检查更新…")
-            updateCheck++
-        }
-        if (cloudSettings) {
-            AccountSettings(cloudProfile.username, { cloudSettings = false },
-                if (AppUpdates.enabled) ::checkForUpdates else null, logout)
-        }
+        PlayerRateDialog(playerSettings, fastForwardFrames, { fastForwardFrames = it }, turbo, { turbo = it },
+            close = { playerSettings = null })
         if (AppUpdates.enabled) {
-            AppUpdatePrompt(updateCheck, selected == null && !loading && downloading == null && !cloudSettings && cloudGame == null) {
+            AppUpdatePrompt(updateCheck,
+                selected == null && !loading && downloading == null && playerSettings == null && cloudGame == null) {
                 report(it)
             }
         }
         cloudGame?.let { game ->
             CloudSaves(game, cloudProfile, store, { cloudGame = null }) { report(it) }
         }
-    }
-}
-
-@Composable
-private fun Library(
-    games: List<Game>, catalog: List<CatalogGame>?, catalogError: String?, profile: CloudProfile, store: GameStore,
-    loading: Boolean, downloading: String?, settings: () -> Unit, refresh: () -> Unit,
-    play: (CatalogGame?, Game?, Boolean) -> Unit, cloudSaves: (Game) -> Unit,
-) {
-    val cached = games.associateBy { it.id }
-    val remote = catalog.orEmpty().associateBy { it.id }
-    val ids = (cached.keys + remote.keys).toList()
-    val busy = loading || downloading != null
-    Column(Modifier.fillMaxSize().widthIn(max = 720.dp).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Rewind", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f))
-            TextButton(onClick = refresh, enabled = !busy) { Text("刷新") }
-            TextButton(onClick = settings, enabled = !busy) { Text("账号") }
-        }
-        Text("FC", style = MaterialTheme.typography.titleMedium)
-        if (busy || (catalog == null && catalogError == null)) {
-            LinearProgressIndicator(Modifier.fillMaxWidth())
-        }
-        val notice = when {
-            catalogError != null -> "云端游戏库加载失败：$catalogError"
-            catalog?.isEmpty() == true && ids.isEmpty() -> "云端暂无游戏"
-            else -> null
-        }
-        if (notice != null) Text(notice, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(ids, key = { it }) { id ->
-                val game = cached[id]
-                val entry = remote[id]
-                Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
-                    Row(Modifier.fillMaxWidth().padding(8.dp), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        GameCover(entry?.coverSha256 ?: game?.coverSha256.orEmpty(), entry, profile, store)
-                        Column(Modifier.weight(1f)) {
-                            Text(entry?.title ?: game?.title.orEmpty(), style = MaterialTheme.typography.titleMedium,
-                                maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                                TextButton(onClick = { play(entry, game, true) }, enabled = !busy) {
-                                    Text(when {
-                                        downloading == id -> "准备中…"
-                                        game != null && game.lastPlayed > 0 -> "继续"
-                                        else -> "开始游戏"
-                                    }, maxLines = 1)
-                                }
-                                if (game != null && game.lastPlayed > 0) {
-                                    TextButton(onClick = { play(entry, game, false) }, enabled = !busy) {
-                                        Text("重新开始", maxLines = 1)
-                                    }
-                                }
-                                if (game != null) {
-                                    TextButton(onClick = { cloudSaves(game) }, enabled = !busy) {
-                                        Text("云端记录", maxLines = 1)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun GameCover(hash: String, entry: CatalogGame?, profile: CloudProfile, store: GameStore) {
-    val context = LocalContext.current
-    val cover by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, hash, entry?.id, profile) {
-        value = null
-        if (hash.isEmpty()) return@produceState
-        value = withContext(Dispatchers.IO) {
-            runCatching {
-                val bytes = store.cover(hash) ?: if (entry != null) {
-                    CloudApi(context, profile).cover(entry).also { store.cacheCover(hash, it) }
-                } else return@runCatching null
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
-                var sample = 1
-                while (maxOf(bounds.outWidth, bounds.outHeight) / sample > 512) sample *= 2
-                val options = BitmapFactory.Options().apply { inSampleSize = sample }
-                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.asImageBitmap()
-            }.getOrNull()
-        }
-    }
-    val modifier = Modifier.size(60.dp).clip(RoundedCornerShape(6.dp))
-    val image = cover
-    if (image != null) Image(image, contentDescription = "游戏封面", modifier = modifier, contentScale = ContentScale.Crop)
-    else Box(modifier.background(Ink), contentAlignment = Alignment.Center) {
-        Text("FC", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.labelSmall)
     }
 }
 
@@ -475,7 +409,7 @@ private fun SavesDialog(
             }
         },
         confirmButton = { TextButton(onClick = close, enabled = !busy) { Text("返回游戏") } },
-        dismissButton = { TextButton(onClick = leave, enabled = !busy) { Text("返回游戏库") } })
+        dismissButton = { TextButton(onClick = leave, enabled = !busy) { Text("退出游戏") } })
     confirm?.let { slot ->
         AlertDialog(onDismissRequest = { confirm = null }, title = { Text("覆盖 ${slotLabel(slot)}？") },
             confirmButton = { TextButton(onClick = { confirm = null; save(slot) }) { Text("覆盖") } },

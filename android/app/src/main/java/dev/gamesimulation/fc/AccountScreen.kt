@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -95,17 +94,4 @@ private fun PasswordField(value: String, changed: (String) -> Unit, label: Strin
     OutlinedTextField(value, changed, Modifier.fillMaxWidth(), enabled = enabled, singleLine = true,
         label = { Text(label) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
         visualTransformation = PasswordVisualTransformation())
-}
-
-@Composable
-internal fun AccountSettings(username: String, close: () -> Unit, checkForUpdates: (() -> Unit)?, logout: () -> Unit) {
-    AlertDialog(onDismissRequest = close, title = { Text("账号") }, text = {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(username)
-            if (checkForUpdates != null) {
-                TextButton(onClick = checkForUpdates) { Text("检查更新 · ${BuildConfig.VERSION_NAME}") }
-            }
-        }
-    }, confirmButton = { TextButton(onClick = close) { Text("关闭") } },
-        dismissButton = { TextButton(onClick = logout) { Text("退出登录") } })
 }

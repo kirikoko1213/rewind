@@ -80,7 +80,7 @@ private data class ControlViewport(val width: Float, val height: Float) {
 internal fun LandscapePlayer(
     emulator: Emulator, layout: ControlLayout, editing: Boolean,
     settings: PlayerSettings?, showSettings: (PlayerSettings?) -> Unit,
-    fastForwardFrames: Int, setFastForwardFrames: (Int) -> Unit, turbo: Int, setTurbo: (Int) -> Unit,
+    fastForwardFrames: Int, turbo: Int,
     saves: () -> Unit, cheats: () -> Unit, leave: () -> Unit, edit: () -> Unit, discard: () -> Unit,
     update: (TouchKey, (KeyPlacement) -> KeyPlacement) -> Unit, saveLayout: () -> Unit,
 ) {
@@ -107,13 +107,20 @@ internal fun LandscapePlayer(
             }
         }
     }
+}
+
+@Composable
+internal fun PlayerRateDialog(
+    settings: PlayerSettings?, fastForwardFrames: Int, setFastForwardFrames: (Int) -> Unit,
+    turbo: Int, setTurbo: (Int) -> Unit, close: () -> Unit,
+) {
     when (settings) {
         PlayerSettings.FastForward -> RateDialog(
             "快进帧数", "快进期间每次画面刷新运行 ${fastForwardFrames} 帧。",
-            fastForwardFrames, FastForwardFrameRange, setFastForwardFrames, { showSettings(null) },
+            fastForwardFrames, FastForwardFrameRange, setFastForwardFrames, close,
         )
         PlayerSettings.Turbo -> RateDialog(
-            "连发频率", "每秒连发 ${turbo} 次。", turbo, 4..15, setTurbo, { showSettings(null) },
+            "连发频率", "每秒连发 ${turbo} 次。", turbo, 4..15, setTurbo, close,
         )
         else -> Unit
     }
@@ -171,7 +178,7 @@ private fun GameSettingsMenu(
             HorizontalDivider(Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
                 TextButton(onClick = { choose(saves) }, modifier = Modifier.weight(1f)) { Text("存档") }
-                TextButton(onClick = { choose(leave) }, modifier = Modifier.weight(1f)) { Text("返回游戏库") }
+                TextButton(onClick = { choose(leave) }, modifier = Modifier.weight(1f)) { Text("退出游戏") }
             }
         }
     }
