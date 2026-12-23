@@ -29,8 +29,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import kotlin.math.abs
@@ -82,8 +82,12 @@ internal fun LandscapePlayer(
                 ControlEditor(layout, viewport, update, discard, saveLayout)
             } else {
                 TouchKey.entries.forEach { key ->
-                    val bounds = viewport.bounds(key, layout[key])
-                    PlayKey(key, emulator, bounds.modifier())
+                    val position = viewport.bounds(key, layout[key]).modifier()
+                    if (key == TouchKey.FastForward) {
+                        FastForwardButton(emulator.fastForward, position)
+                    } else {
+                        PlayKey(key, emulator, position)
+                    }
                 }
             }
         }
@@ -91,13 +95,8 @@ internal fun LandscapePlayer(
             Modifier.fillMaxHeight().width(64.dp),
         ) {
             if (!editing) {
-                Column(
-                    Modifier.fillMaxSize().padding(vertical = 8.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween,
-                ) {
+                Box(Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) {
                     GameSettingsMenu(settings, showSettings, fastForwardFrames, turbo, edit, cheats, saves, leave)
-                    FastForwardButton(emulator.fastForward)
                 }
             }
         }
@@ -191,20 +190,14 @@ private fun RateDialog(
 }
 
 @Composable
-private fun FastForwardButton(input: FastForwardInput) {
+private fun FastForwardButton(input: FastForwardInput, modifier: Modifier) {
     var pressed by remember { mutableStateOf(false) }
-    val color by animateColorAsState(
-        if (pressed) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.primary,
-        label = "快进文字",
-    )
-    val background by animateColorAsState(
-        if (pressed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
-        label = "快进底色",
-    )
-    Box(
-        Modifier.size(64.dp, 48.dp)
+    FastForwardFace(
+        pressed,
+        modifier
             .semantics(mergeDescendants = true) {
                 role = Role.Button
+                contentDescription = TouchKey.FastForward.label
                 onClick {
                     input.press()
                     input.release()
@@ -230,12 +223,27 @@ private fun FastForwardButton(input: FastForwardInput) {
                     pressed = false
                     input.cancel()
                 }
-            }
-            .padding(horizontal = 4.dp, vertical = 4.dp)
-            .background(background, RoundedCornerShape(20.dp)),
+            },
+    )
+}
+
+@Composable
+private fun FastForwardFace(pressed: Boolean, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val color by animateColorAsState(
+        if (pressed) colors.onPrimary else colors.primary,
+        label = "快进图标",
+    )
+    val background by animateColorAsState(
+        if (pressed) colors.primary else colors.surface.copy(alpha = .88f),
+        label = "快进底色",
+    )
+    Box(
+        modifier.background(background, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Text("快进", color = color, style = MaterialTheme.typography.labelLarge)
+        Icon(painterResource(R.drawable.ic_fast_forward), contentDescription = null,
+            modifier = Modifier.size(22.dp), tint = color)
     }
 }
 
@@ -357,9 +365,15 @@ private fun ControlEditor(
                             latestUpdate(key) { viewport.move(key, it, dx, dy) }
                         }
                     }) {
-                    KeyFace(key, 0, Modifier.fillMaxSize())
+                    if (key == TouchKey.FastForward) {
+                        FastForwardFace(false, Modifier.fillMaxSize())
+                    } else {
+                        KeyFace(key, 0, Modifier.fillMaxSize())
+                    }
                     if (isSelected) {
                         Box(Modifier.matchParentSize().border(1.dp, accent, RoundedCornerShape(8.dp)))
+                    }
+                    if (isSelected && key.fixedSize == null) {
                         Box(Modifier.align(Alignment.BottomEnd).size(26.dp).background(accent, CircleShape)
                             .semantics { contentDescription = "缩放 ${key.label}" }
                             .pointerInput(key) {
@@ -406,19 +420,22 @@ private fun PlacementDialog(key: TouchKey, placement: KeyPlacement, close: () ->
     var size by remember(key) { mutableStateOf(placement.size.roundToInt().toString()) }
     val positionX = x.toFloatOrNull()?.takeIf { it in 0f..100f }
     val positionY = y.toFloatOrNull()?.takeIf { it in 0f..100f }
-    val width = size.toFloatOrNull()?.takeIf { it in 36f..180f }
+    val width = key.fixedSize ?: size.toFloatOrNull()?.takeIf { it in 36f..180f }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("${key.label} 的位置和大小") },
+        title = { Text(if (key.fixedSize == null) "${key.label} 的位置和大小" else "${key.label} 的位置") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("坐标以屏幕可用区域的左上角为起点，定位到按键中心。")
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     NumberField("X (%)", x, { x = it }, Modifier.weight(1f))
                     NumberField("Y (%)", y, { y = it }, Modifier.weight(1f))
-                    NumberField("大小 (dp)", size, { size = it }, Modifier.weight(1.2f))
+                    if (key.fixedSize == null) {
+                        NumberField("大小 (dp)", size, { size = it }, Modifier.weight(1.2f))
+                    }
                 }
-                Text("X、Y 为 0–100，大小为 36–180 dp。", style = MaterialTheme.typography.bodySmall)
+                Text(if (key.fixedSize == null) "X、Y 为 0–100，大小为 36–180 dp。" else "X、Y 为 0–100。",
+                    style = MaterialTheme.typography.bodySmall)
                 key.sizePartner?.let { Text("与 ${it.label} 共用大小。", style = MaterialTheme.typography.bodySmall) }
             }
         },
