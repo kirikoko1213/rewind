@@ -163,6 +163,9 @@ class MainActivity : ComponentActivity() {
         var cloudGame by remember { mutableStateOf<Game?>(null) }
         val playerPreferences = remember { getSharedPreferences("player_${cloudProfile.scope}", MODE_PRIVATE) }
         var turbo by remember { mutableIntStateOf(playerPreferences.getInt("turbo", 12)) }
+        var displayMode by remember {
+            mutableStateOf(DisplayMode.fromStorage(playerPreferences.getString(DisplayModePreference, null)))
+        }
         var fastForwardFrames by remember {
             mutableIntStateOf(playerPreferences.getInt("fast_forward_frames", DefaultFastForwardFrames)
                 .coerceIn(FastForwardFrameRange))
@@ -310,6 +313,9 @@ class MainActivity : ComponentActivity() {
             emulator.fastForwardFrames = fastForwardFrames
             playerPreferences.edit().putInt("fast_forward_frames", fastForwardFrames).apply()
         }
+        LaunchedEffect(displayMode) {
+            playerPreferences.edit().putString(DisplayModePreference, displayMode.name).apply()
+        }
         val noticeDuration = LocalAccessibilityManager.current
             ?.calculateRecommendedTimeoutMillis(NoticeDurationMillis, containsText = true) ?: NoticeDurationMillis
         LaunchedEffect(message, noticeDuration) {
@@ -368,6 +374,8 @@ class MainActivity : ComponentActivity() {
                     editing = draft != null,
                     settings = playerSettings,
                     showSettings = { playerSettings = it },
+                    displayMode = displayMode,
+                    changeDisplayMode = { displayMode = it },
                     fastForwardFrames = fastForwardFrames,
                     turbo = turbo,
                     saves = { saveMenu = true },
