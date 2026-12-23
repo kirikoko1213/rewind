@@ -205,14 +205,41 @@ internal sealed class OnlineAccount
                 location = new Uri(BaseUri, location);
             if (!IsWebAddress(location))
                 throw new InvalidDataException("云端资源的下载地址无效。");
-            using var assetRequest = new HttpRequestMessage(HttpMethod.Get, location);
-            using var assetResponse = await Asset.SendAsync(assetRequest, HttpCompletionOption.ResponseHeadersRead, token);
+            using var assetResponse = await SendAsset(location, token);
             if (!assetResponse.IsSuccessStatusCode)
                 throw new IOException($"游戏下载失败，服务器返回 {(int)assetResponse.StatusCode}。");
             return await ReadRom(assetResponse, game, token);
         }
         await EnsureSuccess(response, "下载游戏");
         return await ReadRom(response, game, token);
+    }
+
+    private static async Task<HttpResponseMessage> SendAsset(Uri location, CancellationToken token)
+    {
+        // The Windows Schannel client can fail on some machines for HTTPS assets. The
+        // Rewind backend is HTTP-first, so try the same signed OSS URL over HTTP first.
+        if (location.Scheme == Uri.UriSchemeHttps)
+        {
+            var plain = new UriBuilder(location) { Scheme = Uri.UriSchemeHttp, Port = -1 }.Uri;
+            try
+            {
+                using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
+                attempt.CancelAfter(TimeSpan.FromSeconds(20));
+                using var request = new HttpRequestMessage(HttpMethod.Get, plain);
+                var response = await Asset.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, attempt.Token);
+                if (response.IsSuccessStatusCode)
+                    return response;
+                response.Dispose();
+            }
+            catch (HttpRequestException)
+            {
+            }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
+            {
+            }
+        }
+        using var httpsRequest = new HttpRequestMessage(HttpMethod.Get, location);
+        return await Asset.SendAsync(httpsRequest, HttpCompletionOption.ResponseHeadersRead, token);
     }
 
     private static async Task<byte[]> ReadRom(HttpResponseMessage response, CatalogGame game, CancellationToken token)

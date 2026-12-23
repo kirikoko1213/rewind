@@ -31,6 +31,7 @@ public partial class MainWindow
     private bool catalogLoading;
     private bool catalogLoaded;
     private string? catalogError;
+    private string? downloadError;
     private string? downloadingId;
     private bool lobbyRefreshing;
     private string? lobbyError;
@@ -142,6 +143,7 @@ public partial class MainWindow
         catalogLoaded = false;
         catalogLoading = false;
         catalogError = null;
+        downloadError = null;
         lobbyError = null;
         downloadingId = null;
         pendingLobby = null;
@@ -257,6 +259,7 @@ public partial class MainWindow
         catalogLoaded = false;
         catalogLoading = false;
         catalogError = null;
+        downloadError = null;
         downloadingId = null;
         lobbyError = null;
         OnlineAccount.ClearSavedSession();
@@ -277,6 +280,7 @@ public partial class MainWindow
         catalogLoaded = false;
         catalogLoading = false;
         catalogError = null;
+        downloadError = null;
         downloadingId = null;
         lobbyError = null;
         ShowLogin(message);
@@ -309,6 +313,7 @@ public partial class MainWindow
                 return;
             catalog = games;
             catalogLoaded = true;
+            downloadError = null;
             statusText.Text = $"游戏库已刷新 · 共 {games.Count} 款";
         }
         catch (Exception error) when (IsCloudError(error))
@@ -338,14 +343,18 @@ public partial class MainWindow
         if (account is not { } current || gameStore is null || downloadingId is not null || session is not null)
             return;
         downloadingId = entry.Id;
+        downloadError = null;
         statusText.Text = $"正在下载「{entry.Title}」…";
         RebuildLibrary();
+        using var download = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        download.CancelAfter(TimeSpan.FromMinutes(2));
         try
         {
-            var data = await current.DownloadRom(entry, lifetime.Token);
+            var data = await current.DownloadRom(entry, download.Token);
             if (windowClosed || account != current)
                 return;
             gameStore.Install(entry, data);
+            downloadError = null;
             statusText.Text = $"已下载「{entry.Title}」到「我的游戏」";
             RefreshMyGamesView();
         }
@@ -354,7 +363,13 @@ public partial class MainWindow
             if (HandleCloudError(error))
                 return;
             if (!windowClosed && account == current)
-                statusText.Text = error is OperationCanceledException ? "下载已取消。" : error.Message;
+            {
+                downloadError = error is OperationCanceledException && download.IsCancellationRequested
+                    && !lifetime.IsCancellationRequested
+                    ? "下载超时，请检查网络后重试。"
+                    : error is OperationCanceledException ? "下载已取消。" : error.Message;
+                statusText.Text = downloadError;
+            }
         }
         finally
         {
@@ -415,6 +430,8 @@ public partial class MainWindow
         }
         if (catalogError is not null)
             AddNotice(libraryList, $"刷新失败 · {catalogError}", error: true);
+        if (downloadError is not null)
+            AddNotice(libraryList, downloadError, error: true);
         foreach (var entry in catalog)
         {
             var owned = gameStore?.Find(entry.Id) is not null;
