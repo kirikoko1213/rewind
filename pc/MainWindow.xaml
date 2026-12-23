@@ -4,39 +4,125 @@
         Title="Rewind" Width="920" Height="760" MinWidth="620" MinHeight="480"
         Background="#15191F" Foreground="#EAF0F5" WindowStartupLocation="CenterScreen"
         PreviewKeyDown="OnKeyDown" PreviewKeyUp="OnKeyUp" Deactivated="OnDeactivated">
-    <DockPanel Margin="24">
-        <WrapPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,16">
-            <Button Content="打开游戏…" Click="OpenGame" Padding="14,8" Margin="0,0,10,0" />
-            <Button Content="局域网联机…" Click="OpenLan" Padding="14,8" Margin="0,0,10,0" />
-            <Button Content="公网联机…" Click="OpenRelay" Padding="14,8" Margin="0,0,10,0" />
-            <Button x:Name="stopButton" Content="退出游戏" Click="StopGame"
-                    IsEnabled="False" Padding="14,8" Margin="0,0,10,0" />
-            <Button x:Name="saveButton" Content="临时存档 · F5" Click="CaptureState"
-                    IsEnabled="False" Padding="14,8" Margin="0,0,10,0" />
-            <Button x:Name="loadButton" Content="恢复 · F8" Click="RestoreState"
-                    IsEnabled="False" Padding="14,8" />
-        </WrapPanel>
-        <StackPanel DockPanel.Dock="Bottom" Margin="0,16,0,0">
-            <WrapPanel Margin="0,0,0,10" VerticalAlignment="Center">
-                <Button x:Name="checkUpdateButton" Content="检查更新" Click="CheckUpdate"
-                        Padding="8,3" Margin="0,0,8,0" />
-                <Button x:Name="installUpdateButton" Content="更新并重启" Click="InstallUpdate"
-                        Padding="8,3" Margin="0,0,8,0" Visibility="Collapsed" />
-                <TextBlock x:Name="updateText" Foreground="#AFBAC5" VerticalAlignment="Center" />
-            </WrapPanel>
-            <DockPanel>
-                <Button x:Name="copyCodeButton" Content="复制房间码" Click="CopyRoomCode" DockPanel.Dock="Right"
-                        Padding="8,3" Margin="8,0,0,0" Visibility="Collapsed" />
+    <Window.Resources>
+        <Style TargetType="Menu">
+            <Setter Property="Background" Value="#1B2028" />
+            <Setter Property="Foreground" Value="#EAF0F5" />
+            <Setter Property="BorderBrush" Value="#2A323D" />
+            <Setter Property="BorderThickness" Value="0,0,0,1" />
+            <Setter Property="Padding" Value="8,2" />
+        </Style>
+        <Style TargetType="MenuItem">
+            <Setter Property="Foreground" Value="#EAF0F5" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Padding" Value="10,7" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="MenuItem">
+                        <Grid>
+                            <Border x:Name="Root" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
+                                    SnapsToDevicePixels="True">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ContentPresenter Grid.Column="0" ContentSource="Header" RecognizesAccessKey="True"
+                                                      VerticalAlignment="Center" />
+                                    <TextBlock Grid.Column="1" Text="{TemplateBinding InputGestureText}" Foreground="#93A1AE"
+                                               VerticalAlignment="Center" Margin="24,0,0,0" />
+                                    <Path x:Name="Arrow" Grid.Column="2" Data="M 0 0 L 4 4 L 0 8" Stroke="#93A1AE"
+                                          StrokeThickness="1.2" Margin="12,0,0,0" VerticalAlignment="Center"
+                                          Visibility="Collapsed" />
+                                </Grid>
+                            </Border>
+                            <Popup x:Name="PART_Popup" Placement="Bottom" IsOpen="{TemplateBinding IsSubmenuOpen}"
+                                   AllowsTransparency="True" Focusable="False" PopupAnimation="Fade">
+                                <Border Background="#1B2028" BorderBrush="#3A4654" BorderThickness="1" Padding="4"
+                                        MinWidth="170">
+                                    <ItemsPresenter KeyboardNavigation.DirectionalNavigation="Cycle" />
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="Role" Value="SubmenuHeader">
+                                <Setter TargetName="PART_Popup" Property="Placement" Value="Right" />
+                                <Setter TargetName="Arrow" Property="Visibility" Value="Visible" />
+                            </Trigger>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Root" Property="Background" Value="#2F3A46" />
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="#73808D" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="Separator">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Separator">
+                        <Border Height="1" Margin="6,4" Background="#2F3A46" />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <DockPanel>
+        <Menu DockPanel.Dock="Top">
+            <MenuItem Header="游戏(_G)">
+                <MenuItem Header="打开游戏…" Click="OpenGame" />
+                <Separator />
+                <MenuItem x:Name="stopMenuItem" Header="退出游戏" Click="StopGame" IsEnabled="False" />
+            </MenuItem>
+            <MenuItem Header="联机(_N)">
+                <MenuItem Header="局域网联机…" Click="OpenLan" />
+                <MenuItem Header="公网联机…" Click="OpenRelay" />
+                <Separator />
+                <MenuItem x:Name="copyCodeMenuItem" Header="复制房间码" Click="CopyRoomCode" IsEnabled="False" />
+            </MenuItem>
+            <MenuItem Header="存档(_S)">
+                <MenuItem x:Name="saveMenuItem" Header="临时存档" InputGestureText="F5"
+                          Click="CaptureState" IsEnabled="False" />
+                <MenuItem x:Name="loadMenuItem" Header="恢复临时存档" InputGestureText="F8"
+                          Click="RestoreState" IsEnabled="False" />
+            </MenuItem>
+            <MenuItem Header="设置(_O)">
+                <MenuItem Header="自定义键位…" Click="OpenKeyBindings" />
+                <MenuItem Header="当前机型键位">
+                    <MenuItem x:Name="profileAutoItem" Header="自动（按游戏机型）" IsCheckable="True"
+                              Click="ChooseAutoProfile" />
+                    <Separator />
+                    <MenuItem x:Name="profileFcItem" Header="FC / NES" Tag="Fc" IsCheckable="True"
+                              Click="ChooseProfile" />
+                    <MenuItem x:Name="profileMdItem" Header="MD / 世嘉五代" Tag="Md" IsCheckable="True"
+                              Click="ChooseProfile" />
+                    <MenuItem x:Name="profileArcadeItem" Header="街机 / FBNeo" Tag="Arcade" IsCheckable="True"
+                              Click="ChooseProfile" />
+                    <MenuItem x:Name="profileNeoGeoItem" Header="Neo Geo（合金弹头）" Tag="NeoGeo" IsCheckable="True"
+                              Click="ChooseProfile" />
+                </MenuItem>
+                <Separator />
+                <MenuItem x:Name="checkUpdateMenuItem" Header="检查更新" Click="CheckUpdate" />
+                <MenuItem x:Name="installUpdateMenuItem" Header="更新并重启" Click="InstallUpdate"
+                          Visibility="Collapsed" />
+            </MenuItem>
+        </Menu>
+        <DockPanel Margin="16,12,16,16">
+            <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                <TextBlock x:Name="updateText" Foreground="#AFBAC5" TextWrapping="Wrap" />
                 <TextBlock x:Name="statusText" Text="打开 FC ROM 或 FBNeo 街机 ROM 集即可开始。"
-                           TextWrapping="Wrap" VerticalAlignment="Center" />
-            </DockPanel>
-            <TextBlock x:Name="controlsText" Margin="0,6,0,0" Foreground="#AFBAC5" TextWrapping="Wrap"
-                       Text="1P  方向键 / ZXCV / 右 Shift 投币 / Enter 开始     2P  WASD / GHJK / R 投币 / T 开始" />
-        </StackPanel>
-        <Border Background="#090B0E">
-            <Viewbox StretchDirection="Both">
-                <Image x:Name="screen" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor" />
-            </Viewbox>
-        </Border>
+                           TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,4,0,0" />
+                <TextBlock x:Name="controlsText" Margin="0,6,0,0" Foreground="#AFBAC5" TextWrapping="Wrap" />
+            </StackPanel>
+            <Border Background="#090B0E">
+                <Viewbox StretchDirection="Both">
+                    <Image x:Name="screen" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                </Viewbox>
+            </Border>
+        </DockPanel>
     </DockPanel>
 </Window>

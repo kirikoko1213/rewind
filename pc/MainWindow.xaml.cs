@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -9,27 +10,27 @@ namespace Rewind.Pc;
 
 public partial class MainWindow : Window
 {
-    private static readonly Key[] FirstKeys = [Key.Z, Key.RightShift, Key.Enter, Key.Up,
-        Key.Down, Key.Left, Key.Right, Key.X, Key.C, Key.V];
-    private static readonly Key[] SecondKeys = [Key.G, Key.R, Key.T, Key.W,
-        Key.S, Key.A, Key.D, Key.H, Key.J, Key.K];
-    private static readonly int[] JoypadButtons = [0, 2, 3, 4, 5, 6, 7, 8, 1, 9];
-
     private readonly HashSet<Key> pressed = [];
     private readonly bool enableAudio;
     private readonly SdlGamepads? gamepads;
+    private KeyBindings keyBindings;
+    private GamePlatform activeProfile;
+    private string? currentGamePath;
+    private string? localPlayerLabel;
     private (ushort First, ushort Second) padButtons;
     private PlayerSession? session;
     private OnlineAccount? account;
     private WriteableBitmap? bitmap;
-    private readonly string localControls;
     private readonly string idleStatus;
 
     public MainWindow()
     {
         InitializeComponent();
-        localControls = controlsText.Text;
         idleStatus = statusText.Text;
+        keyBindings = KeyBindings.Load();
+        activeProfile = keyBindings.ResolveProfile(null);
+        RefreshProfileMenu();
+        RefreshControlsText();
         RestoreWindowSettings();
         enableAudio = SdlAudio.TryInitialize();
         gamepads = SdlGamepads.TryOpen();
@@ -75,12 +76,14 @@ public partial class MainWindow : Window
     private async Task PlayGame(string path, GameRoom? room = null)
     {
         CloseGame();
+        currentGamePath = path;
+        localPlayerLabel = room?.PlayerLabel;
+        ApplyProfile();
         var running = new PlayerSession(path, enableAudio, room);
         session = running;
         RefreshUpdateButton();
-        stopButton.IsEnabled = true;
-        if (room is not null)
-            controlsText.Text = $"本机 {room.PlayerLabel}  方向键 / ZXCV / 右 Shift 投币 / Enter 开始，也可用手柄";
+        stopMenuItem.IsEnabled = true;
+        RefreshControlsText();
         Keyboard.Focus(this);
         try
         {
@@ -111,11 +114,11 @@ public partial class MainWindow : Window
                 screen.LayoutTransform = new RotateTransform(-90 * rotation);
             if (screen.Source != bitmap)
                 screen.Source = bitmap;
-            saveButton.IsEnabled = loadButton.IsEnabled = !session.IsOnline;
+            saveMenuItem.IsEnabled = loadMenuItem.IsEnabled = !session.IsOnline;
         }
         if (statusText.Text != session.Status)
             statusText.Text = session.Status;
-        copyCodeButton.Visibility = session.Code is null ? Visibility.Collapsed : Visibility.Visible;
+        copyCodeMenuItem.IsEnabled = session.Code is not null;
     }
 
     private void CopyRoomCode(object sender, RoutedEventArgs args)
@@ -136,6 +139,65 @@ public partial class MainWindow : Window
     private void RestoreState(object sender, RoutedEventArgs args) =>
         session?.Request(PlayerSession.StateCommand.Restore);
 
+    private void OpenKeyBindings(object sender, RoutedEventArgs args)
+    {
+        var dialog = new KeyBindingsWindow(keyBindings, activeProfile) { Owner = this };
+        if (dialog.ShowDialog() == true)
+        {
+            keyBindings = dialog.Result;
+            keyBindings.Save();
+            RefreshProfileMenu();
+            ApplyProfile();
+        }
+        Keyboard.Focus(this);
+    }
+
+    private void ChooseAutoProfile(object sender, RoutedEventArgs args) => SetFixedProfile(null);
+
+    private void ChooseProfile(object sender, RoutedEventArgs args)
+    {
+        if (sender is MenuItem { Tag: string tag }
+            && Enum.TryParse<GamePlatform>(tag, out var platform))
+            SetFixedProfile(platform);
+    }
+
+    private void SetFixedProfile(GamePlatform? platform)
+    {
+        keyBindings.FixedProfile = platform;
+        keyBindings.Save();
+        RefreshProfileMenu();
+        ApplyProfile();
+        Keyboard.Focus(this);
+    }
+
+    private void ApplyProfile()
+    {
+        activeProfile = keyBindings.ResolveProfile(currentGamePath);
+        pressed.Clear();
+        UpdateInput();
+        RefreshControlsText();
+    }
+
+    private void RefreshProfileMenu()
+    {
+        profileAutoItem.IsChecked = keyBindings.FixedProfile is null;
+        profileFcItem.IsChecked = keyBindings.FixedProfile == GamePlatform.Fc;
+        profileMdItem.IsChecked = keyBindings.FixedProfile == GamePlatform.Md;
+        profileArcadeItem.IsChecked = keyBindings.FixedProfile == GamePlatform.Arcade;
+        profileNeoGeoItem.IsChecked = keyBindings.FixedProfile == GamePlatform.NeoGeo;
+    }
+
+    private void RefreshControlsText()
+    {
+        var profileName = Platforms.Get(activeProfile).Name;
+        if (localPlayerLabel is not null)
+            controlsText.Text = $"当前键位：{profileName}    本机 {localPlayerLabel}  {keyBindings.Describe(activeProfile, 0)}，也可用手柄";
+        else
+            controlsText.Text = $"当前键位：{profileName}\n"
+                + $"1P  {keyBindings.Describe(activeProfile, 0)}\n"
+                + $"2P  {keyBindings.Describe(activeProfile, 1)}";
+    }
+
     private void OnKeyDown(object sender, KeyEventArgs args)
     {
         if (session is null)
@@ -154,7 +216,7 @@ public partial class MainWindow : Window
 
     private void UpdateKey(KeyEventArgs args, bool down)
     {
-        if (session is null || (!FirstKeys.Contains(args.Key) && !SecondKeys.Contains(args.Key)))
+        if (session is null || !keyBindings.IsBound(activeProfile, args.Key))
             return;
         if (down)
             pressed.Add(args.Key);
@@ -168,19 +230,8 @@ public partial class MainWindow : Window
     {
         if (!IsActive || session is null)
             return;
-        session.SetInput((ushort)(padButtons.First | Buttons(FirstKeys)),
-            (ushort)(padButtons.Second | Buttons(SecondKeys)));
-    }
-
-    private ushort Buttons(Key[] keys)
-    {
-        ushort result = 0;
-        for (var i = 0; i < keys.Length; i++)
-        {
-            if (pressed.Contains(keys[i]))
-                result |= (ushort)(1 << JoypadButtons[i]);
-        }
-        return result;
+        session.SetInput((ushort)(padButtons.First | keyBindings.BuildMask(activeProfile, 0, pressed)),
+            (ushort)(padButtons.Second | keyBindings.BuildMask(activeProfile, 1, pressed)));
     }
 
     private void OnDeactivated(object? sender, EventArgs args)
@@ -204,12 +255,14 @@ public partial class MainWindow : Window
         previous?.Dispose();
         pressed.Clear();
         padButtons = default;
+        currentGamePath = null;
+        localPlayerLabel = null;
         bitmap = null;
         screen.Source = null;
-        stopButton.IsEnabled = false;
-        copyCodeButton.Visibility = Visibility.Collapsed;
-        saveButton.IsEnabled = loadButton.IsEnabled = false;
-        controlsText.Text = localControls;
+        stopMenuItem.IsEnabled = false;
+        copyCodeMenuItem.IsEnabled = false;
+        saveMenuItem.IsEnabled = loadMenuItem.IsEnabled = false;
+        ApplyProfile();
     }
 
     protected override void OnClosing(CancelEventArgs args)

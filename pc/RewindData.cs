@@ -11,6 +11,7 @@ internal static class RewindData
         : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Rewind");
 
     private static string SettingsPath => Path.Combine(DirectoryPath, "window.json");
+    private static string KeyBindingsPath => Path.Combine(DirectoryPath, "keybindings.json");
     private static string UserCore => Path.Combine(DirectoryPath, "cores", "fbneo_libretro.dll");
     private static string LegacyCore => Path.Combine(AppContext.BaseDirectory, "cores", "fbneo_libretro.dll");
     public static string ArcadeLibrary => File.Exists(UserCore) || !File.Exists(LegacyCore) ? UserCore : LegacyCore;
@@ -44,6 +45,30 @@ internal static class RewindData
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             System.Diagnostics.Trace.TraceWarning("Unable to save Rewind window settings: {0}", error);
+        }
+    }
+
+    public static string? ReadKeyBindings()
+    {
+        try
+        {
+            return File.Exists(KeyBindingsPath) ? File.ReadAllText(KeyBindingsPath) : null;
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    public static void SaveKeyBindings(string json)
+    {
+        try
+        {
+            WriteAtomically(KeyBindingsPath, temporary => File.WriteAllText(temporary, json), overwrite: true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Unable to save Rewind key bindings: {0}", error);
         }
     }
 

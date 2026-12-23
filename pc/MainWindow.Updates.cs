@@ -28,7 +28,7 @@ public partial class MainWindow
             return;
 
         updateBusy = true;
-        checkUpdateButton.IsEnabled = false;
+        checkUpdateMenuItem.IsEnabled = false;
         RefreshUpdateButton();
         var installed = "更新";
         try
@@ -70,7 +70,7 @@ public partial class MainWindow
             return;
 
         updateBusy = true;
-        checkUpdateButton.IsEnabled = false;
+        checkUpdateMenuItem.IsEnabled = false;
         RefreshUpdateButton();
         var target = update.TargetFullRelease;
         try
@@ -136,16 +136,16 @@ public partial class MainWindow
         if (windowClosed)
             return;
 
-        checkUpdateButton.IsEnabled = updateManager?.IsInstalled != false;
+        checkUpdateMenuItem.IsEnabled = updateManager?.IsInstalled != false;
         RefreshUpdateButton();
     }
 
     private void RefreshUpdateButton()
     {
-        installUpdateButton.Visibility = availableUpdate is null ? Visibility.Collapsed : Visibility.Visible;
-        installUpdateButton.Content = downloadedUpdate ? "重启更新" : "更新并重启";
-        installUpdateButton.IsEnabled = !updateBusy && session is null;
-        installUpdateButton.ToolTip = session is null ? availableUpdate?.TargetFullRelease.NotesMarkdown : "退出游戏后可以更新。";
+        installUpdateMenuItem.Visibility = availableUpdate is null ? Visibility.Collapsed : Visibility.Visible;
+        installUpdateMenuItem.Header = downloadedUpdate ? "重启更新" : "更新并重启";
+        installUpdateMenuItem.IsEnabled = !updateBusy && session is null;
+        installUpdateMenuItem.ToolTip = session is null ? availableUpdate?.TargetFullRelease.NotesMarkdown : "退出游戏后可以更新。";
     }
 
     private static bool HasOtherPlayerInstance()
