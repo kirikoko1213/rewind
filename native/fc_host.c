@@ -25,6 +25,14 @@ static bool environment(unsigned cmd, void *data) {
         case RETRO_ENVIRONMENT_SET_INPUT_DESCRIPTORS:
         case RETRO_ENVIRONMENT_SET_CONTROLLER_INFO:
             return true;
+#ifdef __ANDROID__
+        case RETRO_ENVIRONMENT_GET_VARIABLE: {
+            struct retro_variable *variable = data;
+            // FCEUmm starts on its first preset unless the frontend requests its declared default.
+            variable->value = strcmp(variable->key, "fceumm_palette") == 0 ? "default" : NULL;
+            return variable->value != NULL;
+        }
+#endif
         case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
             *(bool *)data = false;
             return true;
