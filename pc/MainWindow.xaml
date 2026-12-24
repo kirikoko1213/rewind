@@ -55,11 +55,9 @@
                     <RowDefinition Height="Auto" />
                     <RowDefinition Height="Auto" />
                 </Grid.RowDefinitions>
-                <Border Grid.Row="0" Grid.Column="0" Background="{StaticResource PillFillBrush}" CornerRadius="99"
-                        Padding="11,5" Margin="0,0,10,0" VerticalAlignment="Center">
-                    <TextBlock x:Name="updateText" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11"
-                               TextTrimming="CharacterEllipsis" />
-                </Border>
+                <TextBlock x:Name="updateText" Grid.Row="0" Grid.Column="0" Margin="0,0,14,0"
+                           Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" TextTrimming="CharacterEllipsis"
+                           VerticalAlignment="Center" />
                 <TextBlock x:Name="statusText" Grid.Row="0" Grid.Column="1"
                            Text="打开 FC ROM 或 FBNeo 街机 ROM 集即可开始。" FontSize="12.5"
                            TextWrapping="Wrap" VerticalAlignment="Center" />
@@ -102,11 +100,8 @@
                         <Button x:Name="tabMyGamesButton" Content="我的游戏" Click="ShowMyGames" Margin="0,0,10,0" Padding="18,9" />
                         <Button x:Name="tabLobbyButton" Content="联机大厅" Click="ShowLobby" Margin="0,0,10,0" Padding="18,9" />
                     </StackPanel>
-                    <Border DockPanel.Dock="Right" Background="{StaticResource PillFillBrush}" CornerRadius="99"
-                            Padding="15,8" VerticalAlignment="Center">
-                        <TextBlock x:Name="accountText" Foreground="{StaticResource TextSecondaryBrush}"
-                                   HorizontalAlignment="Right" VerticalAlignment="Center" />
-                    </Border>
+                    <TextBlock x:Name="accountText" DockPanel.Dock="Right" Foreground="{StaticResource TextSecondaryBrush}"
+                               HorizontalAlignment="Right" VerticalAlignment="Center" />
                 </DockPanel>
                 <Grid>
                     <Grid.RowDefinitions>
