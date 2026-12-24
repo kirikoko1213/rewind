@@ -14,14 +14,15 @@ public partial class MainWindow
 
     private sealed record LobbyPending(bool Host, LocalGame Game, string? RoomId, string? TargetHost);
 
-    private static readonly Brush CardBackground = new SolidColorBrush(Color.FromRgb(0x1B, 0x20, 0x28));
-    private static readonly Brush CardBorder = new SolidColorBrush(Color.FromRgb(0x2A, 0x32, 0x3D));
-    private static readonly Brush MutedText = new SolidColorBrush(Color.FromRgb(0xAF, 0xBA, 0xC5));
-    private static readonly Brush ErrorText = new SolidColorBrush(Color.FromRgb(0xFF, 0x85, 0x85));
-    private static readonly Brush ActiveTabBackground = new SolidColorBrush(Color.FromRgb(0xFF, 0xB4, 0x4A));
-    private static readonly Brush InactiveTabBackground = new SolidColorBrush(Color.FromRgb(0x23, 0x2B, 0x35));
-    private static readonly Brush ActiveTabForeground = new SolidColorBrush(Color.FromRgb(0x16, 0x17, 0x19));
-    private static readonly Brush InactiveTabForeground = new SolidColorBrush(Color.FromRgb(0xEA, 0xF0, 0xF5));
+    private static readonly Brush CardBackground =
+        new LinearGradientBrush(Color.FromRgb(0x23, 0x2D, 0x40), Color.FromRgb(0x19, 0x21, 0x31), 90);
+    private static readonly Brush CardBorder = new SolidColorBrush(Color.FromRgb(0x30, 0x3C, 0x53));
+    private static readonly Brush MutedText = new SolidColorBrush(Color.FromRgb(0xAE, 0xB9, 0xCC));
+    private static readonly Brush ErrorText = new SolidColorBrush(Color.FromRgb(0xFF, 0x70, 0x77));
+    private static readonly Brush ActiveTabBackground = new SolidColorBrush(Color.FromRgb(0x0A, 0x84, 0xFF));
+    private static readonly Brush InactiveTabBackground = new SolidColorBrush(Color.FromRgb(0x22, 0x2C, 0x3E));
+    private static readonly Brush ActiveTabForeground = new SolidColorBrush(Color.FromRgb(0xFF, 0xFF, 0xFF));
+    private static readonly Brush InactiveTabForeground = new SolidColorBrush(Color.FromRgb(0xC8, 0xD1, 0xE0));
     private static readonly string[] PlatformOrder = ["fc", "arcade"];
 
     private GameStore? gameStore;
@@ -435,9 +436,9 @@ public partial class MainWindow
         Background = CardBackground,
         BorderBrush = CardBorder,
         BorderThickness = new Thickness(1),
-        CornerRadius = new CornerRadius(8),
-        Padding = new Thickness(14, 10, 14, 10),
-        Margin = new Thickness(0, 0, 0, 8),
+        CornerRadius = new CornerRadius(18),
+        Padding = new Thickness(18, 15, 18, 15),
+        Margin = new Thickness(0, 0, 0, 10),
         Child = child,
     };
 

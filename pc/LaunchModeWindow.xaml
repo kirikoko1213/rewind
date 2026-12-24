@@ -1,22 +1,21 @@
 <Window x:Class="Rewind.Pc.LaunchModeWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="启动游戏" Width="380" SizeToContent="Height" ResizeMode="NoResize"
-        Background="#15191F" Foreground="#EAF0F5" WindowStartupLocation="CenterOwner"
+        Title="启动游戏" Width="400" SizeToContent="Height" ResizeMode="NoResize"
+        Background="{StaticResource WindowBackgroundBrush}" Foreground="{StaticResource TextPrimaryBrush}"
+        FontFamily="{StaticResource AppFontFamily}" WindowStartupLocation="CenterOwner"
         ShowInTaskbar="False">
-    <Window.Resources>
-        <Style TargetType="Button">
-            <Setter Property="Background" Value="#232B35" />
-            <Setter Property="Foreground" Value="#EAF0F5" />
-            <Setter Property="BorderBrush" Value="#3A4654" />
-            <Setter Property="Padding" Value="14,8" />
-        </Style>
-    </Window.Resources>
-    <StackPanel Margin="22">
-        <TextBlock x:Name="titleText" FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" />
-        <TextBlock Text="请选择单机或联机启动" Foreground="#AFBAC5" Margin="0,8,0,16" />
-        <Button Content="单机游玩" Click="Single" Margin="0,0,0,8" />
-        <Button Content="联机房间" Click="Online" Margin="0,0,0,8" />
-        <Button Content="取消" IsCancel="True" HorizontalAlignment="Right" />
-    </StackPanel>
+    <Border Background="{StaticResource SurfaceGradientBrush}" BorderBrush="{StaticResource SurfaceBorderBrush}"
+            BorderThickness="1" CornerRadius="24" Margin="14" Padding="28,26,28,24">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="32" ShadowDepth="12" Opacity="0.32" Color="#000000" />
+        </Border.Effect>
+        <StackPanel>
+            <TextBlock x:Name="titleText" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />
+            <TextBlock Text="请选择单机或联机启动" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,8,0,20" />
+            <Button Content="单机游玩" Click="Single" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,0,10" />
+            <Button Content="联机房间" Click="Online" Margin="0,0,0,10" />
+            <Button Content="取消" IsCancel="True" Style="{StaticResource LinkButtonStyle}" HorizontalAlignment="Right" />
+        </StackPanel>
+    </Border>
 </Window>

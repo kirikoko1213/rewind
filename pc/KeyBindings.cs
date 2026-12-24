@@ -13,6 +13,7 @@ internal sealed class PlatformDefinition(GamePlatform platform, string name, Bin
     public GamePlatform Platform { get; } = platform;
     public string Name { get; } = name;
     public BindingAction[] Actions { get; } = actions;
+    public override string ToString() => Name;
 }
 
 internal static class Platforms
