@@ -44,15 +44,28 @@
                 <MenuItem x:Name="logoutMenuItem" Header="退出登录" Click="Logout" IsEnabled="False" />
             </MenuItem>
         </Menu>
-        <Border x:Name="statusBar" DockPanel.Dock="Bottom" Margin="22,8,22,18" Padding="18,12"
-                Background="{StaticResource SurfaceGradientBrush}" BorderBrush="{StaticResource SurfaceBorderBrush}"
-                BorderThickness="1" CornerRadius="18">
-            <StackPanel>
-                <TextBlock x:Name="updateText" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" />
-                <TextBlock x:Name="statusText" Text="打开 FC ROM 或 FBNeo 街机 ROM 集即可开始。"
-                           TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,3,0,0" />
-                <TextBlock x:Name="controlsText" Margin="0,6,0,0" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" />
-            </StackPanel>
+        <Border x:Name="statusBar" DockPanel.Dock="Bottom" Margin="24,4,24,12" Background="Transparent"
+                BorderThickness="0" Padding="0">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <Border Grid.Row="0" Grid.Column="0" Background="{StaticResource PillFillBrush}" CornerRadius="99"
+                        Padding="11,5" Margin="0,0,10,0" VerticalAlignment="Center">
+                    <TextBlock x:Name="updateText" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11"
+                               TextTrimming="CharacterEllipsis" />
+                </Border>
+                <TextBlock x:Name="statusText" Grid.Row="0" Grid.Column="1"
+                           Text="打开 FC ROM 或 FBNeo 街机 ROM 集即可开始。" FontSize="12.5"
+                           TextWrapping="Wrap" VerticalAlignment="Center" />
+                <TextBlock x:Name="controlsText" Grid.Row="1" Grid.ColumnSpan="2" Margin="3,6,0,0"
+                           FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" />
+            </Grid>
         </Border>
         <Grid>
             <Grid x:Name="loginView" Background="Transparent">
@@ -96,6 +109,44 @@
                     </Border>
                 </DockPanel>
                 <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border x:Name="categorySidebar" Grid.Column="0" Width="178" Margin="0,0,18,0"
+                            VerticalAlignment="Top" Padding="14,16,14,14" CornerRadius="22"
+                            Background="{StaticResource SurfaceGradientBrush}" BorderBrush="{StaticResource SurfaceBorderBrush}"
+                            BorderThickness="1">
+                        <StackPanel>
+                            <TextBlock Text="游戏分类" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{StaticResource TextSecondaryBrush}" Margin="6,0,0,11" />
+                            <Button x:Name="categoryFcButton" Click="ShowFcCategory" HorizontalContentAlignment="Stretch"
+                                    Padding="15,12" Margin="0,0,0,8">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="FC" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="categoryFcCount" Grid.Column="1" Text="0" FontSize="12"
+                                               Opacity="0.72" VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
+                            <Button x:Name="categoryArcadeButton" Click="ShowArcadeCategory" HorizontalContentAlignment="Stretch"
+                                    Padding="15,12">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock Text="ARC" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="categoryArcadeCount" Grid.Column="1" Text="0" FontSize="12"
+                                               Opacity="0.72" VerticalAlignment="Center" />
+                                </Grid>
+                            </Button>
+                        </StackPanel>
+                    </Border>
+                    <Grid Grid.Column="1">
                     <DockPanel x:Name="libraryPage">
                         <DockPanel DockPanel.Dock="Top" Margin="2,0,2,12">
                             <Button Content="刷新游戏库" Click="RefreshLibraryMenu" DockPanel.Dock="Right" Padding="14,7" />
@@ -132,6 +183,7 @@
                             <StackPanel x:Name="lobbyList" Margin="0,0,8,4" />
                         </ScrollViewer>
                     </DockPanel>
+                    </Grid>
                 </Grid>
             </DockPanel>
             <DockPanel x:Name="gameView" Visibility="Collapsed" Margin="22,14,22,0">
