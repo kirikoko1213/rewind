@@ -233,8 +233,9 @@ internal sealed class OnlineAccount
 
     public async Task<RemoteCheatPack> DownloadCheats(CatalogGame game, CancellationToken token)
     {
-        if (game.Platform != "fc" || game.CheatRevision.Length == 0)
+        if ((game.Platform != "fc" && game.Platform != "arcade") || game.CheatRevision.Length == 0)
             throw new InvalidDataException("该游戏暂未提供金手指。");
+        var maxWrite = game.Platform == "arcade" ? 0xFFFFFF : 0x27FFFF;
         using var response = await Api.SendAsync(Request(HttpMethod.Get, $"v1/games/{game.Id}/cheats"), token);
         await EnsureSuccess(response, "读取金手指");
         var document = await response.Content.ReadFromJsonAsync<CheatPackDto>(JsonOptions, token);
@@ -247,7 +248,7 @@ internal sealed class OnlineAccount
             var title = item.Title?.Trim() ?? "";
             var writes = item.Writes ?? [];
             if (group.Length == 0 || title.Length == 0 || writes.Length == 0 || writes.Length > 128 ||
-                writes.Any(write => write < 0 || write > 0x27ffff))
+                writes.Any(write => write < 0 || write > maxWrite))
                 throw new InvalidDataException("服务器返回的金手指数据无效。");
             entries.Add(new RemoteCheatEntry(group, title, writes));
         }

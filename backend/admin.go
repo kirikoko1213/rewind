@@ -301,7 +301,15 @@ func adminPreview(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "金手指文件超过 128 KiB")
 		return
 	}
-	preview, err := parseCHT(data)
+	platform := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("platform")))
+	if platform == "" {
+		platform = platformFC
+	}
+	if _, ok := catalogPlatformByKey[platform]; !ok {
+		fail(w, 400, "请选择有效的游戏分类")
+		return
+	}
+	preview, err := parseCHT(data, platform)
 	if err != nil {
 		fail(w, 400, err.Error())
 		return
@@ -394,11 +402,7 @@ func (s service) adminSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(cht) > 0 {
-		if edit.platform != platformFC {
-			fail(w, 400, "当前仅 FC 游戏支持 EmuCheat 金手指")
-			return
-		}
-		value, err := parseCHT(cht)
+		value, err := parseCHT(cht, edit.platform)
 		if err != nil {
 			fail(w, 400, err.Error())
 			return

@@ -185,7 +185,7 @@ VS Code 的启动任务、F5 调试和 `./backend/run-local.sh` 都会读取 `ba
 FC 或 ARC。管理页列表和 OSS 对象都按分类分开，分类创建后不能修改。
 
 - FC：红白机 / NES，上传 `.nes` 卡带（最多 32 MiB）、封面和可选的 EmuCheat 文件，检查解析预览后点「发布」。
-- ARC：FBNeo 街机，上传原始 `.zip` 或 `.7z` ROM 集（最多 128 MiB），必须保留 ROM 集原始文件名，例如 `mslug3.zip`、`wof.zip`；FBNeo 靠该文件名识别驱动。Neo Geo 和 CPS1 等都是这个分类下的内部机型，由后端根据 ROM 集名自动识别，管理员无需也无法另选 Neo Geo 分类。`neogeo.zip` BIOS 已内置在 Windows 播放器中，不再由管理员上传；启动或联机时会自动释放到播放器的运行目录。
+- ARC：FBNeo 街机，上传原始 `.zip` 或 `.7z` ROM 集（最多 128 MiB），必须保留 ROM 集原始文件名，例如 `mslug3.zip`、`wof.zip`；FBNeo 靠该文件名识别驱动。Neo Geo 和 CPS1 等都是这个分类下的内部机型，由后端根据 ROM 集名自动识别，管理员无需也无法另选 Neo Geo 分类。可同时上传 FBNeo / Neo Geo 格式的 `.cht` 金手指（`ON=地址,值`，地址为 16 位 Neo Geo 工作 RAM 地址，可带 `0x100000` 前缀），在管理页选择平台后预览并保存。`neogeo.zip` BIOS 已内置在 Windows 播放器中，不再由管理员上传；启动或联机时会自动释放到播放器的运行目录。
 
 `GET /v1/games` 默认仍只返回 FC 游戏以兼容旧客户端；Windows 客户端通过重复的 `platform` 参数（`fc`、`arcade`）获取分类和 ROM 文件名。旧客户端传入的 `platform=neogeo` 会作为 `arcade` 的别名处理。游戏 ROM 仍需登录后由后端签发短期 OSS 下载地址。
 已发布游戏的名称、封面和金手指可直接更新。更换 ROM 后通过「发布」明确上架新版本。

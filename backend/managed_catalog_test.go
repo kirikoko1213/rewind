@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -30,7 +31,7 @@ func TestCatalogEmuCheatTranslation(t *testing.T) {
 	for _, runeValue := range source {
 		encoded = append(encoded, byte(runeValue), byte(runeValue>>8))
 	}
-	report, err := parseCHT(encoded)
+	report, err := parseCHT(encoded, platformFC)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,8 +39,67 @@ func TestCatalogEmuCheatTranslation(t *testing.T) {
 		report.Entries[1].Writes[0] != 0x81fe7 || report.Entries[1].Writes[3] != 0x83203 {
 		t.Fatalf("unexpected parsed file: %+v", report)
 	}
-	if _, err := parseCHT([]byte("[Test]\nON=00,42\n[GameInfo]\nSystem=MD")); err == nil {
+	if _, err := parseCHT([]byte("[Test]\nON=00,42\n[GameInfo]\nSystem=MD"), platformFC); err == nil {
 		t.Fatal("non-FC file accepted")
+	}
+}
+
+func TestCatalogArcadeCheatTranslation(t *testing.T) {
+	source := "[无限时间]\nON=ED79,99\n[P1 更换角色]\nMarco=02BB,00\nEri=02BB,02\n[0]\nName=1P雷数不减\n0=OFF,0,0\n1=ON,10edec,63;10ede6,00;10edac,63\n[GameInfo]\nName=合金弹头3\nSystem=NEOGEO\n"
+	report, err := parseCHT([]byte(source), platformArcade)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if report.Name != "合金弹头3" || len(report.Entries) != 4 {
+		t.Fatalf("unexpected parsed file: %+v", report)
+	}
+	assertEntry := func(index int, group, title string, writes ...int) {
+		t.Helper()
+		entry := report.Entries[index]
+		if entry.Group != group || entry.Title != title || len(entry.Writes) != len(writes) {
+			t.Fatalf("entry %d = %+v, want group %q title %q writes %v", index, entry, group, title, writes)
+		}
+		for i, write := range writes {
+			if entry.Writes[i] != write {
+				t.Fatalf("entry %d write %d = %#x, want %#x", index, i, entry.Writes[i], write)
+			}
+		}
+	}
+	assertEntry(0, "无限时间", "无限时间", 0xED7999)
+	assertEntry(1, "P1 更换角色", "P1 更换角色 · Marco", 0x02BB00)
+	assertEntry(2, "P1 更换角色", "P1 更换角色 · Eri", 0x02BB02)
+	assertEntry(3, "1P雷数不减", "1P雷数不减", 0xEDEC63, 0xEDE600, 0xEDAC63)
+
+	// EmuCheat labels some Neo Geo hacks as CPS2; arcade parsing ignores System.
+	if report, err := parseCHT([]byte("[测试]\nON=10,20\n[GameInfo]\nSystem=CPS2"), platformArcade); err != nil || len(report.Entries) != 1 {
+		t.Fatalf("arcade cheat with CPS2 label rejected: %v", err)
+	}
+	if _, err := parseCHT([]byte("[测试]\nON=10,20\n[GameInfo]\nSystem=NeoGeo"), platformFC); err == nil {
+		t.Fatal("arcade file accepted as FC cheats")
+	}
+	if _, err := parseCHT([]byte("[测试]\nON=10000,20"), platformArcade); err == nil {
+		t.Fatal("out-of-range arcade address accepted")
+	}
+}
+
+func TestCatalogBuiltinArcadeCheats(t *testing.T) {
+	files, err := filepath.Glob("../pc/cheats/neogeo/*.cht")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("builtin arcade cheat files not found: %v", err)
+	}
+	for _, file := range files {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		report, err := parseCHT(data, platformArcade)
+		if err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		if len(report.Entries) == 0 {
+			t.Fatalf("%s produced no entries", file)
+		}
+		t.Logf("%s: %d entries", filepath.Base(file), len(report.Entries))
 	}
 }
 

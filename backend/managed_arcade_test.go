@@ -288,6 +288,36 @@ func TestManagedCatalogPlatforms(t *testing.T) {
 	}
 	assetLocation("/v1/games/"+neogeo.ROM+"/bios", 404)
 
+	// Arcade ROM sets accept Neo Geo/FBNeo cheat files, previewed per platform.
+	arcadeCheat := []byte("[无限时间]\nON=ED79,99\n[GameInfo]\nName=合金弹头3\nSystem=NeoGeo")
+	previewRecorder := handle(admin(httptest.NewRequest("POST", "/admin/api/cheats/preview?platform=arcade",
+		bytes.NewReader(arcadeCheat))), 200)
+	var preview cheatImport
+	if err := json.Unmarshal(previewRecorder.Body.Bytes(), &preview); err != nil || len(preview.Entries) != 1 ||
+		preview.Entries[0].Writes[0] != 0xED7999 {
+		t.Fatalf("unexpected arcade cheat preview: %s (%v)", previewRecorder.Body.String(), err)
+	}
+	handle(upload(map[string]string{"title": "合金弹头3", "platform": "arcade", "action": "save",
+		"id": neogeoID, "revision": strconv.FormatUint(neogeo.Revision, 10)},
+		map[string]uploadFile{"cht": {name: "mslug3.cht", data: arcadeCheat}}), 200)
+	neogeo = adminGame(neogeoID)
+	if neogeo.CheatCount != 1 || neogeo.CheatRevision == "" || !neogeo.Published {
+		t.Fatalf("arcade cheat was not saved: %+v", neogeo)
+	}
+	listedNeo = listGames("?platform=arcade", 200)[neogeo.ROM]
+	if listedNeo.CheatRevision != neogeo.CheatRevision {
+		t.Fatalf("arcade listing did not expose the cheat revision: %+v", listedNeo)
+	}
+	cheatPack := playerGet("/v1/games/"+neogeo.ROM+"/cheats", 200)
+	var savedPack struct {
+		Revision string         `json:"revision"`
+		Entries  []catalogCheat `json:"entries"`
+	}
+	if err := json.Unmarshal(cheatPack.Body.Bytes(), &savedPack); err != nil || savedPack.Revision != neogeo.CheatRevision ||
+		len(savedPack.Entries) != 1 || savedPack.Entries[0].Writes[0] != 0xED7999 {
+		t.Fatalf("wrong arcade cheat pack: %s (%v)", cheatPack.Body.String(), err)
+	}
+
 	handle(admin(httptest.NewRequest("DELETE", "/admin/api/games/"+neogeoID+"?revision="+
 		strconv.FormatUint(neogeo.Revision, 10), nil)), 200)
 	assetLocation("/v1/games/"+neogeo.ROM+"/rom", 404)

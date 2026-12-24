@@ -126,9 +126,6 @@ function select(game) {
   status.textContent = game?.published ? "已发布" : "草稿";
   element("unpublish").hidden = !game?.published;
   element("delete").hidden = !game;
-  element("cht-info").textContent = game?.cheatCount
-    ? `已保存 ${game.cheatCount} 项，新文件会更新当前版本的配置`
-    : "可选，支持 .cht 文件";
   element("cheat-preview").hidden = true;
   syncPlatformEditor();
   updateCover();
@@ -144,11 +141,13 @@ function syncPlatformEditor() {
   element("rom-info").textContent = game?.romSha256
     ? `已上传 · ${formatBytes(game.size)} · ${game.romSha256.slice(0, 12)}`
     : platform.hint;
-  element("cheat-file").hidden = key !== "fc";
-  if (key !== "fc") {
-    field("cht").value = "";
-    element("cheat-preview").hidden = true;
-  }
+  element("cheat-file").hidden = false;
+  element("cht-label").textContent = key === "fc" ? "EmuCheat 金手指" : "Neo Geo 金手指";
+  element("cht-info").textContent = game?.cheatCount
+    ? `已保存 ${game.cheatCount} 项，新文件会更新当前版本的配置`
+    : key === "fc"
+      ? "可选，支持 EmuCheat .cht 文件"
+      : "可选，支持 FBNeo / Neo Geo 金手指 .cht 文件";
 }
 
 async function refresh(id = state.selected?.gameId) {
@@ -158,7 +157,11 @@ async function refresh(id = state.selected?.gameId) {
 }
 
 field("cover").addEventListener("change", updateCover);
-field("platform").addEventListener("change", syncPlatformEditor);
+field("platform").addEventListener("change", () => {
+  field("cht").value = "";
+  element("cheat-preview").hidden = true;
+  syncPlatformEditor();
+});
 element("cover-preview").addEventListener("error", () => { element("cover-preview").hidden = true; });
 field("cht").addEventListener("change", async () => {
   const revision = ++state.preview;
@@ -168,7 +171,8 @@ field("cht").addEventListener("change", async () => {
   notice();
   if (!file) return;
   try {
-    const parsed = await api("cheats/preview", { method: "POST", body: file });
+    const key = state.selected?.platform || field("platform").value || "fc";
+    const parsed = await api(`cheats/preview?platform=${encodeURIComponent(key)}`, { method: "POST", body: file });
     if (revision !== state.preview) return;
     element("cheat-summary").textContent = `识别 ${parsed.entries.length} 项，跳过 ${parsed.skipped} 行`;
     element("cheat-game").textContent = parsed.gameName ? `文件标注：${parsed.gameName}` : "";

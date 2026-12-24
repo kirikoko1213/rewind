@@ -292,10 +292,6 @@ func (m *managedCatalog) save(ctx context.Context, edit managedEdit) (string, er
 			return "", fmt.Errorf("upload cover to OSS: %w", err)
 		}
 	}
-	if edit.cheats != nil && platform != platformFC {
-		return "", errors.New("当前仅 FC 游戏支持 EmuCheat 金手指")
-	}
-
 	tx, err := m.db.BeginTx(ctx, nil)
 	if err != nil {
 		return "", err

@@ -63,9 +63,7 @@ public partial class MainWindow : Window
         IReadOnlyList<CheatWrite>? cheats = null;
         if (room is null && cheatSelections.TryGetValue(game.Id, out var selected))
         {
-            var pack = BuiltinCheats.ForFile(game.FilePath);
-            if (pack is null && remoteCheats.TryGetValue(game.Id, out var cached) && cached.Revision.Length > 0)
-                pack = cached.Pack;
+            var pack = ActiveCheatPack(game);
             if (pack is not null)
                 cheats = BuiltinCheats.Resolve(pack, selected);
         }

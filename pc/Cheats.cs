@@ -129,7 +129,7 @@ internal static partial class BuiltinCheats
         return new SharedCheatPlan(summary.Length == 0 ? $"已启用 {writes.Length} 项效果" : summary, writes);
     }
 
-    public static CheatPack FromRemote(string revision, RemoteCheatPack remote)
+    public static CheatPack FromRemote(string revision, RemoteCheatPack remote, bool isFc = true)
     {
         var groups = new Dictionary<string, List<CheatOption>>(StringComparer.Ordinal);
         foreach (var entry in remote.Entries)
@@ -141,7 +141,7 @@ internal static partial class BuiltinCheats
                 : entry.Title == entry.Group || entry.Title.Length == 0 ? "开启" : entry.Title;
             if (options.Any(option => option.Label == label))
                 label = $"{label}（{options.Count + 1}）";
-            options.Add(new CheatOption(label, [.. entry.Writes.Select(packed => new CheatWrite((ushort)(packed >> 8), (byte)packed, IsFc: true))]));
+            options.Add(new CheatOption(label, [.. entry.Writes.Select(packed => new CheatWrite((ushort)(packed >> 8), (byte)packed, IsFc: isFc))]));
         }
         return new CheatPack($"remote:{revision}", [.. groups.Select(pair => new CheatGroup(pair.Key, [.. pair.Value]))]);
     }
