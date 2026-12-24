@@ -49,6 +49,8 @@ public partial class MainWindow
     private void ShowLogin(string? message = null)
     {
         selectedCategory = "fc";
+        if (librarySearchBox is not null)
+            librarySearchBox.Text = string.Empty;
         loginView.Visibility = Visibility.Visible;
         homeView.Visibility = Visibility.Collapsed;
         gameView.Visibility = Visibility.Collapsed;
@@ -253,13 +255,39 @@ public partial class MainWindow
 
     private void SelectCategory(string platform)
     {
-        if (!PlatformOrder.Contains(platform) || selectedCategory == platform)
+        var hadSearch = activeTab == HomeTab.Library && LibrarySearchTerms().Length > 0;
+        if (!PlatformOrder.Contains(platform) || (selectedCategory == platform && !hadSearch))
             return;
         selectedCategory = platform;
+        if (hadSearch)
+        {
+            librarySearchBox.Text = string.Empty;
+            return;
+        }
         if (activeTab == HomeTab.Library)
             RebuildLibrary();
         else if (activeTab == HomeTab.MyGames)
             RebuildMyGames();
+    }
+
+    private string[] LibrarySearchTerms() =>
+        librarySearchBox.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private void OnLibrarySearchChanged(object sender, TextChangedEventArgs args)
+    {
+        if (librarySearchHint is null || clearLibrarySearchButton is null)
+            return;
+        var empty = librarySearchBox.Text.Length == 0;
+        librarySearchHint.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        clearLibrarySearchButton.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        if (activeTab == HomeTab.Library)
+            RebuildLibrary();
+    }
+
+    private void ClearLibrarySearch(object sender, RoutedEventArgs args)
+    {
+        librarySearchBox.Text = string.Empty;
+        librarySearchBox.Focus();
     }
 
     private void PreferAvailableLocalCategory()
@@ -274,6 +302,8 @@ public partial class MainWindow
     private void UpdateCategorySidebar()
     {
         categorySidebar.Visibility = activeTab == HomeTab.Lobby ? Visibility.Collapsed : Visibility.Visible;
+        var searching = activeTab == HomeTab.Library && LibrarySearchTerms().Length > 0;
+        categorySidebar.Opacity = searching ? 0.52 : 1;
         if (activeTab == HomeTab.MyGames)
         {
             categoryFcCount.Text = localGames.Count(game => game.Platform == "fc").ToString();
@@ -284,8 +314,8 @@ public partial class MainWindow
             categoryFcCount.Text = catalog.Count(item => item.Platform == "fc").ToString();
             categoryArcadeCount.Text = catalog.Count(item => item.Platform == "arcade").ToString();
         }
-        StyleTab(categoryFcButton, selectedCategory == "fc");
-        StyleTab(categoryArcadeButton, selectedCategory == "arcade");
+        StyleTab(categoryFcButton, !searching && selectedCategory == "fc");
+        StyleTab(categoryArcadeButton, !searching && selectedCategory == "arcade");
     }
 
     private void Logout(object sender, RoutedEventArgs args)
@@ -502,6 +532,14 @@ public partial class MainWindow
     private void RebuildLibrary()
     {
         libraryList.Children.Clear();
+        var terms = LibrarySearchTerms();
+        var searching = terms.Length > 0;
+        IEnumerable<CatalogGame> selected = searching
+            ? catalog.Where(entry => terms.All(term => entry.Title.Contains(term, StringComparison.OrdinalIgnoreCase)))
+            : catalog.Where(entry => entry.Platform == selectedCategory);
+        var entries = selected.OrderBy(entry => Array.IndexOf(PlatformOrder, entry.Platform)).ToList();
+        librarySearchSummary.Text = searching ? $"全库搜索「{string.Join(" ", terms)}」 · {entries.Count} 款" : "";
+        librarySearchSummary.Visibility = searching ? Visibility.Visible : Visibility.Collapsed;
         UpdateCategorySidebar();
         if (catalogLoading)
         {
@@ -517,10 +555,11 @@ public partial class MainWindow
             AddNotice(libraryList, $"刷新失败 · {catalogError}", error: true);
         if (downloadError is not null)
             AddNotice(libraryList, downloadError, error: true);
-        var entries = catalog.Where(entry => entry.Platform == selectedCategory).ToList();
         if (entries.Count == 0)
         {
-            AddNotice(libraryList, $"「{(selectedCategory == "arcade" ? "ARC" : "FC")}」分类暂无游戏。");
+            AddNotice(libraryList, searching
+                ? $"全库没有找到匹配「{string.Join(" ", terms)}」的游戏。"
+                : $"「{(selectedCategory == "arcade" ? "ARC" : "FC")}」分类暂无游戏。");
             return;
         }
         foreach (var entry in entries)
@@ -537,7 +576,7 @@ public partial class MainWindow
             });
             info.Children.Add(new TextBlock
             {
-                Text = FormatSize(entry.Size) + (owned ? " · 已在「我的游戏」" : " · 未下载"),
+                Text = (searching ? $"{entry.PlatformName} · " : "") + FormatSize(entry.Size) + (owned ? " · 已在「我的游戏」" : " · 未下载"),
                 Foreground = MutedText,
                 FontSize = 12,
                 Margin = new Thickness(0, 4, 0, 0),
