@@ -22,12 +22,16 @@ public partial class MainWindow : Window
     private OnlineAccount? account;
     private WriteableBitmap? bitmap;
     private int presentPending;
+    private DisplayRefreshRate? displayRefreshRate;
+    private bool matchRefreshRate;
     private readonly string idleStatus;
 
     public MainWindow()
     {
         InitializeComponent();
         idleStatus = statusText.Text;
+        matchRefreshRate = RewindData.ReadMatchRefreshRate();
+        matchRefreshMenuItem.IsChecked = matchRefreshRate;
         keyBindings = KeyBindings.Load();
         activeProfile = keyBindings.ResolveProfile(null);
         RefreshProfileMenu();
@@ -64,6 +68,8 @@ public partial class MainWindow : Window
         logoutMenuItem.IsEnabled = false;
         saveMenuItem.IsEnabled = loadMenuItem.IsEnabled = false;
         ShowGameView();
+        if (matchRefreshRate)
+            displayRefreshRate ??= DisplayRefreshRate.TryEnable(this);
         Keyboard.Focus(this);
         try
         {
@@ -247,6 +253,8 @@ public partial class MainWindow : Window
 
     private void CloseGame()
     {
+        displayRefreshRate?.Dispose();
+        displayRefreshRate = null;
         var previous = session;
         session = null;
         previous?.FrameAvailable -= OnFrameAvailable;
@@ -264,6 +272,21 @@ public partial class MainWindow : Window
         ApplyProfile();
         if (!windowClosed)
             ShowHome();
+    }
+
+    private void ToggleRefreshMatch(object sender, RoutedEventArgs args)
+    {
+        matchRefreshRate = matchRefreshMenuItem.IsChecked;
+        RewindData.SaveMatchRefreshRate(matchRefreshRate);
+        if (!matchRefreshRate)
+        {
+            displayRefreshRate?.Dispose();
+            displayRefreshRate = null;
+        }
+        else if (session is not null)
+        {
+            displayRefreshRate ??= DisplayRefreshRate.TryEnable(this);
+        }
     }
 
     protected override void OnClosing(CancelEventArgs args)

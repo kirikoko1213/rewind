@@ -120,6 +120,8 @@
                               Click="ChooseProfile" />
                 </MenuItem>
                 <Separator />
+                <MenuItem x:Name="matchRefreshMenuItem" Header="游戏时自动匹配刷新率" IsCheckable="True"
+                          Click="ToggleRefreshMatch" />
                 <MenuItem x:Name="checkUpdateMenuItem" Header="检查更新" Click="CheckUpdate" />
                 <MenuItem x:Name="installUpdateMenuItem" Header="更新并重启" Click="InstallUpdate"
                           Visibility="Collapsed" />
