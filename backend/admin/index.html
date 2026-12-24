@@ -17,7 +17,7 @@
     <div class="layout">
       <section class="panel library" aria-labelledby="catalog-title">
         <header class="panel-head">
-          <h2 id="catalog-title">FC 游戏库</h2>
+          <h2 id="catalog-title">游戏目录</h2>
           <button id="refresh" type="button" class="quiet">刷新</button>
         </header>
         <label for="search" class="sr-only">按名称搜索</label>
@@ -31,12 +31,18 @@
           <span id="game-status" class="status" hidden></span>
         </header>
         <form id="editor">
+          <label for="platform">机种</label>
+          <select id="platform" name="platform" required>
+            <option value="fc">FC / NES</option>
+            <option value="arcade">街机 / FBNeo</option>
+            <option value="neogeo">Neo Geo</option>
+          </select>
           <label for="title">游戏名称</label>
           <input id="title" name="title" required maxlength="160" autocomplete="off">
           <div class="file-grid">
             <div class="file">
-              <label for="rom">NES 文件</label>
-              <p id="rom-info" class="muted">最多 32 MiB</p>
+              <label for="rom" id="rom-label">NES 文件</label>
+              <p id="rom-info" class="muted">FC 的 NES 文件最多 32 MiB</p>
               <input id="rom" name="rom" type="file" accept=".nes,application/octet-stream">
             </div>
             <div class="file cover-file">
@@ -48,7 +54,12 @@
               <img id="cover-preview" alt="封面预览" hidden>
             </div>
           </div>
-          <div class="file cheats">
+          <div id="bios-file" class="file bios-file" hidden>
+            <label for="bios">Neo Geo BIOS</label>
+            <p id="bios-info" class="muted">neogeo.zip，最多 8 MiB</p>
+            <input id="bios" name="bios" type="file" accept=".zip,application/zip">
+          </div>
+          <div id="cheat-file" class="file cheats">
             <label for="cht">EmuCheat 金手指</label>
             <p id="cht-info" class="muted">可选，支持 .cht 文件</p>
             <input id="cht" name="cht" type="file" accept=".cht">

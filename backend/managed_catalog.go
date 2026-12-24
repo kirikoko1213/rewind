@@ -25,6 +25,7 @@ const managedGamesSchema = `
 CREATE TABLE IF NOT EXISTS fc_catalog_games (
   id CHAR(32) CHARACTER SET ascii PRIMARY KEY,
   title VARCHAR(160) NOT NULL,
+  platform VARCHAR(16) CHARACTER SET ascii NOT NULL DEFAULT 'fc',
   cover_key VARCHAR(255) NOT NULL DEFAULT '',
   cover_sha CHAR(64) CHARACTER SET ascii NOT NULL DEFAULT '',
   current_rom CHAR(64) CHARACTER SET ascii NOT NULL DEFAULT '',
@@ -39,9 +40,21 @@ CREATE TABLE IF NOT EXISTS fc_catalog_roms (
   game_id CHAR(32) CHARACTER SET ascii NOT NULL,
   object_key VARCHAR(255) NOT NULL,
   size INT UNSIGNED NOT NULL,
+  file_name VARCHAR(128) NOT NULL DEFAULT '',
   cheats JSON NOT NULL,
   cheat_revision CHAR(64) CHARACTER SET ascii NOT NULL DEFAULT '',
   CONSTRAINT fk_fc_catalog_game FOREIGN KEY (game_id) REFERENCES fc_catalog_games(id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
+
+const managedPlatformAssetsSchema = `
+CREATE TABLE IF NOT EXISTS catalog_platform_assets (
+  platform VARCHAR(16) CHARACTER SET ascii NOT NULL,
+  kind VARCHAR(16) CHARACTER SET ascii NOT NULL,
+  sha CHAR(64) CHARACTER SET ascii NOT NULL,
+  object_key VARCHAR(255) NOT NULL,
+  file_name VARCHAR(128) NOT NULL,
+  size INT UNSIGNED NOT NULL,
+  PRIMARY KEY (platform, kind)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`
 
 const managedObjectCleanupSchema = `
@@ -54,7 +67,9 @@ var (
 	gameIDPattern      = regexp.MustCompile(`^[0-9a-f]{32}$`)
 	errCatalogConflict = errors.New("游戏已被修改，请刷新后重试")
 	errDuplicateROM    = errors.New("该 ROM 已属于另一款游戏")
-	errMissingROM      = errors.New("请先上传 NES 文件")
+	errMissingROM      = errors.New("请先上传 ROM 文件")
+	errMissingBIOS     = errors.New("请先上传 Neo Geo BIOS（neogeo.zip）")
+	errPlatformLocked  = errors.New("游戏机种创建后不能修改")
 	errObjectCleanup   = errors.New("部分 OSS 文件删除失败")
 )
 
@@ -145,9 +160,27 @@ func (m *managedCatalog) init(ctx context.Context) error {
 	if err := m.db.PingContext(ctx); err != nil {
 		return fmt.Errorf("connect catalog MySQL: %w", err)
 	}
-	for _, schema := range []string{managedGamesSchema, managedROMsSchema, managedObjectCleanupSchema} {
+	for _, schema := range []string{managedGamesSchema, managedROMsSchema, managedObjectCleanupSchema, managedPlatformAssetsSchema} {
 		if _, err := m.db.ExecContext(ctx, schema); err != nil {
 			return fmt.Errorf("initialize catalog schema: %w", err)
+		}
+	}
+	// Existing deployments predate per-machine categories and arcade ROMs.
+	// MySQL has no portable ADD COLUMN IF NOT EXISTS, so check the catalog
+	// before applying the two additive migrations.
+	for _, column := range []struct{ table, name, definition string }{
+		{"fc_catalog_games", "platform", "platform VARCHAR(16) CHARACTER SET ascii NOT NULL DEFAULT 'fc' AFTER title"},
+		{"fc_catalog_roms", "file_name", "file_name VARCHAR(128) NOT NULL DEFAULT '' AFTER size"},
+	} {
+		var count int
+		if err := m.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.COLUMNS
+			WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=? AND COLUMN_NAME=?`, column.table, column.name).Scan(&count); err != nil {
+			return fmt.Errorf("check catalog schema: %w", err)
+		}
+		if count == 0 {
+			if _, err := m.db.ExecContext(ctx, "ALTER TABLE "+column.table+" ADD COLUMN "+column.definition); err != nil {
+				return fmt.Errorf("migrate catalog schema: %w", err)
+			}
 		}
 	}
 	return nil
@@ -156,19 +189,27 @@ func (m *managedCatalog) init(ctx context.Context) error {
 type managedGame struct {
 	ID            string `json:"gameId"`
 	Title         string `json:"title"`
+	Platform      string `json:"platform"`
 	CoverSHA      string `json:"coverSha256"`
 	ROM           string `json:"romSha256"`
+	FileName      string `json:"fileName"`
 	Size          int    `json:"size"`
 	CheatRevision string `json:"cheatRevision"`
 	CheatCount    int    `json:"cheatCount"`
+	BiosSHA       string `json:"biosSha256,omitempty"`
+	BiosFileName  string `json:"biosFileName,omitempty"`
+	BiosSize      int    `json:"biosSize,omitempty"`
 	Published     bool   `json:"published"`
 	Revision      uint64 `json:"revision"`
 }
 
 func (m *managedCatalog) list(ctx context.Context, published bool) ([]managedGame, error) {
-	query := `SELECT g.id, g.title, g.cover_sha, g.current_rom, COALESCE(r.size, 0),
-		COALESCE(r.cheat_revision, ''), COALESCE(JSON_LENGTH(r.cheats), 0), g.published, g.revision
-		FROM fc_catalog_games g LEFT JOIN fc_catalog_roms r ON g.current_rom = r.sha`
+	query := `SELECT g.id, g.title, g.platform, g.cover_sha, g.current_rom, COALESCE(r.size, 0),
+		COALESCE(r.file_name, ''), COALESCE(r.cheat_revision, ''), COALESCE(JSON_LENGTH(r.cheats), 0),
+		COALESCE(b.sha, ''), COALESCE(b.file_name, ''), COALESCE(b.size, 0), g.published, g.revision
+		FROM fc_catalog_games g
+		LEFT JOIN fc_catalog_roms r ON g.current_rom = r.sha
+		LEFT JOIN catalog_platform_assets b ON b.platform = g.platform AND b.kind = 'bios'`
 	if published {
 		query += " WHERE g.published AND r.sha IS NOT NULL"
 	}
@@ -181,9 +222,16 @@ func (m *managedCatalog) list(ctx context.Context, published bool) ([]managedGam
 	result := []managedGame{}
 	for rows.Next() {
 		var game managedGame
-		if err := rows.Scan(&game.ID, &game.Title, &game.CoverSHA, &game.ROM, &game.Size,
-			&game.CheatRevision, &game.CheatCount, &game.Published, &game.Revision); err != nil {
+		if err := rows.Scan(&game.ID, &game.Title, &game.Platform, &game.CoverSHA, &game.ROM, &game.Size,
+			&game.FileName, &game.CheatRevision, &game.CheatCount, &game.BiosSHA, &game.BiosFileName, &game.BiosSize,
+			&game.Published, &game.Revision); err != nil {
 			return nil, err
+		}
+		if game.Platform == "" {
+			game.Platform = platformFC
+		}
+		if game.FileName == "" && game.Platform == platformFC {
+			game.FileName = "game.nes"
 		}
 		result = append(result, game)
 	}
@@ -192,28 +240,66 @@ func (m *managedCatalog) list(ctx context.Context, published bool) ([]managedGam
 
 type managedEdit struct {
 	id, title, action   string
+	platform            string
 	revision            uint64
-	rom, cover          []byte
+	rom, cover, bios    []byte
+	romFileName         string
+	biosFileName        string
 	coverExt, coverType string
 	cheats              *cheatImport
 }
 
 func (m *managedCatalog) save(ctx context.Context, edit managedEdit) (string, error) {
-	var romSHA, romKey, coverSHA, coverKey string
+	platform := edit.platform
+	if edit.id == "" {
+		if platform == "" {
+			platform = platformFC
+		}
+	} else {
+		var stored string
+		if err := m.db.QueryRowContext(ctx, "SELECT platform FROM fc_catalog_games WHERE id=?", edit.id).Scan(&stored); err != nil {
+			return "", err
+		}
+		if stored == "" {
+			stored = platformFC
+		}
+		if platform != "" && platform != stored {
+			return "", errPlatformLocked
+		}
+		platform = stored
+	}
+	definition, ok := catalogPlatformByKey[platform]
+	if !ok {
+		return "", errors.New("请选择有效的游戏机种")
+	}
+	var romSHA, romKey, coverSHA, coverKey, biosSHA, biosKey string
 	// Immutable object names make concurrent uploads and retries safe for existing releases.
 	if len(edit.rom) > 0 {
 		romSHA = romID(edit.rom)
-		romKey = "fc/roms/" + romSHA + ".nes"
+		romKey = platformROMKey(platform, romSHA, edit.romFileName)
 		if err := m.objects.put(ctx, romKey, "application/octet-stream", edit.rom); err != nil {
 			return "", fmt.Errorf("upload ROM to OSS: %w", err)
 		}
 	}
 	if len(edit.cover) > 0 {
 		coverSHA = romID(edit.cover)
-		coverKey = "fc/covers/" + coverSHA + edit.coverExt
+		coverKey = platformCoverKey(platform, coverSHA, edit.coverExt)
 		if err := m.objects.put(ctx, coverKey, edit.coverType, edit.cover); err != nil {
 			return "", fmt.Errorf("upload cover to OSS: %w", err)
 		}
+	}
+	if len(edit.bios) > 0 {
+		if !definition.RequiresBIOS {
+			return "", errors.New("只有 Neo Geo 游戏需要上传 BIOS")
+		}
+		biosSHA = romID(edit.bios)
+		biosKey = platformBIOSKey(platform, biosSHA)
+		if err := m.objects.put(ctx, biosKey, "application/octet-stream", edit.bios); err != nil {
+			return "", fmt.Errorf("upload BIOS to OSS: %w", err)
+		}
+	}
+	if edit.cheats != nil && platform != platformFC {
+		return "", errors.New("当前仅 FC 游戏支持 EmuCheat 金手指")
 	}
 
 	tx, err := m.db.BeginTx(ctx, nil)
@@ -230,7 +316,7 @@ func (m *managedCatalog) save(ctx context.Context, edit managedEdit) (string, er
 			return "", err
 		}
 		id = hex.EncodeToString(random[:])
-		if _, err := tx.ExecContext(ctx, "INSERT INTO fc_catalog_games(id,title) VALUES(?,?)", id, edit.title); err != nil {
+		if _, err := tx.ExecContext(ctx, "INSERT INTO fc_catalog_games(id,title,platform) VALUES(?,?,?)", id, edit.title, platform); err != nil {
 			return "", err
 		}
 	} else {
@@ -250,8 +336,8 @@ func (m *managedCatalog) save(ctx context.Context, edit managedEdit) (string, er
 		}
 	}
 	if romSHA != "" && romSHA != currentROM {
-		_, err := tx.ExecContext(ctx, `INSERT INTO fc_catalog_roms(sha,game_id,object_key,size,cheats)
-			VALUES(?,?,?,?,JSON_ARRAY()) ON DUPLICATE KEY UPDATE sha=sha`, romSHA, id, romKey, len(edit.rom))
+		_, err := tx.ExecContext(ctx, `INSERT INTO fc_catalog_roms(sha,game_id,object_key,size,file_name,cheats)
+			VALUES(?,?,?,?,?,JSON_ARRAY()) ON DUPLICATE KEY UPDATE sha=sha`, romSHA, id, romKey, len(edit.rom), edit.romFileName)
 		if err != nil {
 			return "", err
 		}
@@ -263,6 +349,30 @@ func (m *managedCatalog) save(ctx context.Context, edit managedEdit) (string, er
 			return "", errDuplicateROM
 		}
 		currentROM, published = romSHA, false
+	}
+	var staleBiosKey string
+	if len(edit.bios) > 0 {
+		err := tx.QueryRowContext(ctx, `SELECT object_key FROM catalog_platform_assets
+			WHERE platform=? AND kind=? FOR UPDATE`, platform, platformAssetBio).Scan(&staleBiosKey)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return "", err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO catalog_platform_assets
+			(platform,kind,sha,object_key,file_name,size) VALUES(?,?,?,?,?,?)
+			ON DUPLICATE KEY UPDATE sha=?,object_key=?,file_name=?,size=?`,
+			platform, platformAssetBio, biosSHA, biosKey, edit.biosFileName, len(edit.bios),
+			biosSHA, biosKey, edit.biosFileName, len(edit.bios)); err != nil {
+			return "", err
+		}
+		if staleBiosKey == biosKey {
+			staleBiosKey = ""
+		}
+		if staleBiosKey != "" {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO fc_catalog_object_cleanup(object_key) VALUES(?)
+				ON DUPLICATE KEY UPDATE object_key=object_key`, staleBiosKey); err != nil {
+				return "", err
+			}
+		}
 	}
 	if edit.cheats != nil {
 		if currentROM == "" {
@@ -282,6 +392,16 @@ func (m *managedCatalog) save(ctx context.Context, edit managedEdit) (string, er
 		if currentROM == "" {
 			return "", errMissingROM
 		}
+		if definition.RequiresBIOS {
+			var biosCount int
+			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM catalog_platform_assets
+				WHERE platform=? AND kind=?`, platform, platformAssetBio).Scan(&biosCount); err != nil {
+				return "", err
+			}
+			if biosCount == 0 {
+				return "", errMissingBIOS
+			}
+		}
 		published = true
 	case "unpublish":
 		published = false
@@ -290,7 +410,17 @@ func (m *managedCatalog) save(ctx context.Context, edit managedEdit) (string, er
 		published=?,revision=revision+1 WHERE id=?`, edit.title, coverKey, coverSHA, currentROM, published, id); err != nil {
 		return "", err
 	}
-	return id, tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	if staleBiosKey != "" {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
+		defer cancel()
+		if err := m.removeUnreferencedObjects(cleanupCtx, []string{staleBiosKey}); err != nil {
+			log.Printf("catalog BIOS cleanup queued: %v", err)
+		}
+	}
+	return id, nil
 }
 
 // delete removes a game and its ROMs from MySQL, then synchronously removes the
@@ -401,7 +531,8 @@ func (m *managedCatalog) removeUnreferencedObjects(ctx context.Context, keys []s
 		var references int
 		if err := m.db.QueryRowContext(ctx, `SELECT
 			(SELECT COUNT(*) FROM fc_catalog_games WHERE cover_key=?) +
-			(SELECT COUNT(*) FROM fc_catalog_roms WHERE object_key=?)`, key, key).Scan(&references); err != nil {
+			(SELECT COUNT(*) FROM fc_catalog_roms WHERE object_key=?) +
+			(SELECT COUNT(*) FROM catalog_platform_assets WHERE object_key=?)`, key, key, key).Scan(&references); err != nil {
 			errs = append(errs, fmt.Errorf("check references for %s: %w", key, err))
 			continue
 		}

@@ -222,27 +222,32 @@ func catalogFailure(w http.ResponseWriter, err error) {
 	fail(w, 500, "目录服务操作失败，请检查 MySQL 或 OSS 配置")
 }
 
-func uploadBytes(form *multipart.Form, key string, limit int) ([]byte, error) {
+func uploadFormFile(form *multipart.Form, key string, limit int) ([]byte, string, error) {
 	files := form.File[key]
 	if len(files) == 0 {
-		return nil, nil
+		return nil, "", nil
 	}
 	if len(files) != 1 || files[0].Size == 0 || files[0].Size > int64(limit) {
-		return nil, errors.New("文件为空、重复上传或超过大小限制")
+		return nil, "", errors.New("文件为空、重复上传或超过大小限制")
 	}
 	file, err := files[0].Open()
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	defer file.Close()
 	data, err := io.ReadAll(io.LimitReader(file, int64(limit)+1))
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if len(data) > limit {
-		return nil, errors.New("文件超过大小限制")
+		return nil, "", errors.New("文件超过大小限制")
 	}
-	return data, nil
+	return data, files[0].Filename, nil
+}
+
+func uploadBytes(form *multipart.Form, key string, limit int) ([]byte, error) {
+	data, _, err := uploadFormFile(form, key, limit)
+	return data, err
 }
 
 func validateNES(data []byte) bool {
@@ -305,7 +310,13 @@ func adminPreview(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s service) adminSave(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, maxROM+maxCover+maxCHT+64*1024)
+	// Arcade ROM sets include the Neo Geo BIOS and can be well over the
+	// original 32 MiB NES limit. Give one large upload enough time to finish
+	// without increasing timeouts for the rest of the API.
+	controller := http.NewResponseController(w)
+	_ = controller.SetReadDeadline(time.Now().Add(10 * time.Minute))
+	_ = controller.SetWriteDeadline(time.Now().Add(10 * time.Minute))
+	r.Body = http.MaxBytesReader(w, r.Body, int64(maxArcadeROM+maxPlatformBIOS+maxCover+maxCHT+256*1024))
 	if err := r.ParseMultipartForm(1024 * 1024); err != nil {
 		fail(w, 400, "上传数据无效或超过大小限制")
 		return
@@ -313,7 +324,7 @@ func (s service) adminSave(w http.ResponseWriter, r *http.Request) {
 	defer r.MultipartForm.RemoveAll()
 	edit := managedEdit{
 		id: r.PostForm.Get("id"), title: strings.TrimSpace(r.PostForm.Get("title")),
-		action: r.PostForm.Get("action"),
+		action: r.PostForm.Get("action"), platform: strings.ToLower(strings.TrimSpace(r.PostForm.Get("platform"))),
 	}
 	if edit.title == "" || !utf8.ValidString(edit.title) || utf8.RuneCountInString(edit.title) > 160 ||
 		(edit.action != "save" && edit.action != "publish" && edit.action != "unpublish") {
@@ -328,14 +339,60 @@ func (s service) adminSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if edit.platform == "" {
+		if edit.id == "" {
+			edit.platform = platformFC
+		} else {
+			err := s.managed.db.QueryRowContext(r.Context(), "SELECT platform FROM fc_catalog_games WHERE id=?", edit.id).Scan(&edit.platform)
+			if errors.Is(err, sql.ErrNoRows) {
+				fail(w, 404, "游戏不存在")
+				return
+			}
+			if err != nil {
+				catalogFailure(w, err)
+				return
+			}
+			if edit.platform == "" {
+				edit.platform = platformFC
+			}
+		}
+	}
+	definition, ok := catalogPlatformByKey[edit.platform]
+	if !ok {
+		fail(w, 400, "请选择有效的游戏机种")
+		return
+	}
 	var err error
-	edit.rom, err = uploadBytes(r.MultipartForm, "rom", maxROM)
+	edit.rom, edit.romFileName, err = uploadFormFile(r.MultipartForm, "rom", definition.MaxROM)
 	if err != nil {
 		fail(w, 400, err.Error())
 		return
 	}
-	if len(edit.rom) > 0 && !validateNES(edit.rom) {
-		fail(w, 400, "NES 文件无效或已截断")
+	if len(edit.rom) > 0 {
+		fileName, validationErr := validateManagedROM(edit.platform, edit.romFileName, edit.rom)
+		if validationErr != nil {
+			fail(w, 400, validationErr.Error())
+			return
+		}
+		edit.romFileName = fileName
+	}
+	edit.bios, edit.biosFileName, err = uploadFormFile(r.MultipartForm, "bios", maxPlatformBIOS)
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	if len(edit.bios) > 0 {
+		fileName, validationErr := validateManagedBIOS(edit.platform, edit.biosFileName, edit.bios)
+		if validationErr != nil {
+			fail(w, 400, validationErr.Error())
+			return
+		}
+		edit.biosFileName = fileName
+	} else {
+		edit.biosFileName = ""
+	}
+	if len(edit.bios) > 0 && !definition.RequiresBIOS {
+		fail(w, 400, "只有 Neo Geo 游戏需要上传 BIOS")
 		return
 	}
 	edit.cover, err = uploadBytes(r.MultipartForm, "cover", maxCover)
@@ -356,6 +413,10 @@ func (s service) adminSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(cht) > 0 {
+		if edit.platform != platformFC {
+			fail(w, 400, "当前仅 FC 游戏支持 EmuCheat 金手指")
+			return
+		}
 		value, err := parseCHT(cht)
 		if err != nil {
 			fail(w, 400, err.Error())
@@ -363,13 +424,13 @@ func (s service) adminSave(w http.ResponseWriter, r *http.Request) {
 		}
 		edit.cheats = &value
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 75*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
 	defer cancel()
 	id, err := s.managed.save(ctx, edit)
 	switch {
-	case errors.Is(err, errCatalogConflict), errors.Is(err, errDuplicateROM):
+	case errors.Is(err, errCatalogConflict), errors.Is(err, errDuplicateROM), errors.Is(err, errPlatformLocked):
 		fail(w, 409, err.Error())
-	case errors.Is(err, errMissingROM):
+	case errors.Is(err, errMissingROM), errors.Is(err, errMissingBIOS):
 		fail(w, 400, err.Error())
 	case errors.Is(err, sql.ErrNoRows):
 		fail(w, 404, "游戏不存在")

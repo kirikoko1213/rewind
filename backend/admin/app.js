@@ -4,6 +4,27 @@ const element = (id) => document.getElementById(id);
 const form = element("editor");
 const field = (name) => form.elements.namedItem(name);
 const state = { games: [], selected: null, busy: false, preview: 0, cover: null };
+const platformOrder = ["fc", "arcade", "neogeo"];
+const platforms = {
+  fc: {
+    label: "FC / NES",
+    romLabel: "NES 文件",
+    accept: ".nes,application/octet-stream",
+    hint: "FC 的 NES 文件最多 32 MiB",
+  },
+  arcade: {
+    label: "街机 / FBNeo",
+    romLabel: "街机 ROM 集（保留原文件名）",
+    accept: ".zip,.7z,application/zip,application/x-7z-compressed",
+    hint: "上传原始 .zip 或 .7z ROM 集，最多 128 MiB",
+  },
+  neogeo: {
+    label: "Neo Geo",
+    romLabel: "Neo Geo ROM 集（保留原文件名）",
+    accept: ".zip,.7z,application/zip,application/x-7z-compressed",
+    hint: "上传原始 .zip 或 .7z ROM 集（例如 mslug3.zip），最多 128 MiB",
+  },
+};
 
 async function api(path, options = {}) {
   const response = await fetch(`/admin/api/${path}`, {
@@ -25,7 +46,9 @@ function notice(message = "", error = false) {
 
 function busy(value) {
   state.busy = value;
-  for (const input of form.elements) input.disabled = value;
+  for (const input of form.elements) {
+    input.disabled = value || (input === field("platform") && !!state.selected);
+  }
   element("create").disabled = value;
   element("refresh").disabled = value;
   for (const button of element("games").querySelectorAll("button")) button.disabled = value;
@@ -33,6 +56,10 @@ function busy(value) {
 
 function coverURL(game) {
   return `/admin/api/games/${game.gameId}/cover?v=${game.coverSha256}`;
+}
+
+function formatBytes(size) {
+  return size >= 1048576 ? `${(size / 1048576).toFixed(2)} MiB` : `${size} 字节`;
 }
 
 function renderList() {
@@ -43,31 +70,39 @@ function renderList() {
   const empty = element("empty");
   empty.textContent = query ? "没有匹配的游戏" : "游戏库为空";
   empty.hidden = shown.length > 0;
-  for (const game of shown) {
-    const li = document.createElement("li");
-    const button = document.createElement("button");
-    button.type = "button";
-    button.disabled = state.busy;
-    if (state.selected?.gameId === game.gameId) button.setAttribute("aria-current", "true");
-    const thumbnail = game.coverSha256 ? document.createElement("img") : document.createElement("div");
-    if (game.coverSha256) {
-      thumbnail.src = coverURL(game);
-      thumbnail.alt = "";
-      thumbnail.addEventListener("error", () => {
-        const placeholder = document.createElement("div");
-        placeholder.className = "thumbnail";
-        thumbnail.replaceWith(placeholder);
-      });
-    } else thumbnail.className = "thumbnail";
-    const title = document.createElement("span");
-    title.textContent = game.title;
-    const status = document.createElement("span");
-    status.className = game.published ? "status live" : "status";
-    status.textContent = game.published ? "已发布" : "草稿";
-    button.append(thumbnail, title, status);
-    button.addEventListener("click", () => select(game));
-    li.append(button);
-    list.append(li);
+  for (const key of platformOrder) {
+    const group = shown.filter((game) => (game.platform || "fc") === key);
+    if (!group.length) continue;
+    const heading = document.createElement("li");
+    heading.className = "platform-heading";
+    heading.textContent = `${platforms[key].label} · ${group.length}`;
+    list.append(heading);
+    for (const game of group) {
+      const li = document.createElement("li");
+      const button = document.createElement("button");
+      button.type = "button";
+      button.disabled = state.busy;
+      if (state.selected?.gameId === game.gameId) button.setAttribute("aria-current", "true");
+      const thumbnail = game.coverSha256 ? document.createElement("img") : document.createElement("div");
+      if (game.coverSha256) {
+        thumbnail.src = coverURL(game);
+        thumbnail.alt = "";
+        thumbnail.addEventListener("error", () => {
+          const placeholder = document.createElement("div");
+          placeholder.className = "thumbnail";
+          thumbnail.replaceWith(placeholder);
+        });
+      } else thumbnail.className = "thumbnail";
+      const title = document.createElement("span");
+      title.textContent = game.title;
+      const status = document.createElement("span");
+      status.className = game.published ? "status live" : "status";
+      status.textContent = game.published ? "已发布" : "草稿";
+      button.append(thumbnail, title, status);
+      button.addEventListener("click", () => select(game));
+      li.append(button);
+      list.append(li);
+    }
   }
 }
 
@@ -88,6 +123,8 @@ function select(game) {
   state.preview++;
   form.reset();
   field("title").value = game?.title || "";
+  field("platform").value = game?.platform || "fc";
+  field("platform").disabled = !!game;
   element("editor-title").textContent = game ? "编辑游戏" : "新建游戏";
   const status = element("game-status");
   status.hidden = !game;
@@ -95,15 +132,29 @@ function select(game) {
   status.textContent = game?.published ? "已发布" : "草稿";
   element("unpublish").hidden = !game?.published;
   element("delete").hidden = !game;
-  element("rom-info").textContent = game?.romSha256
-    ? `已上传 · ${(game.size / 1024).toFixed(0)} KiB · ${game.romSha256.slice(0, 12)}`
-    : "最多 32 MiB";
   element("cht-info").textContent = game?.cheatCount
     ? `已保存 ${game.cheatCount} 项，新文件会更新当前版本的配置`
     : "可选，支持 .cht 文件";
   element("cheat-preview").hidden = true;
+  syncPlatformEditor();
   updateCover();
   renderList();
+}
+
+function syncPlatformEditor() {
+  const key = state.selected?.platform || field("platform").value || "fc";
+  const platform = platforms[key] || platforms.fc;
+  const game = state.selected;
+  element("rom-label").textContent = platform.romLabel;
+  field("rom").accept = platform.accept;
+  element("rom-info").textContent = game?.romSha256
+    ? `已上传 · ${formatBytes(game.size)} · ${game.romSha256.slice(0, 12)}`
+    : platform.hint;
+  element("bios-file").hidden = key !== "neogeo";
+  element("bios-info").textContent = game?.biosSha256
+    ? `已配置 · ${formatBytes(game.biosSize)} · ${game.biosSha256.slice(0, 12)}`
+    : "发布 Neo Geo 游戏前必须上传 neogeo.zip，最多 8 MiB";
+  element("cheat-file").hidden = key !== "fc";
 }
 
 async function refresh(id = state.selected?.gameId) {
@@ -113,6 +164,7 @@ async function refresh(id = state.selected?.gameId) {
 }
 
 field("cover").addEventListener("change", updateCover);
+field("platform").addEventListener("change", syncPlatformEditor);
 element("cover-preview").addEventListener("error", () => { element("cover-preview").hidden = true; });
 field("cht").addEventListener("change", async () => {
   const revision = ++state.preview;
@@ -149,8 +201,9 @@ form.addEventListener("submit", async (event) => {
   if (state.selected) {
     data.set("id", state.selected.gameId);
     data.set("revision", state.selected.revision);
+    data.set("platform", state.selected.platform || "fc");
   }
-  for (const key of ["rom", "cover", "cht"]) {
+  for (const key of ["rom", "bios", "cover", "cht"]) {
     if (!field(key).files.length) data.delete(key);
   }
   busy(true);

@@ -10,7 +10,12 @@ using System.Text.RegularExpressions;
 
 namespace Rewind.Pc;
 
-internal sealed record CatalogGame(string Id, string Title, int Size, string GameId, string CoverSha256, string CheatRevision);
+internal sealed record CatalogGame(string Id, string Title, int Size, string GameId, string CoverSha256, string CheatRevision,
+    string Platform = "fc", string FileName = "", string BiosSha256 = "", string BiosFileName = "", int BiosSize = 0)
+{
+    public bool IsArcade => Platform is "arcade" or "neogeo";
+    public string PlatformName => Platforms.TryParseStorageKey(Platform, out var platform) ? Platforms.Get(platform).Name : Platform;
+}
 internal sealed record LobbyRoom(string Id, string GameId, string GameTitle, string Host, long CreatedAt);
 
 internal sealed class CloudAuthException(string message) : Exception(message);
@@ -18,8 +23,10 @@ internal sealed class CloudAuthException(string message) : Exception(message);
 internal sealed class OnlineAccount
 {
     private const int MaxRomBytes = 128 * 1024 * 1024;
+    private const int MaxBiosBytes = 8 * 1024 * 1024;
     private static readonly Regex Hex32 = new("^[0-9a-f]{32}$", RegexOptions.Compiled);
     private static readonly Regex Hex64 = new("^[0-9a-f]{64}$", RegexOptions.Compiled);
+    private static readonly Regex ArchiveNamePattern = new("^[a-z0-9][a-z0-9._-]{0,119}$", RegexOptions.Compiled);
     private static readonly Regex UsernamePattern = new("^[a-z0-9_]{3,32}$", RegexOptions.Compiled);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web) { WriteIndented = true };
     private static readonly HttpClient Api = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
@@ -33,7 +40,8 @@ internal sealed class OnlineAccount
 
     private sealed record AccountUser(string? Id, string? Username);
     private sealed record SignInResponse(AccountUser? User, string? Session, long ExpiresAt);
-    private sealed record GameDto(string? Id, string? Title, int Size, string? GameId, string? CoverSha256, string? CheatRevision);
+    private sealed record GameDto(string? Id, string? Title, int Size, string? GameId, string? CoverSha256, string? CheatRevision,
+        string? Platform, string? FileName, string? BiosSha256, string? BiosFileName, int BiosSize);
     private sealed record GameListResponse(List<GameDto>? Games);
     private sealed record LobbyRoomDto(string? Id, string? GameId, string? GameTitle, string? Host, long CreatedAt);
     private sealed record LobbyListResponse(List<LobbyRoomDto>? Rooms);
@@ -167,7 +175,8 @@ internal sealed class OnlineAccount
 
     public async Task<List<CatalogGame>> ListGames(CancellationToken token)
     {
-        using var response = await Api.SendAsync(Request(HttpMethod.Get, "v1/games"), token);
+        using var response = await Api.SendAsync(Request(HttpMethod.Get,
+            "v1/games?platform=fc&platform=arcade&platform=neogeo"), token);
         await EnsureSuccess(response, "读取游戏库");
         var document = await response.Content.ReadFromJsonAsync<GameListResponse>(JsonOptions, token);
         if (document?.Games is null)
@@ -187,15 +196,48 @@ internal sealed class OnlineAccount
                 throw new InvalidDataException("云端游戏 ID 无效。");
             if ((cover.Length > 0 && !Hex64.IsMatch(cover)) || (cheats.Length > 0 && !Hex64.IsMatch(cheats)))
                 throw new InvalidDataException("云端游戏资源版本无效。");
-            var title = string.IsNullOrWhiteSpace(item.Title) ? "FC 游戏" : item.Title.Trim();
-            games.Add(new CatalogGame(id, title, item.Size, gameId, cover, cheats));
+            // An older backend has no platform fields and only serves FC games.
+            var platform = string.IsNullOrWhiteSpace(item.Platform) ? "fc" : item.Platform.Trim().ToLowerInvariant();
+            var fileName = item.FileName?.Trim() ?? "";
+            var bios = item.BiosSha256?.Trim() ?? "";
+            var biosFileName = item.BiosFileName?.Trim() ?? "";
+            if (platform is not ("fc" or "arcade" or "neogeo"))
+                continue;
+            if (platform == "fc")
+            {
+                fileName = "game.nes";
+                bios = biosFileName = "";
+            }
+            else
+            {
+                if (!ArchiveNamePattern.IsMatch(fileName) || Path.GetExtension(fileName) is not (".zip" or ".7z"))
+                    throw new InvalidDataException("街机 ROM 集文件名无效。");
+                if (platform == "neogeo")
+                {
+                    if (!Hex64.IsMatch(bios) || biosFileName != "neogeo.zip" || item.BiosSize is < 1 or > MaxBiosBytes)
+                        throw new InvalidDataException("Neo Geo BIOS 信息无效。");
+                }
+                else if (bios.Length > 0)
+                {
+                    throw new InvalidDataException("街机 BIOS 信息无效。");
+                }
+            }
+            var title = string.IsNullOrWhiteSpace(item.Title) ? "游戏" : item.Title.Trim();
+            games.Add(new CatalogGame(id, title, item.Size, gameId, cover, cheats, platform, fileName,
+                platform == "neogeo" ? bios : "", platform == "neogeo" ? biosFileName : "", platform == "neogeo" ? item.BiosSize : 0));
         }
         return games.DistinctBy(game => game.Id).ToList();
     }
 
-    public async Task<byte[]> DownloadRom(CatalogGame game, CancellationToken token)
+    public Task<byte[]> DownloadRom(CatalogGame game, CancellationToken token) =>
+        DownloadAsset($"v1/games/{game.Id}/rom", game.Size, game.Id, "游戏", "下载游戏", token);
+
+    public Task<byte[]> DownloadBios(CatalogGame game, CancellationToken token) =>
+        DownloadAsset($"v1/games/{game.Id}/bios", game.BiosSize, game.BiosSha256, "BIOS", "下载 BIOS", token);
+
+    private async Task<byte[]> DownloadAsset(string path, int size, string digest, string kind, string action, CancellationToken token)
     {
-        using var response = await Api.SendAsync(Request(HttpMethod.Get, $"v1/games/{game.Id}/rom"),
+        using var response = await Api.SendAsync(Request(HttpMethod.Get, path),
             HttpCompletionOption.ResponseHeadersRead, token);
         if (response.StatusCode is HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect
             or HttpStatusCode.Found or HttpStatusCode.SeeOther)
@@ -207,11 +249,11 @@ internal sealed class OnlineAccount
                 throw new InvalidDataException("云端资源的下载地址无效。");
             using var assetResponse = await SendAsset(location, token);
             if (!assetResponse.IsSuccessStatusCode)
-                throw new IOException($"游戏下载失败，服务器返回 {(int)assetResponse.StatusCode}。");
-            return await ReadRom(assetResponse, game, token);
+                throw new IOException($"{kind}下载失败，服务器返回 {(int)assetResponse.StatusCode}。");
+            return await ReadVerifiedAsset(assetResponse, size, digest, kind, token);
         }
-        await EnsureSuccess(response, "下载游戏");
-        return await ReadRom(response, game, token);
+        await EnsureSuccess(response, action);
+        return await ReadVerifiedAsset(response, size, digest, kind, token);
     }
 
     private static async Task<HttpResponseMessage> SendAsset(Uri location, CancellationToken token)
@@ -242,26 +284,26 @@ internal sealed class OnlineAccount
         return await Asset.SendAsync(httpsRequest, HttpCompletionOption.ResponseHeadersRead, token);
     }
 
-    private static async Task<byte[]> ReadRom(HttpResponseMessage response, CatalogGame game, CancellationToken token)
+    private static async Task<byte[]> ReadVerifiedAsset(HttpResponseMessage response, int size, string digest, string kind, CancellationToken token)
     {
         await using var stream = await response.Content.ReadAsStreamAsync(token);
-        using var memory = new MemoryStream(game.Size);
+        using var memory = new MemoryStream(size);
         var buffer = new byte[64 * 1024];
         while (true)
         {
             var count = await stream.ReadAsync(buffer, token);
             if (count == 0)
                 break;
-            if (memory.Length + count > game.Size)
-                throw new InvalidDataException("下载的游戏大小与游戏库不一致。");
+            if (memory.Length + count > size)
+                throw new InvalidDataException($"下载的{kind}大小与游戏库不一致。");
             memory.Write(buffer, 0, count);
         }
-        if (memory.Length != game.Size)
-            throw new InvalidDataException("下载的游戏大小与游戏库不一致。");
+        if (memory.Length != size)
+            throw new InvalidDataException($"下载的{kind}大小与游戏库不一致。");
         var data = memory.ToArray();
-        var digest = Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
-        if (digest != game.Id)
-            throw new InvalidDataException("下载的游戏校验失败，请重试。");
+        var actual = Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();
+        if (actual != digest)
+            throw new InvalidDataException($"下载的{kind}校验失败，请重试。");
         return data;
     }
 

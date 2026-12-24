@@ -22,9 +22,14 @@ type catalogGame struct {
 	ID            string `json:"id"`
 	Title         string `json:"title"`
 	Size          int    `json:"size"`
+	Platform      string `json:"platform"`
+	FileName      string `json:"fileName,omitempty"`
 	GameID        string `json:"gameId,omitempty"`
 	CoverSHA      string `json:"coverSha256,omitempty"`
 	CheatRevision string `json:"cheatRevision,omitempty"`
+	BiosSHA       string `json:"biosSha256,omitempty"`
+	BiosFileName  string `json:"biosFileName,omitempty"`
+	BiosSize      int    `json:"biosSize,omitempty"`
 	file          string
 }
 
@@ -78,7 +83,7 @@ func loadCatalog(dir string) (*catalog, error) {
 		if title == "" {
 			title = "FC 卡带"
 		}
-		game := catalogGame{ID: id, Title: title, Size: len(data), file: name}
+		game := catalogGame{ID: id, Title: title, Size: len(data), Platform: platformFC, FileName: name, file: name}
 		result.games = append(result.games, game)
 		result.byID[id] = game
 	}
@@ -114,6 +119,15 @@ func (c *catalog) readROM(name string) ([]byte, error) {
 }
 
 func (s service) listGames(w http.ResponseWriter, r *http.Request, _ string) {
+	platforms, err := parsePlatformFilter(r.URL.Query()["platform"])
+	if err != nil {
+		fail(w, 400, "invalid platform filter")
+		return
+	}
+	allowed := make(map[string]bool, len(platforms))
+	for _, platform := range platforms {
+		allowed[platform] = true
+	}
 	if s.managed != nil {
 		records, err := s.managed.list(r.Context(), true)
 		if err != nil {
@@ -122,14 +136,18 @@ func (s service) listGames(w http.ResponseWriter, r *http.Request, _ string) {
 		}
 		games := make([]catalogGame, 0, len(records))
 		for _, game := range records {
+			if !allowed[game.Platform] {
+				continue
+			}
 			games = append(games, catalogGame{ID: game.ROM, Title: game.Title, Size: game.Size,
-				GameID: game.ID, CoverSHA: game.CoverSHA, CheatRevision: game.CheatRevision})
+				Platform: game.Platform, FileName: game.FileName, GameID: game.ID, CoverSHA: game.CoverSHA,
+				CheatRevision: game.CheatRevision, BiosSHA: game.BiosSHA, BiosFileName: game.BiosFileName, BiosSize: game.BiosSize})
 		}
 		writeJSON(w, 200, map[string][]catalogGame{"games": games})
 		return
 	}
 	games := []catalogGame{}
-	if s.catalog != nil {
+	if s.catalog != nil && allowed[platformFC] {
 		games = s.catalog.games
 	}
 	writeJSON(w, http.StatusOK, map[string][]catalogGame{"games": games})
@@ -165,4 +183,22 @@ func (s service) downloadGame(w http.ResponseWriter, r *http.Request, _ string) 
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	http.ServeContent(w, r, "game.nes", time.Time{}, bytes.NewReader(data))
+}
+
+func (s service) downloadBIOS(w http.ResponseWriter, r *http.Request, _ string) {
+	id := r.PathValue("id")
+	if s.managed == nil || !romPattern.MatchString(id) {
+		fail(w, http.StatusNotFound, "BIOS not found")
+		return
+	}
+	var key string
+	err := s.managed.db.QueryRowContext(r.Context(), `SELECT b.object_key
+		FROM fc_catalog_games g
+		JOIN catalog_platform_assets b ON b.platform=g.platform AND b.kind=?
+		WHERE g.current_rom=? AND g.published`, platformAssetBio, id).Scan(&key)
+	if errors.Is(err, sql.ErrNoRows) {
+		fail(w, http.StatusNotFound, "BIOS not found")
+		return
+	}
+	s.redirectCatalogAsset(w, r, key, err)
 }

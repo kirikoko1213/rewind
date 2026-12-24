@@ -85,6 +85,7 @@ func (s service) handler() http.Handler {
 	s.registerRelayRoutes(mux)
 	mux.HandleFunc("GET /v1/games", s.authorize(s.listGames))
 	mux.HandleFunc("GET /v1/games/{id}/rom", s.authorize(s.downloadGame))
+	mux.HandleFunc("GET /v1/games/{id}/bios", s.authorize(s.downloadBIOS))
 	mux.HandleFunc("GET /v1/games/{id}/cover", s.authorize(s.managedCover))
 	mux.HandleFunc("GET /v1/games/{id}/cheats", s.authorize(s.managedCheats))
 	s.registerAdmin(mux)

@@ -22,6 +22,7 @@ public partial class MainWindow
     private static readonly Brush InactiveTabBackground = new SolidColorBrush(Color.FromRgb(0x23, 0x2B, 0x35));
     private static readonly Brush ActiveTabForeground = new SolidColorBrush(Color.FromRgb(0x16, 0x17, 0x19));
     private static readonly Brush InactiveTabForeground = new SolidColorBrush(Color.FromRgb(0xEA, 0xF0, 0xF5));
+    private static readonly string[] PlatformOrder = ["fc", "arcade", "neogeo"];
 
     private GameStore? gameStore;
     private HomeTab activeTab = HomeTab.Library;
@@ -347,13 +348,25 @@ public partial class MainWindow
         statusText.Text = $"正在下载「{entry.Title}」…";
         RebuildLibrary();
         using var download = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-        download.CancelAfter(TimeSpan.FromMinutes(2));
+        download.CancelAfter(TimeSpan.FromMinutes(entry.IsArcade ? 10 : 2));
         try
         {
             var data = await current.DownloadRom(entry, download.Token).ConfigureAwait(false);
             if (windowClosed || account != current)
                 return;
-            gameStore.Install(entry, data);
+            byte[]? bios = null;
+            if (entry.Platform == "neogeo")
+            {
+                RunOnUi(() =>
+                {
+                    if (!windowClosed && account == current)
+                        statusText.Text = $"正在下载「{entry.Title}」的 BIOS…";
+                });
+                bios = await current.DownloadBios(entry, download.Token).ConfigureAwait(false);
+                if (windowClosed || account != current)
+                    return;
+            }
+            gameStore.Install(entry, data, bios);
             RunOnUi(() =>
             {
                 if (windowClosed || account != current)
@@ -467,43 +480,56 @@ public partial class MainWindow
             AddNotice(libraryList, $"刷新失败 · {catalogError}", error: true);
         if (downloadError is not null)
             AddNotice(libraryList, downloadError, error: true);
-        foreach (var entry in catalog)
+        var firstGroup = true;
+        foreach (var group in catalog.GroupBy(entry => entry.Platform).OrderBy(group => Array.IndexOf(PlatformOrder, group.Key)))
         {
-            var owned = gameStore?.Find(entry.Id) is not null;
-            var downloading = downloadingId == entry.Id;
-            var info = new StackPanel();
-            info.Children.Add(new TextBlock
+            libraryList.Children.Add(new TextBlock
             {
-                Text = entry.Title,
-                FontSize = 15,
+                Text = $"{group.First().PlatformName} · {group.Count()} 款",
+                FontSize = 16,
                 FontWeight = FontWeights.SemiBold,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-            });
-            info.Children.Add(new TextBlock
-            {
-                Text = FormatSize(entry.Size) + (owned ? " · 已在「我的游戏」" : " · 未下载"),
                 Foreground = MutedText,
-                FontSize = 12,
-                Margin = new Thickness(0, 4, 0, 0),
+                Margin = new Thickness(2, firstGroup ? 2 : 14, 0, 8),
             });
-            var button = new Button
+            firstGroup = false;
+            foreach (var entry in group)
             {
-                Content = downloading ? "下载中…" : owned ? "已拥有" : "获取",
-                IsEnabled = !downloading && !owned && downloadingId is null,
-                Padding = new Thickness(16, 6, 16, 6),
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(12, 0, 0, 0),
-            };
-            if (!owned && !downloading)
-                button.Click += (_, _) => _ = DownloadGameAsync(entry);
-            var grid = new Grid();
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            Grid.SetColumn(info, 0);
-            Grid.SetColumn(button, 1);
-            grid.Children.Add(info);
-            grid.Children.Add(button);
-            libraryList.Children.Add(Card(grid));
+                var owned = gameStore?.Find(entry.Id) is not null;
+                var downloading = downloadingId == entry.Id;
+                var info = new StackPanel();
+                info.Children.Add(new TextBlock
+                {
+                    Text = entry.Title,
+                    FontSize = 15,
+                    FontWeight = FontWeights.SemiBold,
+                    TextTrimming = TextTrimming.CharacterEllipsis,
+                });
+                info.Children.Add(new TextBlock
+                {
+                    Text = FormatSize(entry.Size) + (owned ? " · 已在「我的游戏」" : " · 未下载"),
+                    Foreground = MutedText,
+                    FontSize = 12,
+                    Margin = new Thickness(0, 4, 0, 0),
+                });
+                var button = new Button
+                {
+                    Content = downloading ? "下载中…" : owned ? "已拥有" : "获取",
+                    IsEnabled = !downloading && !owned && downloadingId is null,
+                    Padding = new Thickness(16, 6, 16, 6),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(12, 0, 0, 0),
+                };
+                if (!owned && !downloading)
+                    button.Click += (_, _) => _ = DownloadGameAsync(entry);
+                var grid = new Grid();
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                Grid.SetColumn(info, 0);
+                Grid.SetColumn(button, 1);
+                grid.Children.Add(info);
+                grid.Children.Add(button);
+                libraryList.Children.Add(Card(grid));
+            }
         }
     }
 
@@ -521,8 +547,20 @@ public partial class MainWindow
             AddNotice(myGamesList, "还没有下载游戏。请先到「游戏库」获取游戏。");
             return;
         }
-        foreach (var game in localGames)
+        var firstGroup = true;
+        foreach (var group in localGames.GroupBy(game => game.Platform).OrderBy(group => Array.IndexOf(PlatformOrder, group.Key)))
         {
+            myGamesList.Children.Add(new TextBlock
+            {
+                Text = $"{group.First().PlatformName} · {group.Count()} 款",
+                FontSize = 16,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = MutedText,
+                Margin = new Thickness(2, firstGroup ? 2 : 14, 0, 8),
+            });
+            firstGroup = false;
+            foreach (var game in group)
+            {
             var info = new StackPanel();
             info.Children.Add(new TextBlock
             {
@@ -569,7 +607,8 @@ public partial class MainWindow
             Grid.SetColumn(actions, 1);
             grid.Children.Add(info);
             grid.Children.Add(actions);
-            myGamesList.Children.Add(Card(grid));
+                myGamesList.Children.Add(Card(grid));
+            }
         }
     }
 

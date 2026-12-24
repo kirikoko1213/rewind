@@ -260,10 +260,12 @@ internal sealed class KeyBindings
         return clone;
     }
 
-    public GamePlatform ResolveProfile(string? gamePath)
+    public GamePlatform ResolveProfile(string? gamePath, string? knownPlatform = null)
     {
         if (FixedProfile is { } fixedProfile)
             return fixedProfile;
+        if (Platforms.TryParseStorageKey(knownPlatform, out var platform))
+            return platform;
         if (string.IsNullOrWhiteSpace(gamePath))
             return GamePlatform.Fc;
         return Path.GetExtension(gamePath).ToLowerInvariant() switch

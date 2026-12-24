@@ -5,7 +5,9 @@ Windows 播放器启动后必须先登录 Rewind 账号，可以使用安卓版�
 登录后主界面包含「游戏库」「我的游戏」「联机大厅」，顶部菜单栏提供刷新、存档、键位设置、更新检查和退出登录等入口。
 
 游戏必须先在「游戏库」点「获取」下载到「我的游戏」，之后才能启动或加入联机房间。
-下载时会核对游戏大小和 SHA-256 摘要，文件保存在 `%LOCALAPPDATA%\Rewind\games\<用户 ID>\`。
+「游戏库」和「我的游戏」按 FC / NES、街机 / FBNeo、Neo Geo 分类显示。下载时会核对游戏大小和 SHA-256 摘要，
+文件保存在 `%LOCALAPPDATA%\Rewind\games\<用户 ID>\`。街机 ROM 集会保留服务端给出的原始文件名，Neo Geo 游戏还会
+下载并校验同目录的 `neogeo.zip` BIOS；下载完成后默认使用对应机种的键位配置。
 「我的游戏」里点「启动」后选择「单机游玩」或「联机房间」。临时即时档在换游戏或关闭窗口时清除。
 
 | 操作 | 1P | 2P |
@@ -57,8 +59,9 @@ Nginx 的配置要点是 `proxy_http_version 1.1`、`proxy_set_header Upgrade $h
 
 ## FBNeo 街机核心
 
-当前后端游戏库只提供 FC 的 `.nes` 文件。播放器保留 FBNeo 核心加载能力，
-下载到「我的游戏」的文件为 `.zip` 或 `.7z` 时会按街机 ROM 集启动。
+后端游戏库按机种提供 FC 的 `.nes` 文件，以及街机 / FBNeo 和 Neo Geo 的 `.zip` 或 `.7z` ROM 集。
+播放器下载到「我的游戏」的文件为 `.zip` 或 `.7z` 时会按街机 ROM 集启动；上传和下载街机 ROM 集时会保留
+FBNeo 识别驱动所需的原始文件名（例如 `mslug3.zip`），Neo Geo 的 `neogeo.zip` BIOS 由后端随目录信息提供。
 
 1. 从 [Libretro Windows x64 核心目录](https://buildbot.libretro.com/nightly/windows/x86_64/latest/)
    下载 `fbneo_libretro.dll.zip`，将解压得到的 `fbneo_libretro.dll` 放进

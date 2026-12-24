@@ -165,7 +165,7 @@ docker compose --env-file deploy/.env exec backend rewind-server import-legacy-s
 
 ### Web 管理模式（MySQL + 阿里云 OSS）
 
-准备一个 MySQL 8 数据库和一个私有 OSS Bucket。首次启动会创建账号、会话、云存档、FC 目录和 OSS 清理队列所需的数据表。
+准备一个 MySQL 8 数据库和一个私有 OSS Bucket。首次启动会创建账号、会话、云存档、游戏目录、平台 BIOS 和 OSS 清理队列所需的数据表。
 首次配置时，把 `backend/.env.example` 复制到 `backend/.env` 并填写。保留变量值外层的单引号。
 VS Code 的启动任务、F5 调试和 `./backend/run-local.sh` 都会读取 `backend/.env`。
 该文件存放本机凭据，已加入 Git 忽略规则。
@@ -181,8 +181,14 @@ VS Code 的启动任务、F5 调试和 `./backend/run-local.sh` 都会读取 `ba
 
 本地默认访问 `http://127.0.0.1:18766/admin`。通过部署环境注入变量并在 `backend/` 执行 `go run .` 后，
 可直接通过后端 HTTP 地址访问 `/admin`，也可在已有的反向代理下访问。
-使用用户名 `admin` 和管理员密码。首次登录后浏览器会保存 30 天有效的 HttpOnly 登录 Cookie，期间重新打开浏览器无需再次登录；修改管理员密码会让已登录的会话全部失效。新建游戏并填写名称，
-上传 NES、封面和可选的 EmuCheat 文件，检查解析预览后点「发布」。
+使用用户名 `admin` 和管理员密码。首次登录后浏览器会保存 30 天有效的 HttpOnly 登录 Cookie，期间重新打开浏览器无需再次登录；修改管理员密码会让已登录的会话全部失效。新建游戏时先选择机种：
+FC / NES、街机 / FBNeo 或 Neo Geo。管理页列表和 OSS 对象都按机种分开，机种创建后不能修改。
+
+- FC / NES：上传 `.nes` 卡带（最多 32 MiB）、封面和可选的 EmuCheat 文件，检查解析预览后点「发布」。
+- 街机 / FBNeo、Neo Geo：上传原始 `.zip` 或 `.7z` ROM 集（最多 128 MiB），必须保留 ROM 集原始文件名，例如 `mslug3.zip`；FBNeo 靠该文件名识别驱动。
+- Neo Geo：发布前还必须上传 `neogeo.zip` BIOS（最多 8 MiB），BIOS 按机种共享。更换 BIOS 会清理旧的 OSS 对象，删除某个 Neo Geo 游戏不会删除共享 BIOS。
+
+`GET /v1/games` 默认仍只返回 FC 游戏以兼容旧客户端；Windows 客户端通过重复的 `platform` 参数（`fc`、`arcade`、`neogeo`）获取各机种分类、ROM 文件名和 BIOS 信息。游戏 ROM 与 BIOS 仍需登录后由后端签发短期 OSS 下载地址。
 已发布游戏的名称、封面和金手指可直接更新。更换 ROM 后通过「发布」明确上架新版本。
 ROM 和封面以内容哈希为对象名上传，下载链接由后端鉴权后签发，有效期为 5 分钟。
 库中草稿和下架游戏可以在管理页继续编辑。MySQL 保存游戏与 ROM 的关联和转译后的金手指。
