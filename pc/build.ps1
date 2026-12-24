@@ -17,10 +17,15 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-if (-not $env:DOTNET_ROOT) {
-    $dotnetCommand = Get-Command $Dotnet -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($dotnetCommand) { $env:DOTNET_ROOT = Split-Path -Parent $dotnetCommand.Source }
+$dotnetCommand = Get-Command $Dotnet -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($dotnetCommand) {
+    # vpk is a .NET tool: it must use the same SDK/runtime as the build, not a stale machine-wide DOTNET_ROOT.
+    $dotnetRoot = Split-Path -Parent $dotnetCommand.Source
+    $env:DOTNET_ROOT = $dotnetRoot
+    $env:DOTNET_ROOT_X64 = $dotnetRoot
 }
+# Keep nested dotnet/MSBuild output ASCII so it is readable in both Windows PowerShell code pages.
+$env:DOTNET_CLI_UI_LANGUAGE = 'en'
 if (-not $CloudUrl) {
     $CloudUrl = if ($env:REWIND_CLOUD_BASE_URL) { $env:REWIND_CLOUD_BASE_URL } else { 'http://127.0.0.1:18766' }
 }

@@ -141,6 +141,8 @@ Windows 发布由两个脚本完成，要求 PowerShell 7.4+、ossutil 2.x 和�
 如果本机按前面“本机构建”的约定把工具放在 `%LOCALAPPDATA%\RewindDev`（Zig、CMake、Ninja、.NET SDK、vpk），
 两个脚本会自动发现并使用这套本地工具链，只需要传 `-Version` 和 `-SdlDirectory`。需要覆盖时仍可显式传
 `-Compiler`、`-CMake`、`-Ninja`、`-Dotnet`、`-Vpk`。
+构建时会把本次使用的 .NET 路径设置为子进程的 `DOTNET_ROOT`，不会误用系统里只有旧运行时的 dotnet，
+并以英文输出 SDK/vpk 日志，避免 Windows PowerShell 代码页导致乱码。
 
 ### 1. 本地构建完整便携 ZIP
 
