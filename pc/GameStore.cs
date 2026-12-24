@@ -9,7 +9,8 @@ internal sealed record LocalGame(string Id, string Title, int Size, string FileP
 
 internal sealed class GameStore(string userId)
 {
-    private const int MaxRomBytes = 32 * 1024 * 1024;
+    // FC 卡带上限 32 MiB；Neo Geo 等街机 ROM 集可以有上百 MiB。
+    private const int MaxRomBytes = 128 * 1024 * 1024;
     private static readonly Regex Hex64 = new("^[0-9a-f]{64}$", RegexOptions.Compiled);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {

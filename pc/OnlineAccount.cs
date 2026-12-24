@@ -17,7 +17,7 @@ internal sealed class CloudAuthException(string message) : Exception(message);
 
 internal sealed class OnlineAccount
 {
-    private const int MaxRomBytes = 32 * 1024 * 1024;
+    private const int MaxRomBytes = 128 * 1024 * 1024;
     private static readonly Regex Hex32 = new("^[0-9a-f]{32}$", RegexOptions.Compiled);
     private static readonly Regex Hex64 = new("^[0-9a-f]{64}$", RegexOptions.Compiled);
     private static readonly Regex UsernamePattern = new("^[a-z0-9_]{3,32}$", RegexOptions.Compiled);
