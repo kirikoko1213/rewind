@@ -60,9 +60,15 @@ public partial class MainWindow : Window
         currentGamePath = game.FilePath;
         localPlayerLabel = room?.PlayerLabel;
         ApplyProfile();
-        var cheats = room is null && BuiltinCheats.ForFile(game.FilePath) is { } pack && cheatSelections.TryGetValue(game.Id, out var selected)
-            ? BuiltinCheats.Resolve(pack, selected)
-            : null;
+        IReadOnlyList<CheatWrite>? cheats = null;
+        if (room is null && cheatSelections.TryGetValue(game.Id, out var selected))
+        {
+            var pack = BuiltinCheats.ForFile(game.FilePath);
+            if (pack is null && remoteCheats.TryGetValue(game.Id, out var cached) && cached.Revision.Length > 0)
+                pack = cached.Pack;
+            if (pack is not null)
+                cheats = BuiltinCheats.Resolve(pack, selected);
+        }
         var running = new PlayerSession(game.FilePath, enableAudio, room, link, game.Title, cheats);
         session = running;
         running.FrameAvailable += OnFrameAvailable;

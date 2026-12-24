@@ -118,3 +118,8 @@ EXPORT int rewind_arcade_memory_write(unsigned id, size_t offset, const void *da
     memcpy(memory + offset, data, size);
     return 1;
 }
+
+EXPORT int rewind_fc_set_cheats(const int32_t *writes, size_t count) {
+    if (active_core != CORE_FC) return 0;
+    return fc_set_cheats(writes, count);
+}

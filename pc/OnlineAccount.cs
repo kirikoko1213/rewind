@@ -18,6 +18,10 @@ internal sealed record CatalogGame(string Id, string Title, int Size, string Gam
 }
 internal sealed record LobbyRoom(string Id, string GameId, string GameTitle, string Host, long CreatedAt);
 
+internal sealed record RemoteCheatEntry(string Group, string Title, int[] Writes);
+
+internal sealed record RemoteCheatPack(string Revision, List<RemoteCheatEntry> Entries);
+
 internal sealed class CloudAuthException(string message) : Exception(message);
 
 internal sealed class OnlineAccount
@@ -44,6 +48,8 @@ internal sealed class OnlineAccount
     private sealed record GameListResponse(List<GameDto>? Games);
     private sealed record LobbyRoomDto(string? Id, string? GameId, string? GameTitle, string? Host, long CreatedAt);
     private sealed record LobbyListResponse(List<LobbyRoomDto>? Rooms);
+    private sealed record CheatEntryDto(string? Group, string? Title, int[]? Writes);
+    private sealed record CheatPackDto(string? Revision, List<CheatEntryDto>? Entries);
 
     private sealed class StoredSession
     {
@@ -223,6 +229,29 @@ internal sealed class OnlineAccount
             games.Add(new CatalogGame(id, title, item.Size, gameId, cover, cheats, platform, fileName, machine));
         }
         return games.DistinctBy(game => game.Id).ToList();
+    }
+
+    public async Task<RemoteCheatPack> DownloadCheats(CatalogGame game, CancellationToken token)
+    {
+        if (game.Platform != "fc" || game.CheatRevision.Length == 0)
+            throw new InvalidDataException("该游戏暂未提供金手指。");
+        using var response = await Api.SendAsync(Request(HttpMethod.Get, $"v1/games/{game.Id}/cheats"), token);
+        await EnsureSuccess(response, "读取金手指");
+        var document = await response.Content.ReadFromJsonAsync<CheatPackDto>(JsonOptions, token);
+        if (document?.Entries is null || document.Revision != game.CheatRevision || document.Entries.Count == 0 || document.Entries.Count > 256)
+            throw new InvalidDataException("金手指版本与游戏目录不一致，请刷新游戏库后重试。");
+        var entries = new List<RemoteCheatEntry>(document.Entries.Count);
+        foreach (var item in document.Entries)
+        {
+            var group = item.Group?.Trim() ?? "";
+            var title = item.Title?.Trim() ?? "";
+            var writes = item.Writes ?? [];
+            if (group.Length == 0 || title.Length == 0 || writes.Length == 0 || writes.Length > 128 ||
+                writes.Any(write => write < 0 || write > 0x27ffff))
+                throw new InvalidDataException("服务器返回的金手指数据无效。");
+            entries.Add(new RemoteCheatEntry(group, title, writes));
+        }
+        return new RemoteCheatPack(document.Revision, entries);
     }
 
     public Task<byte[]> DownloadRom(CatalogGame game, CancellationToken token) =>

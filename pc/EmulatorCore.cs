@@ -151,11 +151,22 @@ internal sealed unsafe partial class EmulatorCore : IDisposable
     [LibraryImport(Library, EntryPoint = "rewind_arcade_memory_write")]
     private static partial int ArcadeMemoryWrite(uint id, nuint offset, byte* data, nuint size);
 
+    [LibraryImport(Library, EntryPoint = "rewind_fc_set_cheats")]
+    private static partial int FcSetCheats(int* writes, nuint count);
+
     public bool WriteArcadeMemory(uint offset, ReadOnlySpan<byte> data)
     {
         if (data.IsEmpty || offset > 0xffff || data.Length > 0x10000 - (int)offset)
             return false;
         fixed (byte* pointer = data)
             return ArcadeMemoryWrite(2, offset, pointer, (nuint)data.Length) != 0;
+    }
+
+    public bool SetFcCheats(int[] writes)
+    {
+        if (writes.Length == 0 || writes.Length > 0x2800)
+            return false;
+        fixed (int* pointer = writes)
+            return FcSetCheats(pointer, (nuint)writes.Length) != 0;
     }
 }

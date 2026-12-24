@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 
 namespace Rewind.Pc;
 
-internal readonly record struct CheatWrite(ushort Address, byte Value);
+internal readonly record struct CheatWrite(ushort Address, byte Value, bool IsFc = false);
 
 internal sealed record CheatOption(string Label, CheatWrite[] Writes);
 
@@ -50,6 +50,23 @@ internal static partial class BuiltinCheats
             }
         }
         return [.. writes];
+    }
+
+    public static CheatPack FromRemote(string revision, RemoteCheatPack remote)
+    {
+        var groups = new Dictionary<string, List<CheatOption>>(StringComparer.Ordinal);
+        foreach (var entry in remote.Entries)
+        {
+            if (!groups.TryGetValue(entry.Group, out var options))
+                groups[entry.Group] = options = [];
+            var label = entry.Title.StartsWith(entry.Group + " · ", StringComparison.Ordinal)
+                ? entry.Title[(entry.Group.Length + 3)..]
+                : entry.Title == entry.Group || entry.Title.Length == 0 ? "开启" : entry.Title;
+            if (options.Any(option => option.Label == label))
+                label = $"{label}（{options.Count + 1}）";
+            options.Add(new CheatOption(label, [.. entry.Writes.Select(packed => new CheatWrite((ushort)(packed >> 8), (byte)packed, IsFc: true))]));
+        }
+        return new CheatPack($"remote:{revision}", [.. groups.Select(pair => new CheatGroup(pair.Key, [.. pair.Value]))]);
     }
 
     private static IReadOnlyDictionary<string, CheatPack> Load()

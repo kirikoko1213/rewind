@@ -33,6 +33,7 @@ public partial class MainWindow
     private bool catalogLoading;
     private bool catalogLoaded;
     private readonly Dictionary<string, Dictionary<string, int>> cheatSelections = new();
+    private readonly Dictionary<string, (string Revision, CheatPack Pack)> remoteCheats = new();
     private string? catalogError;
     private string? downloadError;
     private string? downloadingId;
@@ -580,7 +581,8 @@ public partial class MainWindow
                 IsEnabled = session is null && downloadingId is null,
             };
             start.Click += async (_, _) => await LaunchFromMyGames(game);
-            if (BuiltinCheats.ForFile(game.FilePath) is not null)
+            var hasRemoteCheats = !game.IsArcade && catalog.Any(entry => entry.Id == game.Id && entry.CheatRevision.Length > 0);
+            if (BuiltinCheats.ForFile(game.FilePath) is not null || hasRemoteCheats)
             {
                 var cheat = new Button
                 {
@@ -589,7 +591,7 @@ public partial class MainWindow
                     Margin = new Thickness(8, 0, 0, 0),
                     IsEnabled = session is null && downloadingId is null && pendingLobby is null,
                 };
-                cheat.Click += (_, _) => OpenCheats(game);
+                cheat.Click += async (_, _) => await OpenCheatsAsync(game);
                 actions.Children.Add(cheat);
             }
             var delete = new Button
@@ -614,9 +616,47 @@ public partial class MainWindow
         }
     }
 
-    private void OpenCheats(LocalGame game)
+    private async Task OpenCheatsAsync(LocalGame game)
     {
-        if (session is not null || downloadingId is not null || BuiltinCheats.ForFile(game.FilePath) is not { } pack)
+        if (session is not null || downloadingId is not null)
+            return;
+        var pack = BuiltinCheats.ForFile(game.FilePath);
+        if (pack is null && !game.IsArcade)
+        {
+            if (account is not { } current)
+                return;
+            var entry = catalog.FirstOrDefault(item => item.Id == game.Id && item.CheatRevision.Length > 0);
+            if (entry is null)
+            {
+                statusText.Text = $"「{game.Title}」暂未找到对应的金手指";
+                return;
+            }
+            if (!remoteCheats.TryGetValue(game.Id, out var cached) || cached.Revision != entry.CheatRevision)
+            {
+                statusText.Text = $"正在读取「{game.Title}」的金手指…";
+                try
+                {
+                    var remote = await current.DownloadCheats(entry, lifetime.Token);
+                    if (windowClosed || account != current || session is not null)
+                        return;
+                    pack = BuiltinCheats.FromRemote(remote.Revision, remote);
+                    remoteCheats[game.Id] = (remote.Revision, pack);
+                }
+                catch (Exception error) when (IsCloudError(error))
+                {
+                    if (HandleCloudError(error))
+                        return;
+                    if (!windowClosed && account == current && session is null)
+                        statusText.Text = error is OperationCanceledException ? "读取金手指超时，请重试。" : $"读取金手指失败：{error.Message}";
+                    return;
+                }
+            }
+            else
+            {
+                pack = cached.Pack;
+            }
+        }
+        if (pack is null)
             return;
         cheatSelections.TryGetValue(game.Id, out var selected);
         var dialog = new CheatWindow(game.Title, pack, selected) { Owner = this };

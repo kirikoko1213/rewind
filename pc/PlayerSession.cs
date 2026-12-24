@@ -76,6 +76,22 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
             ownedLink.MatchContent(room.Host, game!.Fingerprint);
         using var core = EmulatorCore.Load(game?.ContentPath ?? path, game?.CoreDataDirectory);
         var singlePlayerCheats = room is null ? cheats : null;
+        var cartridge = string.Equals(Path.GetExtension(path), ".nes", StringComparison.OrdinalIgnoreCase);
+        var fcCheats = cartridge ? singlePlayerCheats : null;
+        if (fcCheats is { Count: > 0 })
+        {
+            var packed = new int[fcCheats.Count];
+            for (var index = 0; index < fcCheats.Count; index++)
+            {
+                var write = fcCheats[index];
+                if (!write.IsFc)
+                    throw new InvalidDataException("该金手指不适用于 FC 游戏。");
+                packed[index] = (write.Address << 8) | write.Value;
+            }
+            if (!core.SetFcCheats(packed))
+                throw new InvalidDataException("金手指包含无效的 FC 内存地址。");
+        }
+        var arcadeCheats = cartridge ? null : singlePlayerCheats;
         video = core.Info;
         pixels = new uint[video.PixelCapacity];
         var samples = new short[video.AudioCapacity];
@@ -98,7 +114,7 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
         var frameTicks = Stopwatch.Frequency / video.Fps;
         var nextFrame = 0.0;
         // Neo Geo BIOS 开机时会逐项读写工作 RAM 自检；必须等自检结束再写入，否则会触发 WORK RAM ERROR。
-        var cheatWarmup = singlePlayerCheats is { Count: > 0 } ? 720 : 0;
+        var cheatWarmup = arcadeCheats is { Count: > 0 } ? 720 : 0;
         byte[]? quickState = null;
         var token = stop.Token;
         using var frameTimer = new FrameTimer();
@@ -146,7 +162,7 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
                 if (cheatWarmup > 0)
                     cheatWarmup--;
                 if (cheatWarmup == 0)
-                    ApplyCheats(core, singlePlayerCheats);
+                    ApplyCheats(core, arcadeCheats);
                 var second = (ushort)Volatile.Read(ref player2);
                 var count = Step(core, first, second, samples, present: true);
                 audio?.Submit(samples, count);
