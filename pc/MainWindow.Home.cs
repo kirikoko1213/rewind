@@ -230,6 +230,9 @@ public partial class MainWindow
         libraryPage.Visibility = tab == HomeTab.Library ? Visibility.Visible : Visibility.Collapsed;
         myGamesPage.Visibility = tab == HomeTab.MyGames ? Visibility.Visible : Visibility.Collapsed;
         lobbyPage.Visibility = tab == HomeTab.Lobby ? Visibility.Visible : Visibility.Collapsed;
+        libraryHeader.Visibility = tab == HomeTab.Library ? Visibility.Visible : Visibility.Collapsed;
+        myGamesHeader.Visibility = tab == HomeTab.MyGames ? Visibility.Visible : Visibility.Collapsed;
+        lobbyHeader.Visibility = tab == HomeTab.Lobby ? Visibility.Visible : Visibility.Collapsed;
         StyleTab(tabLibraryButton, tab == HomeTab.Library);
         StyleTab(tabMyGamesButton, tab == HomeTab.MyGames);
         StyleTab(tabLobbyButton, tab == HomeTab.Lobby);
