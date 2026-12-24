@@ -152,29 +152,20 @@ internal sealed class RelayLink : GameLink
     protected override void Read(Span<byte> data)
     {
         using var timeout = Timeout(lifetime.Token, TransferTimeout);
-        var offset = 0;
-        while (offset < data.Length)
+        byte[] packet;
+        try
         {
-            byte[] packet;
-            try
-            {
-                packet = incoming.Reader.ReadAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
-            }
-            catch (ChannelClosedException error)
-            {
-                throw ConnectionLost(error);
-            }
-            catch (OperationCanceledException error) when (!lifetime.IsCancellationRequested)
-            {
-                throw ConnectionLost(error);
-            }
-            if (packet.Length > data.Length - offset)
-                throw new InvalidDataException("中继消息与当前联机协议不匹配。");
-            packet.CopyTo(data[offset..]);
-            offset += packet.Length;
-            if (offset < data.Length && data.Length <= 37)
-                throw new InvalidDataException("中继消息与当前联机协议不匹配。");
+            packet = incoming.Reader.ReadAsync(timeout.Token).AsTask().GetAwaiter().GetResult();
         }
+        catch (ChannelClosedException error)
+        {
+            throw ConnectionLost(error);
+        }
+        catch (OperationCanceledException error) when (!lifetime.IsCancellationRequested)
+        {
+            throw ConnectionLost(error);
+        }
+        CopyPacket(packet, data);
     }
 
     private static void CopyPacket(byte[] source, Span<byte> destination)
@@ -187,28 +178,10 @@ internal sealed class RelayLink : GameLink
     protected override void Write(ReadOnlySpan<byte> data)
     {
         data.CopyTo(sendBuffer);
-        if (data.Length == SharedCheatProtocol.PacketSize)
-        {
-            // Keep every relayed frame within the legacy 6/32/37-byte
-            // envelope so shared cheats also work with older servers.
-            // 25 * 32 + 864 * 37 = 32768.
-            for (var offset = 0; offset < sendBuffer.Length;)
-            {
-                var size = offset < 25 * 32 ? 32 : 37;
-                SendPacket(offset, size);
-                offset += size;
-            }
-            return;
-        }
-        SendPacket(0, data.Length);
-    }
-
-    private void SendPacket(int offset, int length)
-    {
         using var timeout = Timeout(lifetime.Token, TransferTimeout);
         try
         {
-            socket.SendAsync(sendBuffer.AsMemory(offset, length), WebSocketMessageType.Binary,
+            socket.SendAsync(sendBuffer.AsMemory(0, data.Length), WebSocketMessageType.Binary,
                 endOfMessage: true, timeout.Token).AsTask().GetAwaiter().GetResult();
         }
         catch (WebSocketException error)

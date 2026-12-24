@@ -76,15 +76,8 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
             ownedLink.MatchContent(room.Host, game!.Fingerprint);
         var cartridge = string.Equals(Path.GetExtension(path), ".nes", StringComparison.OrdinalIgnoreCase);
         CheatWrite[]? sharedCheats = null;
-        // Always negotiate on relay rooms: older servers do not advertise
-        // CheatSummary in the lobby, so the guest must still receive the
-        // host's shared cheat packet.
-        if (link is not null && room is RelayRoom relay)
-        {
+        if (link is not null && room is RelayRoom { CheatSummary.Length: > 0 } relay)
             sharedCheats = link.ExchangeSharedCheats(room.Host, cartridge, relay.SharedCheats);
-            if (!room.Host && relay.CheatSummary.Length > 0 && sharedCheats.Length == 0)
-                throw new InvalidDataException("房主未发送联机金手指配置。");
-        }
         EmulatorCore.SetNetplay(link is not null);
         using var core = EmulatorCore.Load(game?.ContentPath ?? path, game?.CoreDataDirectory);
         IReadOnlyList<CheatWrite>? activeCheats = room is null ? cheats : sharedCheats;

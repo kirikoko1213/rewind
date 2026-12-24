@@ -42,6 +42,8 @@ internal abstract class GameLink : IDisposable
                 throw new InvalidDataException("加入者不能修改房主选择的联机金手指。");
             return [.. hostWrites ?? []];
         }
+        if (received.Length == 0)
+            throw new InvalidDataException("房主未发送联机金手指配置。");
         return received;
     }
 
