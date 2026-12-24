@@ -34,6 +34,20 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $false
+function Resolve-DevTool([string]$Name, [string]$RelativePath) {
+    $candidate = Join-Path $env:LOCALAPPDATA (Join-Path 'RewindDev' $RelativePath)
+    if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    if (Get-Command $Name -CommandType Application -ErrorAction SilentlyContinue) { return $Name }
+    return $Name
+}
+if ($Compiler -eq 'zig;cc;-target;x86_64-windows-gnu') {
+    $localZig = Join-Path $env:LOCALAPPDATA 'RewindDev/zig/ziglang/zig.exe'
+    if (Test-Path -LiteralPath $localZig -PathType Leaf) { $Compiler = "$localZig;cc;-target;x86_64-windows-gnu" }
+}
+if ($CMake -eq 'cmake') { $CMake = Resolve-DevTool 'cmake' 'python/cmake/data/bin/cmake.exe' }
+if ($Ninja -eq 'ninja') { $Ninja = Resolve-DevTool 'ninja' 'python/bin/ninja.exe' }
+if ($Dotnet -eq 'dotnet') { $Dotnet = Resolve-DevTool 'dotnet' 'dotnet/dotnet.exe' }
+if ($Vpk -eq 'vpk') { $Vpk = Resolve-DevTool 'vpk' 'vpk/vpk.exe' }
 $settings = @{}
 if (Test-Path -LiteralPath $EnvFile -PathType Leaf) {
     foreach ($line in [IO.File]::ReadLines((Resolve-Path -LiteralPath $EnvFile).Path)) {

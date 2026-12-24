@@ -138,6 +138,10 @@ Windows 发布由两个脚本完成，要求 PowerShell 7.4+、ossutil 2.x 和�
 | `REWIND_OSS_ENDPOINT` | 使用自定义上传域名时填写 HTTPS CNAME 地址 |
 | `FbneoCore` 参数 | 打包用的 FBNeo Windows x64 核心，默认 `%LOCALAPPDATA%\RewindDev\fbneo\fbneo_libretro.dll` |
 
+如果本机按前面“本机构建”的约定把工具放在 `%LOCALAPPDATA%\RewindDev`（Zig、CMake、Ninja、.NET SDK、vpk），
+两个脚本会自动发现并使用这套本地工具链，只需要传 `-Version` 和 `-SdlDirectory`。需要覆盖时仍可显式传
+`-Compiler`、`-CMake`、`-Ninja`、`-Dotnet`、`-Vpk`。
+
 ### 1. 本地构建完整便携 ZIP
 
 ```powershell
