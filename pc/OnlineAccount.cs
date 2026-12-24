@@ -16,7 +16,7 @@ internal sealed record CatalogGame(string Id, string Title, int Size, string Gam
     public bool IsArcade => Platform == "arcade";
     public string PlatformName => Platforms.TryParseStorageKey(Platform, out var platform) ? Platforms.Get(platform).Name : Platform;
 }
-internal sealed record LobbyRoom(string Id, string GameId, string GameTitle, string Host, long CreatedAt);
+internal sealed record LobbyRoom(string Id, string GameId, string GameTitle, string Host, long CreatedAt, string CheatSummary = "");
 
 internal sealed record RemoteCheatEntry(string Group, string Title, int[] Writes);
 
@@ -46,7 +46,7 @@ internal sealed class OnlineAccount
     private sealed record GameDto(string? Id, string? Title, int Size, string? GameId, string? CoverSha256, string? CheatRevision,
         string? Platform, string? FileName, string? Machine);
     private sealed record GameListResponse(List<GameDto>? Games);
-    private sealed record LobbyRoomDto(string? Id, string? GameId, string? GameTitle, string? Host, long CreatedAt);
+    private sealed record LobbyRoomDto(string? Id, string? GameId, string? GameTitle, string? Host, long CreatedAt, string? CheatSummary = null);
     private sealed record LobbyListResponse(List<LobbyRoomDto>? Rooms);
     private sealed record CheatEntryDto(string? Group, string? Title, int[]? Writes);
     private sealed record CheatPackDto(string? Revision, List<CheatEntryDto>? Entries);
@@ -345,11 +345,12 @@ internal sealed class OnlineAccount
             var gameId = item.GameId ?? "";
             var title = item.GameTitle ?? "";
             var host = item.Host ?? "";
+            var cheatSummary = item.CheatSummary ?? "";
             if (!Regex.IsMatch(id, "^[0-9a-f]{16}$") || !Hex64.IsMatch(gameId)
                 || string.IsNullOrWhiteSpace(title) || title.Length > 160
-                || !UsernamePattern.IsMatch(host) || item.CreatedAt <= 0)
+                || !UsernamePattern.IsMatch(host) || item.CreatedAt <= 0 || cheatSummary.Length > 160)
                 throw new InvalidDataException("联机大厅数据无效。");
-            rooms.Add(new LobbyRoom(id, gameId, title, host, item.CreatedAt));
+            rooms.Add(new LobbyRoom(id, gameId, title, host, item.CreatedAt, cheatSummary.Trim()));
         }
         return rooms.DistinctBy(room => room.Id).ToList();
     }
@@ -392,4 +393,5 @@ internal sealed class OnlineAccount
     }
 }
 
-internal sealed record RelayRoom(bool Host, OnlineAccount Account, string? Code, string GameId, string GameTitle) : GameRoom(Host);
+internal sealed record RelayRoom(bool Host, OnlineAccount Account, string? Code, string GameId, string GameTitle,
+    string CheatSummary = "", IReadOnlyList<CheatWrite>? SharedCheats = null) : GameRoom(Host);

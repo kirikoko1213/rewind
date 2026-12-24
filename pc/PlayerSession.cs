@@ -74,10 +74,13 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
         using var connectedLink = ReferenceEquals(link, ownedLink) ? null : link;
         if (room is not null && ownedLink is not null)
             ownedLink.MatchContent(room.Host, game!.Fingerprint);
-        using var core = EmulatorCore.Load(game?.ContentPath ?? path, game?.CoreDataDirectory);
-        var singlePlayerCheats = room is null ? cheats : null;
         var cartridge = string.Equals(Path.GetExtension(path), ".nes", StringComparison.OrdinalIgnoreCase);
-        var fcCheats = cartridge ? singlePlayerCheats : null;
+        CheatWrite[]? sharedCheats = null;
+        if (link is not null && room is RelayRoom { CheatSummary.Length: > 0 } relay)
+            sharedCheats = link.ExchangeSharedCheats(room.Host, cartridge, relay.SharedCheats);
+        using var core = EmulatorCore.Load(game?.ContentPath ?? path, game?.CoreDataDirectory);
+        IReadOnlyList<CheatWrite>? activeCheats = room is null ? cheats : sharedCheats;
+        var fcCheats = cartridge ? activeCheats : null;
         if (fcCheats is { Count: > 0 })
         {
             var packed = new int[fcCheats.Count];
@@ -91,7 +94,7 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
             if (!core.SetFcCheats(packed))
                 throw new InvalidDataException("金手指包含无效的 FC 内存地址。");
         }
-        var arcadeCheats = cartridge ? null : singlePlayerCheats;
+        var arcadeCheats = cartridge ? null : activeCheats;
         video = core.Info;
         pixels = new uint[video.PixelCapacity];
         var samples = new short[video.AudioCapacity];
@@ -101,20 +104,21 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
         {
             status = "正在校验双方的初始模拟状态…";
             rollback = new RollbackSession(core, link, room.Host,
-                (first, second, sound, present) => Step(core, first, second, sound, present), audio);
+                (frame, first, second, sound, present) => Step(core, frame, first, second, sound, present, arcadeCheats), audio);
         }
         var displayTitle = string.IsNullOrWhiteSpace(title) ? Path.GetFileNameWithoutExtension(path) : title;
         var playing = audio?.Available == true ? displayTitle : $"{displayTitle} · 音频设备不可用";
         if (room is not null)
             playing = $"{playing} · 联机 {room.PlayerLabel}";
-        if (singlePlayerCheats is { Count: > 0 })
-            playing = $"{playing} · 金手指 {singlePlayerCheats.Count} 项";
+        if (activeCheats is { Count: > 0 })
+            playing = room is null
+                ? $"{playing} · 金手指 {activeCheats.Count} 项"
+                : $"{playing} · 娱乐模式 · 金手指 {activeCheats.Count} 项";
         status = playing;
 
         var frameTicks = Stopwatch.Frequency / video.Fps;
         var nextFrame = 0.0;
-        // Neo Geo BIOS 开机时会逐项读写工作 RAM 自检；必须等自检结束再写入，否则会触发 WORK RAM ERROR。
-        var cheatWarmup = arcadeCheats is { Count: > 0 } ? 720 : 0;
+        uint singleFrame = 0;
         byte[]? quickState = null;
         var token = stop.Token;
         using var frameTimer = new FrameTimer();
@@ -159,12 +163,8 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
             }
             else
             {
-                if (cheatWarmup > 0)
-                    cheatWarmup--;
-                if (cheatWarmup == 0)
-                    ApplyCheats(core, arcadeCheats);
                 var second = (ushort)Volatile.Read(ref player2);
-                var count = Step(core, first, second, samples, present: true);
+                var count = Step(core, singleFrame++, first, second, samples, present: true, arcadeCheats);
                 audio?.Submit(samples, count);
             }
             nextFrame = now - nextFrame > 4 * frameTicks ? now + frameTicks : nextFrame + frameTicks;
@@ -223,8 +223,14 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
     [DllImport("kernel32.dll")]
     private static extern bool CloseHandle(nint handle);
 
-    private int Step(EmulatorCore core, ushort first, ushort second, short[] samples, bool present)
+    // Neo Geo BIOS 自检结束前不写工作 RAM；按模拟帧号判断，回滚重放时也会得到相同结果。
+    private const uint ArcadeCheatWarmupFrames = 720;
+
+    private int Step(EmulatorCore core, uint frameIndex, ushort first, ushort second, short[] samples, bool present,
+        IReadOnlyList<CheatWrite>? arcadeCheats)
     {
+        if (arcadeCheats is { Count: > 0 } && frameIndex >= ArcadeCheatWarmupFrames)
+            ApplyCheats(core, arcadeCheats);
         if (!present)
         {
             var count = core.Step(first, second, null, samples, out var hiddenFrame);

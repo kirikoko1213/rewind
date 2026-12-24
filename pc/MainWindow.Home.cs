@@ -12,7 +12,7 @@ public partial class MainWindow
 {
     private enum HomeTab { Library, MyGames, Lobby }
 
-    private sealed record LobbyPending(bool Host, LocalGame Game, string? RoomId, string? TargetHost);
+    private sealed record LobbyPending(bool Host, LocalGame Game, string? RoomId, string? TargetHost, string CheatSummary = "");
 
     private static readonly Brush CardBackground =
         new LinearGradientBrush(Color.FromRgb(0x23, 0x2D, 0x40), Color.FromRgb(0x19, 0x21, 0x31), 90);
@@ -670,8 +670,18 @@ public partial class MainWindow
         else
         {
             cheatSelections[game.Id] = dialog.Result.ToDictionary(item => item.Key, item => item.Value);
-            statusText.Text = $"「{game.Title}」已启用 {dialog.Result.Count} 项金手指，单机游玩时生效";
+            statusText.Text = $"「{game.Title}」已启用 {dialog.Result.Count} 项金手指，单机或由你创建联机房间时生效";
         }
+    }
+
+    private SharedCheatPlan? SelectedCheatPlan(LocalGame game)
+    {
+        if (!cheatSelections.TryGetValue(game.Id, out var selected))
+            return null;
+        var pack = BuiltinCheats.ForFile(game.FilePath);
+        if (pack is null && remoteCheats.TryGetValue(game.Id, out var cached) && cached.Revision.Length > 0)
+            pack = cached.Pack;
+        return pack is null ? null : BuiltinCheats.SharedPlan(pack, selected);
     }
 
     private async Task LaunchFromMyGames(LocalGame game)
@@ -772,11 +782,14 @@ public partial class MainWindow
             {
                 lobbyCurrentText.Text = pending.RoomId is null
                     ? $"正在创建房间：{pending.Game.Title}…"
-                    : $"房间已创建：{pending.Game.Title}\n等待其他玩家在联机大厅加入…";
+                    : $"房间已创建：{pending.Game.Title}" +
+                      (pending.CheatSummary.Length > 0 ? $"\n娱乐模式金手指：{pending.CheatSummary}" : "\n原版模式（无金手指）") +
+                      "\n等待其他玩家在联机大厅加入…";
             }
             else
             {
-                lobbyCurrentText.Text = $"正在加入 {pending.TargetHost} 的房间：{pending.Game.Title}…";
+                lobbyCurrentText.Text = $"正在加入 {pending.TargetHost} 的房间：{pending.Game.Title}…" +
+                    (pending.CheatSummary.Length > 0 ? $"\n娱乐模式金手指：{pending.CheatSummary}" : "");
             }
         }
         else
@@ -809,6 +822,17 @@ public partial class MainWindow
                 FontSize = 12,
                 Margin = new Thickness(0, 4, 0, 0),
             });
+            if (room.CheatSummary.Length > 0)
+            {
+                info.Children.Add(new TextBlock
+                {
+                    Text = $"娱乐模式金手指：{room.CheatSummary}",
+                    Foreground = ActiveTabBackground,
+                    FontSize = 12,
+                    TextWrapping = TextWrapping.Wrap,
+                    Margin = new Thickness(0, 4, 0, 0),
+                });
+            }
             string buttonText;
             bool enabled;
             Action? action = null;
@@ -858,15 +882,22 @@ public partial class MainWindow
     {
         if (account is not { } current || session is not null || downloadingId is not null)
             return;
+        var shared = SelectedCheatPlan(game);
+        if (shared is { Writes.Length: > SharedCheatProtocol.MaxWrites })
+        {
+            statusText.Text = "启用的金手指过多，无法创建联机房间，请减少效果后重试。";
+            return;
+        }
+        var cheatSummary = shared?.Summary ?? "";
         CancelLobbyConnection();
         var cts = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         lobbyConnection = cts;
-        pendingLobby = new LobbyPending(true, game, null, null);
+        pendingLobby = new LobbyPending(true, game, null, null, cheatSummary);
         SelectTab(HomeTab.Lobby);
         RebuildLobby();
         UpdateHomeMenuState();
-        statusText.Text = $"正在创建房间：{game.Title}…";
-        var room = new RelayRoom(true, current, null, game.Id, game.Title);
+        statusText.Text = cheatSummary.Length > 0 ? $"正在创建娱乐模式房间：{game.Title}（{cheatSummary}）…" : $"正在创建原版模式房间：{game.Title}…";
+        var room = new RelayRoom(true, current, null, game.Id, game.Title, cheatSummary, shared?.Writes);
         _ = Task.Run(() => OpenLobbySocket(room, game, cts, true, null));
     }
 
@@ -882,12 +913,14 @@ public partial class MainWindow
         CancelLobbyConnection();
         var cts = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         lobbyConnection = cts;
-        pendingLobby = new LobbyPending(false, local, roomInfo.Id, roomInfo.Host);
+        pendingLobby = new LobbyPending(false, local, roomInfo.Id, roomInfo.Host, roomInfo.CheatSummary);
         SelectTab(HomeTab.Lobby);
         RebuildLobby();
         UpdateHomeMenuState();
-        statusText.Text = $"正在加入 {roomInfo.Host} 的房间：{roomInfo.GameTitle}…";
-        var room = new RelayRoom(false, current, roomInfo.Id, roomInfo.GameId, roomInfo.GameTitle);
+        statusText.Text = roomInfo.CheatSummary.Length > 0
+            ? $"正在加入 {roomInfo.Host} 的娱乐模式房间：{roomInfo.GameTitle}（{roomInfo.CheatSummary}）…"
+            : $"正在加入 {roomInfo.Host} 的原版模式房间：{roomInfo.GameTitle}…";
+        var room = new RelayRoom(false, current, roomInfo.Id, roomInfo.GameId, roomInfo.GameTitle, roomInfo.CheatSummary);
         _ = Task.Run(() => OpenLobbySocket(room, local, cts, false, roomInfo.Host));
     }
 
@@ -906,7 +939,9 @@ public partial class MainWindow
                     if (pendingLobby is { } pending)
                         pendingLobby = pending with { RoomId = code };
                     RebuildLobby();
-                    statusText.Text = $"房间已创建：{game.Title}，等待其他玩家加入…";
+                    statusText.Text = (room.CheatSummary.Length > 0
+                        ? $"娱乐模式房间已创建：{game.Title}（{room.CheatSummary}），"
+                        : $"原版模式房间已创建：{game.Title}，") + "等待其他玩家加入…";
                     _ = RefreshLobbyAsync(showError: false);
                 });
             }, token);

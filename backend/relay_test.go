@@ -59,7 +59,7 @@ func TestRelayRoomRequiresAccountsAndForwardsFrames(t *testing.T) {
 	}
 
 	const gameID = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-	const hostPath = "/v1/netplay/host?gameId=" + gameID + "&gameTitle=Metal%20Slug"
+	const hostPath = "/v1/netplay/host?gameId=" + gameID + "&gameTitle=Metal%20Slug&cheatSummary=Infinite%20time%20%2B%20bombs"
 	listRooms := func(token string, want int) []relayRoomInfo {
 		t.Helper()
 		request, err := http.NewRequest(http.MethodGet, server.URL+"/v1/netplay/rooms", nil)
@@ -100,7 +100,7 @@ func TestRelayRoomRequiresAccountsAndForwardsFrames(t *testing.T) {
 	}
 	if rooms := listRooms(guestAccount.Session, http.StatusOK); len(rooms) != 1 ||
 		rooms[0].ID != code || rooms[0].GameID != gameID || rooms[0].GameTitle != "Metal Slug" ||
-		rooms[0].Host != hostAccount.User.Username || rooms[0].CreatedAt <= 0 {
+		rooms[0].Host != hostAccount.User.Username || rooms[0].CreatedAt <= 0 || rooms[0].CheatSummary != "Infinite time + bombs" {
 		t.Fatalf("unexpected lobby rooms: %+v", rooms)
 	}
 	roomPath := "/v1/netplay/rooms/" + code
@@ -116,6 +116,21 @@ func TestRelayRoomRequiresAccountsAndForwardsFrames(t *testing.T) {
 		if got := string(read(connection, websocket.TextMessage)); got != "ready" {
 			t.Fatalf("want ready, got %q", got)
 		}
+	}
+	// Entertainment rooms exchange fixed-size cheat configuration through the same relay.
+	config := make([]byte, relayReadMax)
+	copy(config, "RWC1")
+	if err := owner.WriteMessage(websocket.BinaryMessage, config); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(guest, websocket.BinaryMessage); !bytes.Equal(got, config) {
+		t.Fatal("relay changed cheat configuration from host")
+	}
+	if err := guest.WriteMessage(websocket.BinaryMessage, config); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(owner, websocket.BinaryMessage); !bytes.Equal(got, config) {
+		t.Fatal("relay changed cheat configuration from guest")
 	}
 	dial(roomPath, thirdAccount.Session, http.StatusConflict)
 	for i, from := range []*websocket.Conn{owner, guest} {
@@ -144,7 +159,7 @@ func TestRelayLobbyListsOnlyWaitingRooms(t *testing.T) {
 	host := userAccount{ID: strings.Repeat("1", 32), Username: "relay_host"}
 	guest := userAccount{ID: strings.Repeat("2", 32), Username: "relay_guest"}
 	gameID := strings.Repeat("a", 64)
-	room, status := rooms.create(host, gameID, "Metal Slug")
+	room, status := rooms.create(host, gameID, "Metal Slug", "")
 	if room == nil || status != 0 {
 		t.Fatalf("create room: status %d", status)
 	}
@@ -154,10 +169,11 @@ func TestRelayLobbyListsOnlyWaitingRooms(t *testing.T) {
 	rooms.attach(room, room.host)
 	list := rooms.list()
 	if len(list) != 1 || list[0].ID != room.code || list[0].GameID != gameID ||
-		list[0].GameTitle != "Metal Slug" || list[0].Host != host.Username || list[0].CreatedAt <= 0 {
+		list[0].GameTitle != "Metal Slug" || list[0].Host != host.Username || list[0].CreatedAt <= 0 ||
+		list[0].CheatSummary != "" {
 		t.Fatalf("unexpected lobby rooms: %+v", list)
 	}
-	if _, duplicate := rooms.create(userAccount{ID: host.ID, Username: host.Username}, gameID, "Other"); duplicate != http.StatusConflict {
+	if _, duplicate := rooms.create(userAccount{ID: host.ID, Username: host.Username}, gameID, "Other", "x"); duplicate != http.StatusConflict {
 		t.Fatalf("same account must not create two rooms: %d", duplicate)
 	}
 	if _, _, conflict := rooms.reserve(room.code, host); conflict != http.StatusConflict {
@@ -178,5 +194,14 @@ func TestRelayLobbyListsOnlyWaitingRooms(t *testing.T) {
 	}
 	if _, ok := splitRoomTitle(strings.Repeat("长", 161)); ok {
 		t.Fatal("overlong room title accepted")
+	}
+	if summary, ok := splitRoomCheatSummary(" 无限生命、无限时间 "); !ok || summary != "无限生命、无限时间" {
+		t.Fatalf("valid cheat summary rejected: %q %t", summary, ok)
+	}
+	if _, ok := splitRoomCheatSummary(strings.Repeat("长", 161)); ok {
+		t.Fatal("overlong cheat summary accepted")
+	}
+	if _, ok := splitRoomCheatSummary("a\nb"); ok {
+		t.Fatal("control characters in cheat summary accepted")
 	}
 }

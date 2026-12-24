@@ -13,6 +13,59 @@ internal sealed record CheatGroup(string Name, CheatOption[] Options);
 
 internal sealed record CheatPack(string Stem, CheatGroup[] Groups);
 
+internal sealed record SharedCheatPlan(string Summary, CheatWrite[] Writes);
+
+internal static class SharedCheatProtocol
+{
+    internal const int PacketSize = 32 * 1024;
+    private const int HeaderSize = 8;
+    private const int RecordSize = 3;
+    internal const int MaxWrites = (PacketSize - HeaderSize) / RecordSize;
+
+    public static byte[] Encode(bool cartridge, IReadOnlyList<CheatWrite>? writes)
+    {
+        var count = writes?.Count ?? 0;
+        if (count > MaxWrites)
+            throw new InvalidDataException("联机金手指配置过大，请减少启用的效果。");
+        var packet = new byte[PacketSize];
+        "RWC1"u8.CopyTo(packet);
+        System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(4), (ushort)count);
+        packet[6] = cartridge ? (byte)1 : (byte)0;
+        for (var index = 0; index < count; index++)
+        {
+            var write = writes![index];
+            if ((!cartridge && write.IsFc) || (cartridge && !write.IsFc) || (cartridge && write.Address > 0x27ff))
+                throw new InvalidDataException("金手指内存地址与游戏机种不匹配。");
+            var offset = HeaderSize + index * RecordSize;
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(packet.AsSpan(offset), write.Address);
+            packet[offset + 2] = write.Value;
+        }
+        return packet;
+    }
+
+    public static CheatWrite[] Decode(byte[] packet, bool cartridge)
+    {
+        if (packet.Length != PacketSize || !packet.AsSpan(0, 4).SequenceEqual("RWC1"u8) ||
+            packet[6] != (cartridge ? 1 : 0) || packet[7] != 0)
+            throw new InvalidDataException("联机金手指配置无效，请更新客户端后重试。");
+        var count = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(4));
+        if (count > MaxWrites)
+            throw new InvalidDataException("联机金手指配置过大，已拒绝连接。");
+        var writes = new CheatWrite[count];
+        for (var index = 0; index < count; index++)
+        {
+            var offset = HeaderSize + index * RecordSize;
+            var address = System.Buffers.Binary.BinaryPrimitives.ReadUInt16LittleEndian(packet.AsSpan(offset));
+            if (cartridge && address > 0x27ff)
+                throw new InvalidDataException("联机 FC 金手指地址无效。");
+            writes[index] = new CheatWrite(address, packet[offset + 2], cartridge);
+        }
+        if (packet.AsSpan(HeaderSize + count * RecordSize).IndexOfAnyExcept((byte)0) >= 0)
+            throw new InvalidDataException("联机金手指配置包含多余数据。");
+        return writes;
+    }
+}
+
 internal static partial class BuiltinCheats
 {
     private const string ResourcePrefix = "Rewind.Pc.cheats.";
@@ -50,6 +103,30 @@ internal static partial class BuiltinCheats
             }
         }
         return [.. writes];
+    }
+
+    public static SharedCheatPlan? SharedPlan(CheatPack pack, IReadOnlyDictionary<string, int>? selected)
+    {
+        var writes = Resolve(pack, selected);
+        if (writes.Length == 0)
+            return null;
+        var labels = new List<string>();
+        foreach (var group in pack.Groups)
+        {
+            if (selected is null || !selected.TryGetValue(group.Name, out var index) || index <= 0 || index > group.Options.Length)
+                continue;
+            var option = group.Options[index - 1];
+            labels.Add(option.Label == "开启" || option.Label.Length == 0 ? group.Name : $"{group.Name}：{option.Label}");
+        }
+        var summary = string.Join("、", labels);
+        if (summary.Length > 160)
+        {
+            var cut = 159;
+            if (char.IsHighSurrogate(summary[cut - 1]))
+                cut--;
+            summary = summary[..cut] + "…";
+        }
+        return new SharedCheatPlan(summary.Length == 0 ? $"已启用 {writes.Length} 项效果" : summary, writes);
     }
 
     public static CheatPack FromRemote(string revision, RemoteCheatPack remote)

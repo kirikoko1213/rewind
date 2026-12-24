@@ -14,7 +14,7 @@
             <StackPanel DockPanel.Dock="Top">
                 <TextBlock x:Name="titleText" FontSize="25" FontWeight="Bold" />
                 <TextBlock x:Name="subtitleText" Margin="0,8,0,16" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap"
-                           Text="按分组选择要启用的效果。金手指仅在单机游玩时生效，重启游戏后需重新启用。" />
+                           Text="按分组选择要启用的效果。单机立即生效；创建联机房间时由房主选择，双方共同生效。重启客户端后需重新启用。" />
             </StackPanel>
             <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
                 <Button Content="全部关闭" Click="ResetAll" Margin="0,0,10,0" />

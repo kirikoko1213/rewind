@@ -29,6 +29,24 @@ internal abstract class GameLink : IDisposable
             throw new InvalidDataException($"第 {frame} 帧的模拟状态不一致，联机已结束。");
     }
 
+    public CheatWrite[] ExchangeSharedCheats(bool host, bool cartridge, IReadOnlyList<CheatWrite>? hostWrites)
+    {
+        var outgoing = SharedCheatProtocol.Encode(cartridge, host ? hostWrites : null);
+        var incoming = new byte[SharedCheatProtocol.PacketSize];
+        Write(outgoing);
+        Read(incoming);
+        var received = SharedCheatProtocol.Decode(incoming, cartridge);
+        if (host)
+        {
+            if (received.Length != 0)
+                throw new InvalidDataException("加入者不能修改房主选择的联机金手指。");
+            return [.. hostWrites ?? []];
+        }
+        if (received.Length == 0)
+            throw new InvalidDataException("房主未发送联机金手指配置。");
+        return received;
+    }
+
     public void SendInput(uint frame, ushort buttons)
     {
         Span<byte> packet = stackalloc byte[InputSize];

@@ -9,7 +9,7 @@ internal sealed class RollbackSession
     private const int PredictionWindow = 8;
     private const uint StateCheckInterval = 300;
 
-    internal delegate int StepFrame(ushort first, ushort second, short[] samples, bool present);
+    internal delegate int StepFrame(uint frame, ushort first, ushort second, short[] samples, bool present);
 
     private sealed class Frame(int audioCapacity)
     {
@@ -127,8 +127,8 @@ internal sealed class RollbackSession
 
         frame.UsedRemote = remote;
         frame.AudioCount = host
-            ? step(frame.Local, remote, frame.Audio, present)
-            : step(remote, frame.Local, frame.Audio, present);
+            ? step(index, frame.Local, remote, frame.Audio, present)
+            : step(index, remote, frame.Local, frame.Audio, present);
         return remote;
     }
 
