@@ -32,6 +32,7 @@ public partial class MainWindow
     private List<LobbyRoom> lobbyRooms = [];
     private bool catalogLoading;
     private bool catalogLoaded;
+    private readonly Dictionary<string, Dictionary<string, int>> cheatSelections = new();
     private string? catalogError;
     private string? downloadError;
     private string? downloadingId;
@@ -579,6 +580,18 @@ public partial class MainWindow
                 IsEnabled = session is null && downloadingId is null,
             };
             start.Click += async (_, _) => await LaunchFromMyGames(game);
+            if (BuiltinCheats.ForFile(game.FilePath) is not null)
+            {
+                var cheat = new Button
+                {
+                    Content = "金手指",
+                    Padding = new Thickness(14, 6, 14, 6),
+                    Margin = new Thickness(8, 0, 0, 0),
+                    IsEnabled = session is null && downloadingId is null && pendingLobby is null,
+                };
+                cheat.Click += (_, _) => OpenCheats(game);
+                actions.Children.Add(cheat);
+            }
             var delete = new Button
             {
                 Content = "删除",
@@ -598,6 +611,26 @@ public partial class MainWindow
             grid.Children.Add(actions);
                 myGamesList.Children.Add(Card(grid));
             }
+        }
+    }
+
+    private void OpenCheats(LocalGame game)
+    {
+        if (session is not null || downloadingId is not null || BuiltinCheats.ForFile(game.FilePath) is not { } pack)
+            return;
+        cheatSelections.TryGetValue(game.Id, out var selected);
+        var dialog = new CheatWindow(game.Title, pack, selected) { Owner = this };
+        if (dialog.ShowDialog() != true)
+            return;
+        if (dialog.Result.Count == 0)
+        {
+            cheatSelections.Remove(game.Id);
+            statusText.Text = $"「{game.Title}」金手指已全部关闭";
+        }
+        else
+        {
+            cheatSelections[game.Id] = dialog.Result.ToDictionary(item => item.Key, item => item.Value);
+            statusText.Text = $"「{game.Title}」已启用 {dialog.Result.Count} 项金手指，单机游玩时生效";
         }
     }
 

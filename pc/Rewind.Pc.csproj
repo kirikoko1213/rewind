@@ -23,5 +23,6 @@
     <None Include="$(RewindSdlDll)" Condition="'$(RewindSdlDll)' != ''"
           Link="SDL3.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <EmbeddedResource Include="runtime\neogeo.zip" LogicalName="Rewind.Pc.runtime.neogeo.zip" />
+    <EmbeddedResource Include="cheats\neogeo\*.cht" LogicalName="Rewind.Pc.cheats.%(Filename).cht" />
   </ItemGroup>
 </Project>

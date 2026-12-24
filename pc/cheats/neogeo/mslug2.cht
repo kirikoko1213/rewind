@@ -1,0 +1,80 @@
+[无限时间]
+ON=13B5,3C
+
+[铁骑的无限燃料与炮弹]
+ON=E8A0,63;E89A,30;E8C4,63;E8BE,30
+
+[P1 角色]
+Marco=1275,0
+Eri=1275,2
+Tarma=1275,1
+Fio=1275,3
+
+[P1 生命数]
+ON=1277,05
+
+[P1 炸弹数]
+ON=C349,63
+
+[P1 无限火力]
+ON=C34C,FF
+
+[P1 状态]
+None=0000,0
+Normal=1524,00
+Weapon=1524,1
+Fat=1524,02
+Mummy=1524,03
+
+[P1 武器]
+None=0000,0
+Gun=C347,FF
+Shotgun=C347,00
+Rocket=C347,01
+Flamer=C347,02
+Machine=C347,03
+Laser=C347,04
+
+[P1 无敌]
+OFF=0000,0
+ON=1516,40
+
+[P2 角色]
+Marco=131D,0
+Eri=131D,2
+Tarma=131D,1
+Fio=131D,3
+
+[P2 生命数]
+ON=131F,05
+
+[P2 炸弹数]
+ON=C348,63
+
+[P2 无限火力]
+ON=C34E,FF
+
+[P2 状态]
+None=0000,0
+Normal=15CC,00
+Weapon=15CC,1
+Fat=15CC,02
+Mummy=15CC,03
+
+[P2 武器]
+None=0000,0
+Gun=C346,FF
+Shotgun=C346,00
+Rocket=C346,01
+Flamer=C346,02
+Machine=C346,03
+Laser=C346,04
+
+[P2 无敌]
+OFF=0000,0
+ON=15BE,40
+
+[GameInfo]
+Name=Metal Slug 2: Super Vehicle-001/II (NEOGEO)
+System=NEOGEO
+Text=合金弹头II，双人、射击游戏！

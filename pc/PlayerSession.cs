@@ -9,7 +9,7 @@ using System.Windows.Media.Imaging;
 
 namespace Rewind.Pc;
 
-internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? room = null, GameLink? preopenedLink = null, string? title = null) : IDisposable
+internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? room = null, GameLink? preopenedLink = null, string? title = null, IReadOnlyList<CheatWrite>? cheats = null) : IDisposable
 {
     internal enum StateCommand { Capture, Restore }
 
@@ -75,6 +75,7 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
         if (room is not null && ownedLink is not null)
             ownedLink.MatchContent(room.Host, game!.Fingerprint);
         using var core = EmulatorCore.Load(game?.ContentPath ?? path, game?.CoreDataDirectory);
+        var singlePlayerCheats = room is null ? cheats : null;
         video = core.Info;
         pixels = new uint[video.PixelCapacity];
         var samples = new short[video.AudioCapacity];
@@ -90,10 +91,14 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
         var playing = audio?.Available == true ? displayTitle : $"{displayTitle} · 音频设备不可用";
         if (room is not null)
             playing = $"{playing} · 联机 {room.PlayerLabel}";
+        if (singlePlayerCheats is { Count: > 0 })
+            playing = $"{playing} · 金手指 {singlePlayerCheats.Count} 项";
         status = playing;
 
         var frameTicks = Stopwatch.Frequency / video.Fps;
         var nextFrame = 0.0;
+        // Neo Geo BIOS 开机时会逐项读写工作 RAM 自检；必须等自检结束再写入，否则会触发 WORK RAM ERROR。
+        var cheatWarmup = singlePlayerCheats is { Count: > 0 } ? 720 : 0;
         byte[]? quickState = null;
         var token = stop.Token;
         using var frameTimer = new FrameTimer();
@@ -138,6 +143,10 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
             }
             else
             {
+                if (cheatWarmup > 0)
+                    cheatWarmup--;
+                if (cheatWarmup == 0)
+                    ApplyCheats(core, singlePlayerCheats);
                 var second = (ushort)Volatile.Read(ref player2);
                 var count = Step(core, first, second, samples, present: true);
                 audio?.Submit(samples, count);
@@ -219,6 +228,19 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
         if (ready)
             FrameAvailable?.Invoke();
         return rendered;
+    }
+
+    private static void ApplyCheats(EmulatorCore core, IReadOnlyList<CheatWrite>? writes)
+    {
+        if (writes is not { Count: > 0 })
+            return;
+        Span<byte> value = stackalloc byte[1];
+        foreach (var write in writes)
+        {
+            value[0] = write.Value;
+            if (!core.WriteArcadeMemory(write.Address, value))
+                return;
+        }
     }
 
     private static void EnsureRunning(EmulatorCore.FrameInfo frame)

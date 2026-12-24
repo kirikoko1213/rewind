@@ -16,5 +16,7 @@ size_t arcade_frame(uint16_t player1, uint16_t player2, uint32_t *bgra, int16_t 
 size_t arcade_state_size(void);
 bool arcade_state_read(void *data, size_t size);
 bool arcade_state_write(const void *data, size_t size);
+void *arcade_memory_data(unsigned id);
+size_t arcade_memory_size(unsigned id);
 
 #endif

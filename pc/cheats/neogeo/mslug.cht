@@ -1,0 +1,52 @@
+[无限时间]
+ON=6E92,3C
+
+[铁骑的无限燃料与炮弹]
+ON=05E6,30;0611,63
+
+[P1 生命数]
+ON=0376,05
+
+[P1 炸弹数]
+ON=04C1,63
+
+[P1 无限火力]
+ON=04C3,FF
+
+[P1 武器]
+None=0000,0
+Normal=04B0,00
+Shotgun=04B0,01
+Flamer=04B0,02
+Rocket=04B0,03
+Machine=04B0,04
+
+[P1 无敌]
+OFF=0000,0
+ON=484,40
+
+[P2 生命数]
+ON=0416,05
+
+[P2 炸弹数]
+ON=0561,63
+
+[P2 无限火力]
+ON=0563,FF
+
+[P2 武器]
+None=0000,0
+Normal=0550,00
+Shotgun=0550,01
+Flamer=0550,02
+Rocket=0550,03
+Machine=0550,04
+
+[P2 无敌]
+OFF=0000,0
+ON=524,40
+
+[GameInfo]
+Name=Metal Slug 1: Super Vehicle-001 (NEOGEO)
+System=NEOGEO
+Text=合金弹头，双人、射击游戏！

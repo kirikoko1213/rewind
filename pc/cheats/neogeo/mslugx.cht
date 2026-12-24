@@ -1,0 +1,93 @@
+[超级模式]
+ON=E000,FF;E001,FF;E002,FF
+
+[游戏时间]
+ON=13df,63
+
+[铁骑的无限燃料与炮弹]
+ON=C620,30;C626,63;C644,30;C64A,63
+
+[P1 角色]
+Marco=1287,00
+Eri=1287,01
+Tarma=1287,02
+Fio=1287,03
+
+[P1 生命数]
+ON=1289,9
+
+[P1 炸弹数]
+ON=C721,63
+
+[P1 弹药数]
+ON=C724,E7,03
+
+[P1 救出的俘虏数]
+ON=C5FC,0F
+
+[P1 不会变成木乃伊]
+ON=1556,00
+
+[P1 武器更换]
+None=0000,0
+Mslug Bomb Gun=C71F,01
+Shot Gun=C71F,02
+Shot Gun(Ultra)=C71F,07
+Rocket Launcher=C71F,03
+Rocket Launcher(U)=C71F,08
+Rocket Launcher(S)=C71F,0f
+Flamer=C71F,04
+Flamer(Ultra)=C71F,09
+Heavy Machine=C71F,05
+Heavy Machine(Ultra)=C71F,0a
+Laser=C71F,06
+Laser(Ultra)=C71F,0b
+Dog Gun=C71F,0c
+Dou Dou Gun=C71F,0d
+Slime Shot=C71F,0E
+
+[P1 无敌]
+OFF=0000,0
+ON=1522,40;1548,FF
+
+[P2 角色]
+Marco=1336,00
+Eri=1336,01
+Tarma=1336,02
+Fio=1336,03
+
+[P2 生命数]
+ON=1339,9
+
+[P2 炸弹数]
+ON=C720,63
+
+[P2 弹药数]
+ON=C726,E7,03
+
+[P2 武器更换]
+None=0000,0
+Mslug Bomb Gun=C71E,01
+Shot Gun=C71E,02
+Shot Gun(Ultra)=C71E,07
+Rocket Launcher=C71E,03
+Rocket Launcher(U)=C71E,08
+Rocket Launcher(S)=C71E,0f
+Flamer=C71E,04
+Flamer(Ultra)=C71E,09
+Heavy Machine=C71E,05
+Heavy Machine(Ultra)=C71E,0a
+Laser=C71E,06
+Laser(Ultra)=C71E,0b
+Dog Gun=C71E,0c
+Dou Dou Gun=C71E,0d
+Slime Shot=C71E,0E
+
+[P2 无敌]
+OFF=0000,0
+ON=15D2,40;15F8,FF
+
+[GameInfo]
+Name=Metal Slug X: Super Vehicle-001/X (NEOGEO)
+System=NEOGEO
+Text=合金弹头X，双人、射击游戏！

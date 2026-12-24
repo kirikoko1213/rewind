@@ -60,7 +60,10 @@ public partial class MainWindow : Window
         currentGamePath = game.FilePath;
         localPlayerLabel = room?.PlayerLabel;
         ApplyProfile();
-        var running = new PlayerSession(game.FilePath, enableAudio, room, link, game.Title);
+        var cheats = room is null && BuiltinCheats.ForFile(game.FilePath) is { } pack && cheatSelections.TryGetValue(game.Id, out var selected)
+            ? BuiltinCheats.Resolve(pack, selected)
+            : null;
+        var running = new PlayerSession(game.FilePath, enableAudio, room, link, game.Title, cheats);
         session = running;
         running.FrameAvailable += OnFrameAvailable;
         RefreshUpdateButton();

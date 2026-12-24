@@ -78,6 +78,18 @@ FBNeo 识别驱动所需的原始文件名（例如 `mslug3.zip`）。Neo Geo �
 测试包单独提供播放器。街机核心和 ROM 集仍由本机提供，Neo Geo BIOS 随播放器内置；版本不匹配时可根据应用显示的核心错误排查。
 关于匹配 ROM 集的文件名和校验值，见 [FBNeo 文档](https://docs.libretro.com/library/fbneo/)。
 
+## 内置金手指
+
+播放器内置了从 EmuCheat 2010 金手指库导入的 Metal Slug 系列 Neo Geo 配置，按 ROM 集文件名匹配：
+`mslug`、`mslug2`、`mslugx`、`mslug3`、`mslug3n`、`mslug3nd`、`mslug4`、`mslug4nd` 和 `mslug5`。
+资源位于 [pc/cheats/neogeo](cheats/neogeo)，转换为 UTF-8 并随程序一起发布，不需要联网下载或额外安装。
+导入时修正了《合金弹头3》「P1 更换武器 > 卫星射击」源文件中的一个地址笔误（`EBF22` → `EBF2`）。
+
+在「我的游戏」中，有内置配置的游戏会出现「金手指」按钮。每个分组可选择一个效果或「关闭」，
+点「应用」后启动单机游玩即会生效；无限时间、炸弹数、武器等效果会每帧写回 FBNeo 的 Neo Geo 主工作 RAM。
+Neo Geo BIOS 开机自检期间不会写入，约 12 秒后开始应用。为避免双方模拟状态不一致，联机对局不会应用金手指。
+当前选择只保留在本次运行中，重启播放器或重新启用前需再次选择。
+
 ## 本机构建
 
 需要 .NET 10 SDK、CMake、Ninja、Zig，以及 SDL 3.2 的 x64 Windows 运行库。

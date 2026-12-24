@@ -25,6 +25,8 @@ static struct {
     size_t (*serialize_size)(void);
     bool (*serialize)(void *, size_t);
     bool (*unserialize)(const void *, size_t);
+    void *(*get_memory_data)(unsigned);
+    size_t (*get_memory_size)(unsigned);
 } core;
 
 static bool initialized, loaded, shutdown_requested;
@@ -250,6 +252,8 @@ bool arcade_open(const wchar_t *dll, const char *rom, const char *system, const 
     LOAD(serialize_size);
     LOAD(serialize);
     LOAD(unserialize);
+    LOAD(get_memory_data);
+    LOAD(get_memory_size);
 #undef LOAD
     if (core.api_version() != RETRO_API_VERSION) goto failed;
 
@@ -325,4 +329,12 @@ bool arcade_state_read(void *data, size_t size) {
 
 bool arcade_state_write(const void *data, size_t size) {
     return core.unserialize(data, size);
+}
+
+void *arcade_memory_data(unsigned id) {
+    return core.get_memory_data ? core.get_memory_data(id) : NULL;
+}
+
+size_t arcade_memory_size(unsigned id) {
+    return core.get_memory_size ? core.get_memory_size(id) : 0;
 }

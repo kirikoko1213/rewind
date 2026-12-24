@@ -1,0 +1,139 @@
+[选人时间]
+ON=9BB,63
+
+[游戏时间]
+ON=ED5D,99
+
+[1p 选人]
+Marco=A89,0
+Fio=A89,3
+Trevor=A89,1
+Nadia=A89,2
+
+[1p 生命数]
+ON=A88,63
+
+[1p 无敌]
+ON=0D40,3C
+
+[1P 武器]
+大型炸弹=EDEB,01
+小型喷枪=EDEB,02
+小型导弹=EDEB,03
+小型火炎=EDEB,04
+小型机枪=EDEB,05;0D4E,01
+小型激光=EDEB,06;0D4E,01
+大型喷枪=EDEB,07
+大型导弹=EDEB,08
+大型火炎=EDEB,09
+双枪=EDEB,0A;0D4E,01
+大型激光=EDEB,0B;0D4E,01
+追踪弹=EDEB,0C
+小车导弹=EDEB,0D
+跳跳弹=EDEB,0E
+榴弹炮=EDEB,0F
+双枪加强=EDEB,12
+
+[1p 子弹无限]
+ON=EDF2,E7,03
+
+[1p 子弹不停顿]
+ON=EDE8,64
+
+[1p 雷]
+bomb=EDED,01
+flame bottle=EDED,02
+stone=EDED,03
+
+[1p雷无限]
+ON=EDEC,63;EDE6,00;EDAC,63
+
+[1p 状态]
+正常=0D4E,01 
+肥仔=0D4E,02;EDEF,63 
+木乃伊=0D4E,03 
+雪人=0D4E,06 
+僵尸=0D4E,07 
+猩猩=0D4E,08 
+飞人=ED3B,C0
+飞车=ED3B,20
+
+[1p 俘虏数(用完请解锁)]
+99个=6626,63
+
+[2p 选人]
+Marco=B39,0
+Fio=B39,3
+Trevor=B39,1
+Nadia=B39,2
+
+[2p 生命数]
+ON=B38,63
+
+[2p 无敌]
+ON=0DF0,3C
+
+[2P 武器]
+大型炸弹=EDFB,01
+小型喷枪=EDFB,02
+小型导弹=EDFB,03
+小型火炎=EDFB,04
+小型机枪=EDFB,05;0DFE,01
+小型激光=EDFB,06;0DFE,01
+大型喷枪=EDFB,07
+大型导弹=EDFB,08
+大型机枪=EDFB,09
+双枪=EDFB,0A;0DFE,01
+大型激光=EDFB,0B;0DFE,01
+追踪弹=EDFB,0C
+小车导弹=EDFB,0D
+跳跳旨=EDFB,0E
+榴弹炮=EDFB,0F
+双枪加强=EDFB,12
+
+[2p 子弹无限]
+ON=EE02,E7,03
+
+[2p 子弹不停顿]
+ON=EDF8,64
+
+[2p 雷]
+bomb=EDFD,01
+flame bottle=EDFD,02
+stone=EDFD,03
+
+[2p 雷无限]
+ON=EDFC,63;EDF6,00;EDBC,63
+
+[2p 状态]
+正常=0DFE,01
+肥仔=0DFE,02;EDFF,63
+木乃伊=0DFE,03
+雪人=0DFE,06
+僵尸=0DFE,07
+猩猩=0DFE,08
+飞人=ED4B,C0
+飞车=ED4B,20
+
+[2P 俘虏数(用完请解锁)]
+99个=662E,63
+
+[游戏选关(用完请解锁)]
+第一关=ED5F,0
+第二关=ED5F,1
+第三关=ED5F,2
+第四关=ED5F,3
+第五关=ED5F,4
+第六关=ED5F,5
+通关动画=ED5F,6
+演示动画1=ED5F,7
+演示动画2=ED5F,9
+Marco图片=ED5F,A
+Fio图片=ED5F,C
+Trevor图片=ED5F,B
+Nadia图片=ED5F,D
+
+[GameInfo]
+Name=Metal Slug 4: Super Vehicle-001/IV (NEOGEO)
+System=NEOGEO
+Text=合金弹头IV，双人、射击游戏！

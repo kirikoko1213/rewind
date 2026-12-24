@@ -147,4 +147,15 @@ internal sealed unsafe partial class EmulatorCore : IDisposable
 
     [LibraryImport(Library, EntryPoint = "rewind_storage_write")]
     private static partial int StorageWrite(int state, byte* data, nuint size);
+
+    [LibraryImport(Library, EntryPoint = "rewind_arcade_memory_write")]
+    private static partial int ArcadeMemoryWrite(uint id, nuint offset, byte* data, nuint size);
+
+    public bool WriteArcadeMemory(uint offset, ReadOnlySpan<byte> data)
+    {
+        if (data.IsEmpty || offset > 0xffff || data.Length > 0x10000 - (int)offset)
+            return false;
+        fixed (byte* pointer = data)
+            return ArcadeMemoryWrite(2, offset, pointer, (nuint)data.Length) != 0;
+    }
 }

@@ -98,3 +98,23 @@ EXPORT int rewind_storage_write(int state, const void *data, size_t size) {
     if (active_core == CORE_ARCADE) return state && size && arcade_state_write(data, size);
     return fc_storage_write(state != 0, data, size);
 }
+
+EXPORT unsigned char *rewind_arcade_memory(unsigned id, size_t *size) {
+    if (active_core != CORE_ARCADE) {
+        if (size) *size = 0;
+        return NULL;
+    }
+    void *data = arcade_memory_data(id);
+    size_t bytes = data ? arcade_memory_size(id) : 0;
+    if (size) *size = bytes;
+    return data;
+}
+
+EXPORT int rewind_arcade_memory_write(unsigned id, size_t offset, const void *data, size_t size) {
+    if (active_core != CORE_ARCADE || !data || !size) return 0;
+    unsigned char *memory = arcade_memory_data(id);
+    size_t capacity = memory ? arcade_memory_size(id) : 0;
+    if (!memory || offset > capacity || size > capacity - offset) return 0;
+    memcpy(memory + offset, data, size);
+    return 1;
+}
