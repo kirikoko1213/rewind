@@ -12,10 +12,15 @@ param(
     [string]$UpdateUrl,
     [string]$UpdatePublicKey,
     [string]$CloudUrl = "",
+    [string]$FbneoCore = "",
     [string]$Vpk = "vpk"
 )
 
 $ErrorActionPreference = "Stop"
+if (-not $env:DOTNET_ROOT) {
+    $dotnetCommand = Get-Command $Dotnet -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($dotnetCommand) { $env:DOTNET_ROOT = Split-Path -Parent $dotnetCommand.Source }
+}
 if (-not $CloudUrl) {
     $CloudUrl = if ($env:REWIND_CLOUD_BASE_URL) { $env:REWIND_CLOUD_BASE_URL } else { 'http://127.0.0.1:18766' }
 }
@@ -62,6 +67,12 @@ try {
     Copy-Item -LiteralPath $sdlLicense -Destination (Join-Path $publish "SDL3-LICENSE.txt")
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../native/fceumm/Copying") -Destination (Join-Path $publish "FCEUmm-COPYING.txt")
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot "../native/fceumm/Authors") -Destination (Join-Path $publish "FCEUmm-AUTHORS.txt")
+    if ($FbneoCore) {
+        $corePath = (Resolve-Path -LiteralPath $FbneoCore).Path
+        $coreOutput = Join-Path $publish "cores/fbneo_libretro.dll"
+        $null = New-Item -ItemType Directory -Path (Split-Path -Parent $coreOutput) -Force
+        Copy-Item -LiteralPath $corePath -Destination $coreOutput
+    }
 
     if ($ReleaseVersion) {
         $packArgs = @('pack', '--packId', 'Rewind', '--packVersion', $ReleaseVersion, '--packDir', $publish,

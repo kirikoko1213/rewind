@@ -104,7 +104,8 @@ internal sealed class RewindUpdateManager(IUpdateSource source) : UpdateManager(
         public static HttpClientHandler CreateHandler(Uri root) => new()
         {
             AllowAutoRedirect = false,
-            UseProxy = !root.IsLoopback,
+            // OSS direct HTTP is the release source; do not depend on a user proxy for update checks.
+            UseProxy = false,
             UseCookies = false,
         };
 
