@@ -4,7 +4,7 @@ const element = (id) => document.getElementById(id);
 const form = element("editor");
 const field = (name) => form.elements.namedItem(name);
 const state = { games: [], selected: null, busy: false, preview: 0, cover: null };
-const platformOrder = ["fc", "arcade", "neogeo"];
+const platformOrder = ["fc", "arcade"];
 const platforms = {
   fc: {
     label: "FC / NES",
@@ -17,12 +17,6 @@ const platforms = {
     romLabel: "街机 ROM 集（保留原文件名）",
     accept: ".zip,.7z,application/zip,application/x-7z-compressed",
     hint: "上传原始 .zip 或 .7z ROM 集，最多 128 MiB",
-  },
-  neogeo: {
-    label: "Neo Geo",
-    romLabel: "Neo Geo ROM 集（保留原文件名）",
-    accept: ".zip,.7z,application/zip,application/x-7z-compressed",
-    hint: "上传原始 .zip 或 .7z ROM 集（例如 mslug3.zip），最多 128 MiB",
   },
 };
 

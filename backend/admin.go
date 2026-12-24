@@ -310,13 +310,13 @@ func adminPreview(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s service) adminSave(w http.ResponseWriter, r *http.Request) {
-	// Arcade ROM sets include the Neo Geo BIOS and can be well over the
-	// original 32 MiB NES limit. Give one large upload enough time to finish
+	// FBNeo arcade ROM sets can be well over the original 32 MiB NES limit.
+	// Give one large upload enough time to finish
 	// without increasing timeouts for the rest of the API.
 	controller := http.NewResponseController(w)
 	_ = controller.SetReadDeadline(time.Now().Add(10 * time.Minute))
 	_ = controller.SetWriteDeadline(time.Now().Add(10 * time.Minute))
-	r.Body = http.MaxBytesReader(w, r.Body, int64(maxArcadeROM+maxPlatformBIOS+maxCover+maxCHT+256*1024))
+	r.Body = http.MaxBytesReader(w, r.Body, int64(maxArcadeROM+maxCover+maxCHT+256*1024))
 	if err := r.ParseMultipartForm(1024 * 1024); err != nil {
 		fail(w, 400, "上传数据无效或超过大小限制")
 		return
@@ -359,7 +359,7 @@ func (s service) adminSave(w http.ResponseWriter, r *http.Request) {
 	}
 	definition, ok := catalogPlatformByKey[edit.platform]
 	if !ok {
-		fail(w, 400, "请选择有效的游戏机种")
+		fail(w, 400, "请选择有效的游戏分类")
 		return
 	}
 	var err error
@@ -375,25 +375,6 @@ func (s service) adminSave(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		edit.romFileName = fileName
-	}
-	edit.bios, edit.biosFileName, err = uploadFormFile(r.MultipartForm, "bios", maxPlatformBIOS)
-	if err != nil {
-		fail(w, 400, err.Error())
-		return
-	}
-	if len(edit.bios) > 0 {
-		fileName, validationErr := validateManagedBIOS(edit.platform, edit.biosFileName, edit.bios)
-		if validationErr != nil {
-			fail(w, 400, validationErr.Error())
-			return
-		}
-		edit.biosFileName = fileName
-	} else {
-		edit.biosFileName = ""
-	}
-	if len(edit.bios) > 0 && !definition.RequiresBIOS {
-		fail(w, 400, "只有 Neo Geo 游戏需要上传 BIOS")
-		return
 	}
 	edit.cover, err = uploadBytes(r.MultipartForm, "cover", maxCover)
 	if err != nil {
@@ -430,7 +411,7 @@ func (s service) adminSave(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case errors.Is(err, errCatalogConflict), errors.Is(err, errDuplicateROM), errors.Is(err, errPlatformLocked):
 		fail(w, 409, err.Error())
-	case errors.Is(err, errMissingROM), errors.Is(err, errMissingBIOS):
+	case errors.Is(err, errMissingROM):
 		fail(w, 400, err.Error())
 	case errors.Is(err, sql.ErrNoRows):
 		fail(w, 404, "游戏不存在")

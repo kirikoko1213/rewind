@@ -181,14 +181,13 @@ VS Code 的启动任务、F5 调试和 `./backend/run-local.sh` 都会读取 `ba
 
 本地默认访问 `http://127.0.0.1:18766/admin`。通过部署环境注入变量并在 `backend/` 执行 `go run .` 后，
 可直接通过后端 HTTP 地址访问 `/admin`，也可在已有的反向代理下访问。
-使用用户名 `admin` 和管理员密码。首次登录后浏览器会保存 30 天有效的 HttpOnly 登录 Cookie，期间重新打开浏览器无需再次登录；修改管理员密码会让已登录的会话全部失效。新建游戏时先选择机种：
-FC / NES、街机 / FBNeo 或 Neo Geo。管理页列表和 OSS 对象都按机种分开，机种创建后不能修改。
+使用用户名 `admin` 和管理员密码。首次登录后浏览器会保存 30 天有效的 HttpOnly 登录 Cookie，期间重新打开浏览器无需再次登录；修改管理员密码会让已登录的会话全部失效。新建游戏时按模拟器核心选择分类：
+FC / NES 或 街机 / FBNeo。管理页列表和 OSS 对象都按分类分开，分类创建后不能修改。
 
 - FC / NES：上传 `.nes` 卡带（最多 32 MiB）、封面和可选的 EmuCheat 文件，检查解析预览后点「发布」。
-- 街机 / FBNeo、Neo Geo：上传原始 `.zip` 或 `.7z` ROM 集（最多 128 MiB），必须保留 ROM 集原始文件名，例如 `mslug3.zip`；FBNeo 靠该文件名识别驱动。
-- Neo Geo：和普通街机一样只上传 ROM 集即可。`neogeo.zip` BIOS 已内置在 Windows 播放器中，不再由管理员上传；启动或联机时会自动释放到播放器的运行目录。
+- 街机 / FBNeo：上传原始 `.zip` 或 `.7z` ROM 集（最多 128 MiB），必须保留 ROM 集原始文件名，例如 `mslug3.zip`、`wof.zip`；FBNeo 靠该文件名识别驱动。Neo Geo 和 CPS1 等都是这个分类下的内部机型，由后端根据 ROM 集名自动识别，管理员无需也无法另选 Neo Geo 分类。`neogeo.zip` BIOS 已内置在 Windows 播放器中，不再由管理员上传；启动或联机时会自动释放到播放器的运行目录。
 
-`GET /v1/games` 默认仍只返回 FC 游戏以兼容旧客户端；Windows 客户端通过重复的 `platform` 参数（`fc`、`arcade`、`neogeo`）获取各机种分类和 ROM 文件名。游戏 ROM 仍需登录后由后端签发短期 OSS 下载地址。
+`GET /v1/games` 默认仍只返回 FC 游戏以兼容旧客户端；Windows 客户端通过重复的 `platform` 参数（`fc`、`arcade`）获取分类和 ROM 文件名。旧客户端传入的 `platform=neogeo` 会作为 `arcade` 的别名处理。游戏 ROM 仍需登录后由后端签发短期 OSS 下载地址。
 已发布游戏的名称、封面和金手指可直接更新。更换 ROM 后通过「发布」明确上架新版本。
 ROM 和封面以内容哈希为对象名上传，下载链接由后端鉴权后签发，有效期为 5 分钟。
 库中草稿和下架游戏可以在管理页继续编辑。MySQL 保存游戏与 ROM 的关联和转译后的金手指。

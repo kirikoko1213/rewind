@@ -11,27 +11,27 @@ import (
 )
 
 const (
-	platformFC       = "fc"
-	platformArcade   = "arcade"
-	platformNeoGeo   = "neogeo"
-	maxArcadeROM     = 128 * 1024 * 1024
-	maxPlatformBIOS  = 8 * 1024 * 1024
-	maxArchiveName   = 120
-	platformAssetBio = "bios"
+	platformFC     = "fc"
+	platformArcade = "arcade"
+	// A machine is an internal execution profile under a visible platform
+	// category. Neo Geo games still belong to the FBNeo arcade category.
+	machineFC      = "fc"
+	machineArcade  = "arcade"
+	machineNeoGeo  = "neogeo"
+	maxArcadeROM   = 128 * 1024 * 1024
+	maxArchiveName = 120
 )
 
 type catalogPlatform struct {
-	Key          string
-	Name         string
-	MaxROM       int
-	Archive      bool
-	RequiresBIOS bool
+	Key     string
+	Name    string
+	MaxROM  int
+	Archive bool
 }
 
 var catalogPlatforms = []catalogPlatform{
 	{Key: platformFC, Name: "FC / NES", MaxROM: maxROM},
 	{Key: platformArcade, Name: "街机 / FBNeo", MaxROM: maxArcadeROM, Archive: true},
-	{Key: platformNeoGeo, Name: "Neo Geo", MaxROM: maxArcadeROM, Archive: true, RequiresBIOS: true},
 }
 
 var catalogPlatformByKey = func() map[string]catalogPlatform {
@@ -46,7 +46,9 @@ var archiveFileNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,119}$`)
 
 // parsePlatformFilter keeps the pre-platform API behavior: callers that do
 // not specify a platform continue to receive only FC games. New clients ask
-// for each machine type explicitly.
+// for each visible category explicitly. "neogeo" is accepted as an old alias
+// for the FBNeo arcade category so builds made before the category merge still
+// receive their games.
 func parsePlatformFilter(values []string) ([]string, error) {
 	if len(values) == 0 {
 		return []string{platformFC}, nil
@@ -58,6 +60,9 @@ func parsePlatformFilter(values []string) ([]string, error) {
 			key := strings.ToLower(strings.TrimSpace(part))
 			if key == "" {
 				continue
+			}
+			if key == machineNeoGeo {
+				key = platformArcade
 			}
 			if _, ok := catalogPlatformByKey[key]; !ok {
 				return nil, fmt.Errorf("unknown platform %q", key)
@@ -116,13 +121,12 @@ func validateArchiveROM(data []byte, extension string) error {
 	return nil
 }
 
-// validateManagedROM checks an upload against the selected machine type and
-// returns the normalized stored filename. Its extension also drives the
-// platform-specific OSS prefix, so a ROM can never cross categories.
+// validateManagedROM checks an upload against the selected visible platform
+// category and returns the normalized stored filename.
 func validateManagedROM(platform, fileName string, data []byte) (string, error) {
 	definition, ok := catalogPlatformByKey[platform]
 	if !ok {
-		return "", errors.New("请选择有效的游戏机种")
+		return "", errors.New("请选择有效的游戏分类")
 	}
 	if len(data) == 0 || len(data) > definition.MaxROM {
 		if definition.Archive {
@@ -146,22 +150,27 @@ func validateManagedROM(platform, fileName string, data []byte) (string, error) 
 	return name, nil
 }
 
-func validateManagedBIOS(platform, fileName string, data []byte) (string, error) {
-	definition, ok := catalogPlatformByKey[platform]
-	if !ok || !definition.RequiresBIOS {
-		return "", errors.New("只有 Neo Geo 游戏需要上传 BIOS")
+// classifyMachine chooses the internal control profile from the ROM set name.
+// It is never shown as a separate upload category.
+func classifyMachine(platform, fileName string) string {
+	if platform == platformFC {
+		return machineFC
 	}
-	if len(data) == 0 || len(data) > maxPlatformBIOS {
-		return "", errors.New("Neo Geo BIOS 大小必须在 1 字节到 8 MiB 之间")
+	base := strings.TrimSuffix(strings.ToLower(fileName), filepath.Ext(fileName))
+	if _, ok := neogeoArcadeSets[base]; ok {
+		return machineNeoGeo
 	}
-	name := strings.ToLower(filepath.Base(strings.TrimSpace(fileName)))
-	if name != "neogeo.zip" {
-		return "", errors.New("Neo Geo BIOS 文件必须命名为 neogeo.zip")
+	return machineArcade
+}
+
+func normalizedMachine(platform, machine string) string {
+	if platform == platformFC {
+		return machineFC
 	}
-	if err := validateArchiveROM(data, ".zip"); err != nil {
-		return "", errors.New("Neo Geo BIOS 不是有效的 ZIP 文件")
+	if machine == machineNeoGeo || machine == machineArcade {
+		return machine
 	}
-	return name, nil
+	return machineArcade
 }
 
 func platformROMKey(platform, digest, fileName string) string {
@@ -173,8 +182,4 @@ func platformROMKey(platform, digest, fileName string) string {
 
 func platformCoverKey(platform, digest, extension string) string {
 	return platform + "/covers/" + digest + extension
-}
-
-func platformBIOSKey(platform, digest string) string {
-	return platform + "/bios/" + digest + ".zip"
 }

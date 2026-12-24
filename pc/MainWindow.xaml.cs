@@ -175,7 +175,7 @@ public partial class MainWindow : Window
     private void ApplyProfile()
     {
         var localPlatform = localGames.FirstOrDefault(game =>
-            string.Equals(game.FilePath, currentGamePath, StringComparison.OrdinalIgnoreCase))?.Platform;
+            string.Equals(game.FilePath, currentGamePath, StringComparison.OrdinalIgnoreCase))?.Machine;
         activeProfile = keyBindings.ResolveProfile(currentGamePath, localPlatform);
         pressed.Clear();
         UpdateInput();

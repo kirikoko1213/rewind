@@ -5,9 +5,10 @@ using System.Text.RegularExpressions;
 
 namespace Rewind.Pc;
 
-internal sealed record LocalGame(string Id, string Title, int Size, string FilePath, long LastPlayed, string CoverSha256, string Platform = "fc")
+internal sealed record LocalGame(string Id, string Title, int Size, string FilePath, long LastPlayed, string CoverSha256,
+    string Platform = "fc", string Machine = "fc")
 {
-    public bool IsArcade => Platform is "arcade" or "neogeo";
+    public bool IsArcade => Platform == "arcade";
     public string PlatformName => Platforms.TryParseStorageKey(Platform, out var platform) ? Platforms.Get(platform).Name : Platform;
 }
 
@@ -27,6 +28,7 @@ internal sealed class GameStore(string userId)
     {
         public string Title { get; set; } = "";
         public string Platform { get; set; } = "";
+        public string Machine { get; set; } = "";
         public int Size { get; set; }
         public string FileName { get; set; } = "";
         public long LastPlayed { get; set; }
@@ -78,13 +80,14 @@ internal sealed class GameStore(string userId)
         {
             Title = entry.Title,
             Platform = entry.Platform,
+            Machine = entry.Machine,
             Size = data.Length,
             FileName = detected,
             LastPlayed = existing?.LastPlayed ?? 0,
             CoverSha256 = entry.CoverSha256,
         };
         WriteAtomically(Path.Combine(folder, "game.json"), JsonSerializer.SerializeToUtf8Bytes(metadata, JsonOptions));
-        return new LocalGame(entry.Id, entry.Title, data.Length, path, metadata.LastPlayed, entry.CoverSha256, entry.Platform);
+        return new LocalGame(entry.Id, entry.Title, data.Length, path, metadata.LastPlayed, entry.CoverSha256, entry.Platform, entry.Machine);
     }
 
     public void MarkPlayed(string id)
@@ -134,10 +137,26 @@ internal sealed class GameStore(string userId)
                 || string.IsNullOrWhiteSpace(metadata.FileName)
                 || !string.Equals(Path.GetFileName(metadata.FileName), metadata.FileName, StringComparison.Ordinal))
                 return null;
-            var platform = string.IsNullOrWhiteSpace(metadata.Platform)
+            var storedPlatform = string.IsNullOrWhiteSpace(metadata.Platform)
                 ? (Path.GetExtension(metadata.FileName).ToLowerInvariant() == ".nes" ? "fc" : "arcade")
                 : metadata.Platform;
-            if (platform is not ("fc" or "arcade" or "neogeo"))
+            string platform, machine;
+            if (storedPlatform == "fc")
+            {
+                platform = "fc";
+                machine = "fc";
+            }
+            else if (storedPlatform == "neogeo")
+            {
+                platform = "arcade";
+                machine = "neogeo";
+            }
+            else if (storedPlatform == "arcade")
+            {
+                platform = "arcade";
+                machine = metadata.Machine == "neogeo" ? "neogeo" : "arcade";
+            }
+            else
                 return null;
             if (platform != "fc" && (!ArchiveNamePattern.IsMatch(metadata.FileName)
                 || Path.GetExtension(metadata.FileName) is not (".zip" or ".7z")))
@@ -146,7 +165,7 @@ internal sealed class GameStore(string userId)
             var info = new FileInfo(path);
             if (!info.Exists || info.Length != metadata.Size)
                 return null;
-            return new LocalGame(id, metadata.Title, metadata.Size, path, metadata.LastPlayed, metadata.CoverSha256, platform);
+            return new LocalGame(id, metadata.Title, metadata.Size, path, metadata.LastPlayed, metadata.CoverSha256, platform, machine);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
         {

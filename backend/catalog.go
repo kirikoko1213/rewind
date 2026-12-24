@@ -23,13 +23,11 @@ type catalogGame struct {
 	Title         string `json:"title"`
 	Size          int    `json:"size"`
 	Platform      string `json:"platform"`
+	Machine       string `json:"machine,omitempty"`
 	FileName      string `json:"fileName,omitempty"`
 	GameID        string `json:"gameId,omitempty"`
 	CoverSHA      string `json:"coverSha256,omitempty"`
 	CheatRevision string `json:"cheatRevision,omitempty"`
-	BiosSHA       string `json:"biosSha256,omitempty"`
-	BiosFileName  string `json:"biosFileName,omitempty"`
-	BiosSize      int    `json:"biosSize,omitempty"`
 	file          string
 }
 
@@ -83,7 +81,7 @@ func loadCatalog(dir string) (*catalog, error) {
 		if title == "" {
 			title = "FC 卡带"
 		}
-		game := catalogGame{ID: id, Title: title, Size: len(data), Platform: platformFC, FileName: name, file: name}
+		game := catalogGame{ID: id, Title: title, Size: len(data), Platform: platformFC, Machine: machineFC, FileName: name, file: name}
 		result.games = append(result.games, game)
 		result.byID[id] = game
 	}
@@ -140,8 +138,8 @@ func (s service) listGames(w http.ResponseWriter, r *http.Request, _ string) {
 				continue
 			}
 			games = append(games, catalogGame{ID: game.ROM, Title: game.Title, Size: game.Size,
-				Platform: game.Platform, FileName: game.FileName, GameID: game.ID, CoverSHA: game.CoverSHA,
-				CheatRevision: game.CheatRevision, BiosSHA: game.BiosSHA, BiosFileName: game.BiosFileName, BiosSize: game.BiosSize})
+				Platform: game.Platform, Machine: game.Machine, FileName: game.FileName, GameID: game.ID,
+				CoverSHA: game.CoverSHA, CheatRevision: game.CheatRevision})
 		}
 		writeJSON(w, 200, map[string][]catalogGame{"games": games})
 		return
@@ -183,22 +181,4 @@ func (s service) downloadGame(w http.ResponseWriter, r *http.Request, _ string) 
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	http.ServeContent(w, r, "game.nes", time.Time{}, bytes.NewReader(data))
-}
-
-func (s service) downloadBIOS(w http.ResponseWriter, r *http.Request, _ string) {
-	id := r.PathValue("id")
-	if s.managed == nil || !romPattern.MatchString(id) {
-		fail(w, http.StatusNotFound, "BIOS not found")
-		return
-	}
-	var key string
-	err := s.managed.db.QueryRowContext(r.Context(), `SELECT b.object_key
-		FROM fc_catalog_games g
-		JOIN catalog_platform_assets b ON b.platform=g.platform AND b.kind=?
-		WHERE g.current_rom=? AND g.published`, platformAssetBio, id).Scan(&key)
-	if errors.Is(err, sql.ErrNoRows) {
-		fail(w, http.StatusNotFound, "BIOS not found")
-		return
-	}
-	s.redirectCatalogAsset(w, r, key, err)
 }

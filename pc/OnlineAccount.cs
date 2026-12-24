@@ -11,9 +11,9 @@ using System.Text.RegularExpressions;
 namespace Rewind.Pc;
 
 internal sealed record CatalogGame(string Id, string Title, int Size, string GameId, string CoverSha256, string CheatRevision,
-    string Platform = "fc", string FileName = "")
+    string Platform = "fc", string FileName = "", string Machine = "fc")
 {
-    public bool IsArcade => Platform is "arcade" or "neogeo";
+    public bool IsArcade => Platform == "arcade";
     public string PlatformName => Platforms.TryParseStorageKey(Platform, out var platform) ? Platforms.Get(platform).Name : Platform;
 }
 internal sealed record LobbyRoom(string Id, string GameId, string GameTitle, string Host, long CreatedAt);
@@ -40,7 +40,7 @@ internal sealed class OnlineAccount
     private sealed record AccountUser(string? Id, string? Username);
     private sealed record SignInResponse(AccountUser? User, string? Session, long ExpiresAt);
     private sealed record GameDto(string? Id, string? Title, int Size, string? GameId, string? CoverSha256, string? CheatRevision,
-        string? Platform, string? FileName);
+        string? Platform, string? FileName, string? Machine);
     private sealed record GameListResponse(List<GameDto>? Games);
     private sealed record LobbyRoomDto(string? Id, string? GameId, string? GameTitle, string? Host, long CreatedAt);
     private sealed record LobbyListResponse(List<LobbyRoomDto>? Rooms);
@@ -174,6 +174,8 @@ internal sealed class OnlineAccount
 
     public async Task<List<CatalogGame>> ListGames(CancellationToken token)
     {
+        // Include the old neogeo filter so a previous backend still returns
+        // those games; the updated backend folds that alias into arcade.
         using var response = await Api.SendAsync(Request(HttpMethod.Get,
             "v1/games?platform=fc&platform=arcade&platform=neogeo"), token);
         await EnsureSuccess(response, "读取游戏库");
@@ -196,21 +198,29 @@ internal sealed class OnlineAccount
             if ((cover.Length > 0 && !Hex64.IsMatch(cover)) || (cheats.Length > 0 && !Hex64.IsMatch(cheats)))
                 throw new InvalidDataException("云端游戏资源版本无效。");
             // An older backend has no platform fields and only serves FC games.
-            var platform = string.IsNullOrWhiteSpace(item.Platform) ? "fc" : item.Platform.Trim().ToLowerInvariant();
+            // The previous release also used platform=neogeo; fold that into
+            // the single arcade category while keeping its control profile.
+            var reportedPlatform = string.IsNullOrWhiteSpace(item.Platform) ? "fc" : item.Platform.Trim().ToLowerInvariant();
             var fileName = item.FileName?.Trim() ?? "";
-            if (platform is not ("fc" or "arcade" or "neogeo"))
-                continue;
-            if (platform == "fc")
+            string platform, machine;
+            if (reportedPlatform == "fc")
             {
+                platform = "fc";
+                machine = "fc";
                 fileName = "game.nes";
             }
-            else
+            else if (reportedPlatform is "arcade" or "neogeo")
             {
+                platform = "arcade";
+                var reportedMachine = item.Machine?.Trim().ToLowerInvariant() ?? "";
+                machine = reportedPlatform == "neogeo" || reportedMachine == "neogeo" ? "neogeo" : "arcade";
                 if (!ArchiveNamePattern.IsMatch(fileName) || Path.GetExtension(fileName) is not (".zip" or ".7z"))
                     throw new InvalidDataException("街机 ROM 集文件名无效。");
             }
+            else
+                continue;
             var title = string.IsNullOrWhiteSpace(item.Title) ? "游戏" : item.Title.Trim();
-            games.Add(new CatalogGame(id, title, item.Size, gameId, cover, cheats, platform, fileName));
+            games.Add(new CatalogGame(id, title, item.Size, gameId, cover, cheats, platform, fileName, machine));
         }
         return games.DistinctBy(game => game.Id).ToList();
     }

@@ -22,7 +22,7 @@ public partial class MainWindow
     private static readonly Brush InactiveTabBackground = new SolidColorBrush(Color.FromRgb(0x23, 0x2B, 0x35));
     private static readonly Brush ActiveTabForeground = new SolidColorBrush(Color.FromRgb(0x16, 0x17, 0x19));
     private static readonly Brush InactiveTabForeground = new SolidColorBrush(Color.FromRgb(0xEA, 0xF0, 0xF5));
-    private static readonly string[] PlatformOrder = ["fc", "arcade", "neogeo"];
+    private static readonly string[] PlatformOrder = ["fc", "arcade"];
 
     private GameStore? gameStore;
     private HomeTab activeTab = HomeTab.Library;
