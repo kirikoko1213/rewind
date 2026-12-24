@@ -354,19 +354,7 @@ public partial class MainWindow
             var data = await current.DownloadRom(entry, download.Token).ConfigureAwait(false);
             if (windowClosed || account != current)
                 return;
-            byte[]? bios = null;
-            if (entry.Platform == "neogeo")
-            {
-                RunOnUi(() =>
-                {
-                    if (!windowClosed && account == current)
-                        statusText.Text = $"正在下载「{entry.Title}」的 BIOS…";
-                });
-                bios = await current.DownloadBios(entry, download.Token).ConfigureAwait(false);
-                if (windowClosed || account != current)
-                    return;
-            }
-            gameStore.Install(entry, data, bios);
+            gameStore.Install(entry, data);
             RunOnUi(() =>
             {
                 if (windowClosed || account != current)

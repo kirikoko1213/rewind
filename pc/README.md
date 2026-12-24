@@ -6,8 +6,8 @@ Windows 播放器启动后必须先登录 Rewind 账号，可以使用安卓版�
 
 游戏必须先在「游戏库」点「获取」下载到「我的游戏」，之后才能启动或加入联机房间。
 「游戏库」和「我的游戏」按 FC / NES、街机 / FBNeo、Neo Geo 分类显示。下载时会核对游戏大小和 SHA-256 摘要，
-文件保存在 `%LOCALAPPDATA%\Rewind\games\<用户 ID>\`。街机 ROM 集会保留服务端给出的原始文件名，Neo Geo 游戏还会
-下载并校验同目录的 `neogeo.zip` BIOS；下载完成后默认使用对应机种的键位配置。
+文件保存在 `%LOCALAPPDATA%\Rewind\games\<用户 ID>\`。街机 ROM 集会保留服务端给出的原始文件名；
+下载完成后默认使用对应机种的键位配置。
 「我的游戏」里点「启动」后选择「单机游玩」或「联机房间」。临时即时档在换游戏或关闭窗口时清除。
 
 | 操作 | 1P | 2P |
@@ -48,7 +48,7 @@ FC / NES、MD / 世嘉五代、街机 / FBNeo，以及《合金弹头》所在�
 
 联机协议与回滚逻辑保持不变：每帧交换 1P 和 2P 输入，远端输入迟到时最多预测 8 帧，
 收到不同输入后恢复快照重跑，每 300 帧核对模拟状态。联机期间禁用临时存读档，
-街机联机使用独立的临时数据目录并校验核心、ROM 集和 BIOS。
+街机联机使用独立的临时数据目录并校验核心、ROM 集和播放器内置的 Neo Geo 运行库。
 
 后端提供 `GET /v1/netplay/rooms` 联机大厅列表，房主通过 `GET /v1/netplay/host` 创建房间，
 其他玩家通过 `GET /v1/netplay/rooms/{id}` 加入。服务器需要运行包含联机大厅接口的新版本 Rewind 后端，
@@ -61,7 +61,8 @@ Nginx 的配置要点是 `proxy_http_version 1.1`、`proxy_set_header Upgrade $h
 
 后端游戏库按机种提供 FC 的 `.nes` 文件，以及街机 / FBNeo 和 Neo Geo 的 `.zip` 或 `.7z` ROM 集。
 播放器下载到「我的游戏」的文件为 `.zip` 或 `.7z` 时会按街机 ROM 集启动；上传和下载街机 ROM 集时会保留
-FBNeo 识别驱动所需的原始文件名（例如 `mslug3.zip`），Neo Geo 的 `neogeo.zip` BIOS 由后端随目录信息提供。
+FBNeo 识别驱动所需的原始文件名（例如 `mslug3.zip`）。Neo Geo 的 `neogeo.zip` BIOS 内置于播放器的程序资源中，
+不通过后端目录上传或下载，也不需要用户准备。
 
 1. 从 [Libretro Windows x64 核心目录](https://buildbot.libretro.com/nightly/windows/x86_64/latest/)
    下载 `fbneo_libretro.dll.zip`，将解压得到的 `fbneo_libretro.dll` 放进
@@ -69,11 +70,11 @@ FBNeo 识别驱动所需的原始文件名（例如 `mslug3.zip`），Neo Geo �
    从旧 ZIP 换到可更新版本时，可以直接把旧核心复制到这个用户目录。
 2. 准备有权使用且与这版 FBNeo 匹配的 ROM 集，保留原始文件名和 `.zip` 或 `.7z` 压缩格式。
    若使用拆分的 ROM 集，将父 ROM 放在游戏压缩包旁。
-3. Neo Geo 游戏所需的 `neogeo.zip` 可以放在游戏压缩包旁，或放在
-   `%LOCALAPPDATA%\Rewind\system\fbneo`。例如《合金弹头》对应的街机原版档案通常为 `mslug.zip`。
+3. Neo Geo 的 `neogeo.zip` 已内置于播放器，无需自行准备；运行街机游戏时会自动释放到
+   `%LOCALAPPDATA%\Rewind\system\fbneo` 私有运行目录。
 4. 进入游戏后按对应玩家的投币键和开始键。游戏画面与音频均在 Rewind 播放器窗口中。
 
-测试包单独提供播放器。街机核心、ROM 集和 BIOS 由本机提供，版本不匹配时可根据应用显示的核心错误排查。
+测试包单独提供播放器。街机核心和 ROM 集仍由本机提供，Neo Geo BIOS 随播放器内置；版本不匹配时可根据应用显示的核心错误排查。
 关于匹配 ROM 集的文件名和校验值，见 [FBNeo 文档](https://docs.libretro.com/library/fbneo/)。
 
 ## 本机构建

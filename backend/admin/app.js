@@ -150,11 +150,6 @@ function syncPlatformEditor() {
   element("rom-info").textContent = game?.romSha256
     ? `已上传 · ${formatBytes(game.size)} · ${game.romSha256.slice(0, 12)}`
     : platform.hint;
-  element("bios-file").hidden = key !== "neogeo";
-  if (key !== "neogeo") field("bios").value = "";
-  element("bios-info").textContent = game?.biosSha256
-    ? `已配置 · ${formatBytes(game.biosSize)} · ${game.biosSha256.slice(0, 12)}`
-    : "发布 Neo Geo 游戏前必须上传 neogeo.zip，最多 8 MiB";
   element("cheat-file").hidden = key !== "fc";
   if (key !== "fc") {
     field("cht").value = "";
@@ -208,7 +203,7 @@ form.addEventListener("submit", async (event) => {
     data.set("revision", state.selected.revision);
     data.set("platform", state.selected.platform || "fc");
   }
-  for (const key of ["rom", "bios", "cover", "cht"]) {
+  for (const key of ["rom", "cover", "cht"]) {
     if (!field(key).files.length) data.delete(key);
   }
   busy(true);

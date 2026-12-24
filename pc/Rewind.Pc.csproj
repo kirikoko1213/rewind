@@ -22,5 +22,6 @@
           Link="rewind_native.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="$(RewindSdlDll)" Condition="'$(RewindSdlDll)' != ''"
           Link="SDL3.dll" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="runtime\neogeo.zip" LogicalName="Rewind.Pc.runtime.neogeo.zip" />
   </ItemGroup>
 </Project>

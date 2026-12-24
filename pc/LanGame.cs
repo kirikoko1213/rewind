@@ -41,11 +41,11 @@ internal sealed class LanGame : IDisposable
                 // FBNeo identifies the driver by the archive filename.
                 identity.AppendData(SHA256.HashData(Encoding.UTF8.GetBytes(filename.ToLowerInvariant())));
                 AddFile(identity, EmulatorCore.ArcadeLibrary, null, token);
-                var bios = Path.Combine(Path.GetDirectoryName(path)!, "neogeo.zip");
-                if (!File.Exists(bios))
-                    bios = Path.Combine(EmulatorCore.DataDirectory, "system", "fbneo", "neogeo.zip");
-                if (File.Exists(bios) && !string.Equals(path, bios, StringComparison.OrdinalIgnoreCase))
-                    AddFile(identity, bios, Path.Combine(workspace.FullName, "neogeo.zip"), token);
+                // The BIOS ships with the player, not with a game or the server.
+                // Reading it from the installed runtime also keeps both peers on
+                // the same FBNeo system files for the content fingerprint.
+                var bios = BuiltinRuntime.EnsureNeoGeoBios();
+                AddFile(identity, bios, Path.Combine(workspace.FullName, "neogeo.zip"), token);
             }
 
             return new LanGame(workspace, content, identity.GetHashAndReset());

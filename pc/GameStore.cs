@@ -15,7 +15,6 @@ internal sealed class GameStore(string userId)
 {
     // FC 卡带上限 32 MiB；Neo Geo 等街机 ROM 集可以有上百 MiB。
     private const int MaxRomBytes = 128 * 1024 * 1024;
-    private const int MaxBiosBytes = 8 * 1024 * 1024;
     private static readonly Regex Hex64 = new("^[0-9a-f]{64}$", RegexOptions.Compiled);
     private static readonly Regex ArchiveNamePattern = new("^[a-z0-9][a-z0-9._-]{0,119}$", RegexOptions.Compiled);
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -32,9 +31,6 @@ internal sealed class GameStore(string userId)
         public string FileName { get; set; } = "";
         public long LastPlayed { get; set; }
         public string CoverSha256 { get; set; } = "";
-        public string BiosFileName { get; set; } = "";
-        public string BiosSha256 { get; set; } = "";
-        public int BiosSize { get; set; }
     }
 
     private string Root => Path.Combine(RewindData.DirectoryPath, "games", userId);
@@ -55,7 +51,7 @@ internal sealed class GameStore(string userId)
 
     public LocalGame? Find(string id) => Hex64.IsMatch(id) ? ReadMetadata(id) : null;
 
-    public LocalGame Install(CatalogGame entry, byte[] data, byte[]? bios = null)
+    public LocalGame Install(CatalogGame entry, byte[] data)
     {
         if (data.Length != entry.Size || data.Length is < 16 or > MaxRomBytes)
             throw new InvalidDataException("下载的游戏大小与游戏库不一致。");
@@ -65,19 +61,6 @@ internal sealed class GameStore(string userId)
         var detected = entry.IsArcade ? ArcadeFileName(entry, data) : DetectFileName(data);
         if (entry.Platform == "fc" && detected != "game.nes")
             throw new InvalidDataException("FC 游戏目录中的文件格式无效。");
-        string? biosPath = null;
-        byte[]? verifiedBios = null;
-        if (entry.Platform == "neogeo")
-        {
-            if (bios is null || bios.Length != entry.BiosSize || entry.BiosSize is < 1 or > MaxBiosBytes ||
-                entry.BiosFileName != "neogeo.zip" || entry.BiosSha256.Length != 64)
-                throw new InvalidDataException("Neo Geo BIOS 缺失或大小与游戏库不一致。");
-            var biosDigest = Convert.ToHexString(SHA256.HashData(bios)).ToLowerInvariant();
-            if (biosDigest != entry.BiosSha256)
-                throw new InvalidDataException("Neo Geo BIOS 校验失败，请重试。");
-            verifiedBios = bios;
-            biosPath = entry.BiosFileName;
-        }
         var folder = Path.Combine(Root, entry.Id);
         Directory.CreateDirectory(folder);
         var existing = ReadMetadata(entry.Id);
@@ -86,14 +69,11 @@ internal sealed class GameStore(string userId)
             var name = Path.GetFileName(stale);
             if (name == "game.json")
                 continue;
-            if (!string.Equals(name, detected, StringComparison.Ordinal) &&
-                !string.Equals(name, biosPath, StringComparison.Ordinal))
+            if (!string.Equals(name, detected, StringComparison.Ordinal))
                 File.Delete(stale);
         }
         var path = Path.Combine(folder, detected);
         WriteAtomically(path, data);
-        if (verifiedBios is not null && biosPath is not null)
-            WriteAtomically(Path.Combine(folder, biosPath), verifiedBios);
         var metadata = new GameMetadata
         {
             Title = entry.Title,
@@ -102,9 +82,6 @@ internal sealed class GameStore(string userId)
             FileName = detected,
             LastPlayed = existing?.LastPlayed ?? 0,
             CoverSha256 = entry.CoverSha256,
-            BiosFileName = entry.Platform == "neogeo" ? entry.BiosFileName : "",
-            BiosSha256 = entry.Platform == "neogeo" ? entry.BiosSha256 : "",
-            BiosSize = entry.Platform == "neogeo" ? entry.BiosSize : 0,
         };
         WriteAtomically(Path.Combine(folder, "game.json"), JsonSerializer.SerializeToUtf8Bytes(metadata, JsonOptions));
         return new LocalGame(entry.Id, entry.Title, data.Length, path, metadata.LastPlayed, entry.CoverSha256, entry.Platform);
@@ -169,15 +146,6 @@ internal sealed class GameStore(string userId)
             var info = new FileInfo(path);
             if (!info.Exists || info.Length != metadata.Size)
                 return null;
-            if (platform == "neogeo")
-            {
-                if (metadata.BiosFileName != "neogeo.zip" || metadata.BiosSize is < 1 or > MaxBiosBytes
-                    || !Hex64.IsMatch(metadata.BiosSha256))
-                    return null;
-                var bios = new FileInfo(Path.Combine(folder, metadata.BiosFileName));
-                if (!bios.Exists || bios.Length != metadata.BiosSize)
-                    return null;
-            }
             return new LocalGame(id, metadata.Title, metadata.Size, path, metadata.LastPlayed, metadata.CoverSha256, platform);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)

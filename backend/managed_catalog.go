@@ -392,16 +392,6 @@ func (m *managedCatalog) save(ctx context.Context, edit managedEdit) (string, er
 		if currentROM == "" {
 			return "", errMissingROM
 		}
-		if definition.RequiresBIOS {
-			var biosCount int
-			if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM catalog_platform_assets
-				WHERE platform=? AND kind=?`, platform, platformAssetBio).Scan(&biosCount); err != nil {
-				return "", err
-			}
-			if biosCount == 0 {
-				return "", errMissingBIOS
-			}
-		}
 		published = true
 	case "unpublish":
 		published = false

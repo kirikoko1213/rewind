@@ -68,6 +68,7 @@ internal sealed unsafe partial class EmulatorCore : IDisposable
             throw new FileNotFoundException($"缺少 FBNeo 核心。请将 Windows x64 版 fbneo_libretro.dll 放到 {Path.GetDirectoryName(dll)}。", dll);
         if (!File.Exists(path))
             throw new FileNotFoundException("找不到街机 ROM 集。", path);
+        BuiltinRuntime.EnsureNeoGeoBios();
 
         var system = Path.Combine(home, "system");
         var saves = Path.Combine(home, "saves");
@@ -82,7 +83,7 @@ internal sealed unsafe partial class EmulatorCore : IDisposable
             if (OpenArcade(dll, rom, systemDirectory, saveDirectory, out var info) == 0)
             {
                 var detail = Marshal.PtrToStringUTF8(ArcadeError())?.Trim();
-                var message = "FBNeo 无法启动这个游戏。请检查核心为 Windows x64 版，并确认 ROM 集文件名、版本及所需 BIOS 或父 ROM 集与核心匹配。";
+                var message = "FBNeo 无法启动这个游戏。请检查核心为 Windows x64 版，并确认 ROM 集文件名、版本及父 ROM 集与核心匹配。";
                 throw new InvalidOperationException(string.IsNullOrEmpty(detail) ? message : $"{message}\n{detail}");
             }
             return new EmulatorCore(info);

@@ -11,7 +11,7 @@ using System.Text.RegularExpressions;
 namespace Rewind.Pc;
 
 internal sealed record CatalogGame(string Id, string Title, int Size, string GameId, string CoverSha256, string CheatRevision,
-    string Platform = "fc", string FileName = "", string BiosSha256 = "", string BiosFileName = "", int BiosSize = 0)
+    string Platform = "fc", string FileName = "")
 {
     public bool IsArcade => Platform is "arcade" or "neogeo";
     public string PlatformName => Platforms.TryParseStorageKey(Platform, out var platform) ? Platforms.Get(platform).Name : Platform;
@@ -23,7 +23,6 @@ internal sealed class CloudAuthException(string message) : Exception(message);
 internal sealed class OnlineAccount
 {
     private const int MaxRomBytes = 128 * 1024 * 1024;
-    private const int MaxBiosBytes = 8 * 1024 * 1024;
     private static readonly Regex Hex32 = new("^[0-9a-f]{32}$", RegexOptions.Compiled);
     private static readonly Regex Hex64 = new("^[0-9a-f]{64}$", RegexOptions.Compiled);
     private static readonly Regex ArchiveNamePattern = new("^[a-z0-9][a-z0-9._-]{0,119}$", RegexOptions.Compiled);
@@ -41,7 +40,7 @@ internal sealed class OnlineAccount
     private sealed record AccountUser(string? Id, string? Username);
     private sealed record SignInResponse(AccountUser? User, string? Session, long ExpiresAt);
     private sealed record GameDto(string? Id, string? Title, int Size, string? GameId, string? CoverSha256, string? CheatRevision,
-        string? Platform, string? FileName, string? BiosSha256, string? BiosFileName, int BiosSize);
+        string? Platform, string? FileName);
     private sealed record GameListResponse(List<GameDto>? Games);
     private sealed record LobbyRoomDto(string? Id, string? GameId, string? GameTitle, string? Host, long CreatedAt);
     private sealed record LobbyListResponse(List<LobbyRoomDto>? Rooms);
@@ -199,41 +198,25 @@ internal sealed class OnlineAccount
             // An older backend has no platform fields and only serves FC games.
             var platform = string.IsNullOrWhiteSpace(item.Platform) ? "fc" : item.Platform.Trim().ToLowerInvariant();
             var fileName = item.FileName?.Trim() ?? "";
-            var bios = item.BiosSha256?.Trim() ?? "";
-            var biosFileName = item.BiosFileName?.Trim() ?? "";
             if (platform is not ("fc" or "arcade" or "neogeo"))
                 continue;
             if (platform == "fc")
             {
                 fileName = "game.nes";
-                bios = biosFileName = "";
             }
             else
             {
                 if (!ArchiveNamePattern.IsMatch(fileName) || Path.GetExtension(fileName) is not (".zip" or ".7z"))
                     throw new InvalidDataException("街机 ROM 集文件名无效。");
-                if (platform == "neogeo")
-                {
-                    if (!Hex64.IsMatch(bios) || biosFileName != "neogeo.zip" || item.BiosSize is < 1 or > MaxBiosBytes)
-                        throw new InvalidDataException("Neo Geo BIOS 信息无效。");
-                }
-                else if (bios.Length > 0)
-                {
-                    throw new InvalidDataException("街机 BIOS 信息无效。");
-                }
             }
             var title = string.IsNullOrWhiteSpace(item.Title) ? "游戏" : item.Title.Trim();
-            games.Add(new CatalogGame(id, title, item.Size, gameId, cover, cheats, platform, fileName,
-                platform == "neogeo" ? bios : "", platform == "neogeo" ? biosFileName : "", platform == "neogeo" ? item.BiosSize : 0));
+            games.Add(new CatalogGame(id, title, item.Size, gameId, cover, cheats, platform, fileName));
         }
         return games.DistinctBy(game => game.Id).ToList();
     }
 
     public Task<byte[]> DownloadRom(CatalogGame game, CancellationToken token) =>
         DownloadAsset($"v1/games/{game.Id}/rom", game.Size, game.Id, "游戏", "下载游戏", token);
-
-    public Task<byte[]> DownloadBios(CatalogGame game, CancellationToken token) =>
-        DownloadAsset($"v1/games/{game.Id}/bios", game.BiosSize, game.BiosSha256, "BIOS", "下载 BIOS", token);
 
     private async Task<byte[]> DownloadAsset(string path, int size, string digest, string kind, string action, CancellationToken token)
     {

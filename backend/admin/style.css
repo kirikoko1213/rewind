@@ -44,7 +44,6 @@ input[type="file"] { width: 100%; color: var(--muted); padding-block: 4px; }
 input::file-selector-button { margin-right: 8px; padding: 4px 8px; border: 1px solid var(--rule); border-radius: 6px; cursor: pointer; }
 .file-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 9px; margin: 11px 0 9px; }
 .file { min-width: 0; padding: 9px; border: 1px solid var(--rule); border-radius: 8px; background: var(--field); }
-.bios-file { margin-bottom: 9px; }
 .cover-file { display: flex; gap: 8px; align-items: flex-start; }
 .cover-file > div { min-width: 0; flex: 1; }
 #cover-preview { width: 64px; height: 64px; border-radius: 6px; object-fit: cover; }

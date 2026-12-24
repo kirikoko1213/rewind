@@ -187,7 +187,9 @@ func TestManagedCatalogPlatforms(t *testing.T) {
 		t.Fatalf("invalid arcade game: %+v", arcade)
 	}
 
-	// A Neo Geo game cannot be published without its platform BIOS.
+	// The Windows player bundles the Neo Geo runtime; publishing a game only
+	// needs its ROM. The server-side BIOS attachment below is retained only as
+	// an optional legacy asset for already released clients.
 	neogeoROM := testZipArchive(t, "256-pg1.p1", "neogeo")
 	neogeoID := savedID(handle(upload(map[string]string{"title": "合金弹头3", "platform": "neogeo", "action": "save"},
 		map[string]uploadFile{"rom": {name: "mslug3.zip", data: neogeoROM}}), 200))
@@ -196,15 +198,16 @@ func TestManagedCatalogPlatforms(t *testing.T) {
 		t.Fatalf("invalid Neo Geo draft: %+v", draft)
 	}
 	handle(upload(map[string]string{"title": "合金弹头3", "platform": "neogeo", "action": "publish",
-		"id": neogeoID, "revision": strconv.FormatUint(draft.Revision, 10)}, nil), 400)
-	if still := adminGame(neogeoID); still.Published {
-		t.Fatal("Neo Geo game was published without a BIOS")
+		"id": neogeoID, "revision": strconv.FormatUint(draft.Revision, 10)}, nil), 200)
+	publishedNeoGeo := adminGame(neogeoID)
+	if !publishedNeoGeo.Published || publishedNeoGeo.BiosSHA != "" {
+		t.Fatalf("Neo Geo game did not publish from its ROM alone: %+v", publishedNeoGeo)
 	}
 
 	bios := testZipArchive(t, "sfix.sfix", "bios")
 	biosName := "neogeo.zip"
 	handle(upload(map[string]string{"title": "合金弹头3", "platform": "neogeo", "action": "publish",
-		"id": neogeoID, "revision": strconv.FormatUint(draft.Revision, 10)},
+		"id": neogeoID, "revision": strconv.FormatUint(publishedNeoGeo.Revision, 10)},
 		map[string]uploadFile{"bios": {name: biosName, data: bios}}), 200)
 	neogeo := adminGame(neogeoID)
 	if !neogeo.Published || neogeo.BiosSHA != romID(bios) || neogeo.BiosFileName != "neogeo.zip" || neogeo.BiosSize != len(bios) {
