@@ -145,7 +145,7 @@ internal sealed class RollbackSession
 
     private void CheckState()
     {
-        var state = core.CaptureState() ??
+        var state = core.CaptureSyncState() ??
             throw new InvalidDataException("核心无法生成联机所需的即时档，请检查 ROM 和 BIOS 文件。");
         link.MatchState(simulated, SHA256.HashData(state));
     }

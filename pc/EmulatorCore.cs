@@ -30,10 +30,15 @@ internal sealed unsafe partial class EmulatorCore : IDisposable
     }
 
     public VideoInfo Info { get; }
+    public bool IsArcade { get; }
     public static string ArcadeLibrary => RewindData.ArcadeLibrary;
     public static string DataDirectory => RewindData.DirectoryPath;
 
-    private EmulatorCore(VideoInfo info) => Info = info;
+    private EmulatorCore(VideoInfo info, bool arcade)
+    {
+        Info = info;
+        IsArcade = arcade;
+    }
 
     public static EmulatorCore Load(string path, string? dataDirectory = null)
     {
@@ -57,7 +62,7 @@ internal sealed unsafe partial class EmulatorCore : IDisposable
         {
             if (Open(data, (nuint)rom.Length, out var info) == 0)
                 throw new InvalidOperationException("无法打开这个 FC ROM。请选择有效的 .nes 文件。");
-            return new EmulatorCore(info);
+            return new EmulatorCore(info, arcade: false);
         }
     }
 
@@ -86,7 +91,7 @@ internal sealed unsafe partial class EmulatorCore : IDisposable
                 var message = "FBNeo 无法启动这个游戏。请检查核心为 Windows x64 版，并确认 ROM 集文件名、版本及父 ROM 集与核心匹配。";
                 throw new InvalidOperationException(string.IsNullOrEmpty(detail) ? message : $"{message}\n{detail}");
             }
-            return new EmulatorCore(info);
+            return new EmulatorCore(info, arcade: true);
         }
     }
 
@@ -122,6 +127,26 @@ internal sealed unsafe partial class EmulatorCore : IDisposable
             return StorageWrite(1, data, (nuint)state.Length) != 0;
     }
 
+    public byte[]? CaptureSyncState()
+    {
+        if (IsArcade)
+        {
+            // FBNeo's YM2610 audio resampler keeps a small amount of carry
+            // state that some core builds restore incompletely after a
+            // rollback. That only changes audio samples, not gameplay, but
+            // it makes the full savestate hash differ between peers. Use
+            // the exposed main system RAM as the gameplay fingerprint.
+            var memory = ArcadeMemory(2, out var size);
+            if (memory != 0 && size > 0 && size <= int.MaxValue)
+            {
+                var state = new byte[(int)size];
+                Marshal.Copy(memory, state, 0, state.Length);
+                return state;
+            }
+        }
+        return CaptureState();
+    }
+
     public void Dispose() => Close();
 
     public static void SetNetplay(bool enabled) => SetNetplayNative(enabled ? 1 : 0);
@@ -155,6 +180,9 @@ internal sealed unsafe partial class EmulatorCore : IDisposable
 
     [LibraryImport(Library, EntryPoint = "rewind_arcade_memory_write")]
     private static partial int ArcadeMemoryWrite(uint id, nuint offset, byte* data, nuint size);
+
+    [LibraryImport(Library, EntryPoint = "rewind_arcade_memory")]
+    private static partial nint ArcadeMemory(uint id, out nuint size);
 
     [LibraryImport(Library, EntryPoint = "rewind_fc_set_cheats")]
     private static partial int FcSetCheats(int* writes, nuint count);
