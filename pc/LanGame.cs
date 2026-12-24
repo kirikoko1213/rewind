@@ -23,7 +23,7 @@ internal sealed class LanGame : IDisposable
     public static LanGame Prepare(string path, CancellationToken token)
     {
         path = Path.GetFullPath(path);
-        var workspace = Directory.CreateTempSubdirectory("rewind-lan-");
+        var workspace = CreateWorkspace();
         try
         {
             using var identity = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -54,6 +54,22 @@ internal sealed class LanGame : IDisposable
         {
             RemoveWorkspace(workspace);
             throw;
+        }
+    }
+
+    private static DirectoryInfo CreateWorkspace()
+    {
+        try
+        {
+            return Directory.CreateTempSubdirectory("rewind-lan-");
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            // Some Windows configurations deny new directories under %TEMP% even
+            // though the app data directory is writable, so keep the workspace
+            // beside the rest of this user's Rewind data in that case.
+            var root = Directory.CreateDirectory(Path.Combine(RewindData.DirectoryPath, "online"));
+            return Directory.CreateDirectory(Path.Combine(root.FullName, "rewind-lan-" + Guid.NewGuid().ToString("N")));
         }
     }
 
