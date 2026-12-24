@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 static HMODULE library;
 static struct {
@@ -29,7 +30,7 @@ static struct {
     size_t (*get_memory_size)(unsigned);
 } core;
 
-static bool initialized, loaded, shutdown_requested;
+static bool initialized, loaded, shutdown_requested, netplay;
 static char *rom_path, *system_path, *save_path;
 static enum retro_pixel_format pixel_format;
 static unsigned rotation;
@@ -167,9 +168,83 @@ static bool environment(unsigned command, void *data) {
         case RETRO_ENVIRONMENT_GET_VARIABLE_UPDATE:
             *(bool *)data = false;
             return true;
+        case RETRO_ENVIRONMENT_GET_SAVESTATE_CONTEXT:
+            if (data)
+                *(int *)data = netplay ? RETRO_SAVESTATE_CONTEXT_ROLLBACK_NETPLAY
+                                       : RETRO_SAVESTATE_CONTEXT_NORMAL;
+            return true;
         default:
             return false;
     }
+}
+
+void arcade_set_netplay(bool enabled) {
+    netplay = enabled;
+}
+
+/*
+ * FBNeo seeds its RNG and emulated RTC from the host clock during
+ * BurnDrvInit(). Its libretro deterministic mode only kicks in once the
+ * frontend starts serializing, which is too late for the frame-0 state
+ * comparison. Freeze the CRT clock the core sees for the whole netplay
+ * session so both peers initialize identical RTC and RNG state.
+ */
+static const long long NetplayEpoch = 1527811200LL; /* 2018-06-01 00:00:00 UTC */
+
+static long long netplay_time64(long long *result) {
+    if (result) *result = NetplayEpoch;
+    return NetplayEpoch;
+}
+
+static struct tm *netplay_localtime64(const long long *source) {
+    static struct tm value;
+    (void)source;
+    memset(&value, 0, sizeof(value));
+    value.tm_sec = 0;
+    value.tm_min = 0;
+    value.tm_hour = 0;
+    value.tm_mday = 1;
+    value.tm_mon = 5;
+    value.tm_year = 118;
+    value.tm_wday = 5;
+    value.tm_yday = 151;
+    value.tm_isdst = 0;
+    return &value;
+}
+
+static void hook_import(HMODULE module, const char *import_name, void *replacement) {
+    BYTE *base = (BYTE *)module;
+    IMAGE_DOS_HEADER *dos = (IMAGE_DOS_HEADER *)base;
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE) return;
+    IMAGE_NT_HEADERS *nt = (IMAGE_NT_HEADERS *)(base + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE) return;
+    IMAGE_DATA_DIRECTORY directory = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT];
+    if (!directory.VirtualAddress) return;
+    IMAGE_IMPORT_DESCRIPTOR *descriptor = (IMAGE_IMPORT_DESCRIPTOR *)(base + directory.VirtualAddress);
+    for (; descriptor->Name; ++descriptor) {
+        IMAGE_THUNK_DATA *lookup = descriptor->OriginalFirstThunk
+            ? (IMAGE_THUNK_DATA *)(base + descriptor->OriginalFirstThunk) : NULL;
+        IMAGE_THUNK_DATA *thunk = (IMAGE_THUNK_DATA *)(base + descriptor->FirstThunk);
+        for (; lookup && lookup->u1.AddressOfData; ++lookup, ++thunk) {
+            if (IMAGE_SNAP_BY_ORDINAL(lookup->u1.Ordinal)) continue;
+            IMAGE_IMPORT_BY_NAME *name = (IMAGE_IMPORT_BY_NAME *)(base + lookup->u1.AddressOfData);
+            if (strcmp((const char *)name->Name, import_name) != 0) continue;
+            void *current = (void *)thunk->u1.Function;
+            if (current == replacement) continue;
+            DWORD protection;
+            if (VirtualProtect(&thunk->u1.Function, sizeof(void *), PAGE_READWRITE, &protection)) {
+                thunk->u1.Function = (ULONG_PTR)replacement;
+                VirtualProtect(&thunk->u1.Function, sizeof(void *), protection, &protection);
+            }
+        }
+    }
+}
+
+static void install_netplay_clock(HMODULE module) {
+    hook_import(module, "_time64", (void *)netplay_time64);
+    hook_import(module, "time", (void *)netplay_time64);
+    hook_import(module, "_localtime64", (void *)netplay_localtime64);
+    hook_import(module, "localtime", (void *)netplay_localtime64);
 }
 
 static void video(const void *data, unsigned width, unsigned height, size_t pitch) {
@@ -227,6 +302,8 @@ bool arcade_open(const wchar_t *dll, const char *rom, const char *system, const 
         snprintf(startup_error, sizeof(startup_error), "LoadLibraryExW: Windows error %lu.", GetLastError());
         return false;
     }
+    if (netplay)
+        install_netplay_clock(library);
 
 #define LOAD(name) do { \
         core.name = (__typeof__(core.name))GetProcAddress(library, "retro_" #name); \

@@ -124,6 +124,8 @@ internal sealed unsafe partial class EmulatorCore : IDisposable
 
     public void Dispose() => Close();
 
+    public static void SetNetplay(bool enabled) => SetNetplayNative(enabled ? 1 : 0);
+
     [LibraryImport(Library, EntryPoint = "rewind_open")]
     private static partial int Open(byte* rom, nuint size, out VideoInfo info);
 
@@ -135,6 +137,9 @@ internal sealed unsafe partial class EmulatorCore : IDisposable
 
     [LibraryImport(Library, EntryPoint = "rewind_close")]
     private static partial void Close();
+
+    [LibraryImport(Library, EntryPoint = "rewind_set_netplay")]
+    private static partial void SetNetplayNative(int enabled);
 
     [LibraryImport(Library, EntryPoint = "rewind_frame")]
     private static partial nuint Frame(ushort player1, ushort player2, uint* video, short* audio, out FrameInfo info);

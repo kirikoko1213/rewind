@@ -42,6 +42,7 @@ internal sealed class RollbackSession
         this.host = host;
         this.step = step;
         this.audio = audio;
+        EmulatorCore.SetNetplay(true);
         for (var i = 0; i < history.Length; i++)
             history[i] = new Frame(core.Info.AudioCapacity);
         CheckState();

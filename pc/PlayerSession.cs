@@ -78,6 +78,7 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
         CheatWrite[]? sharedCheats = null;
         if (link is not null && room is RelayRoom { CheatSummary.Length: > 0 } relay)
             sharedCheats = link.ExchangeSharedCheats(room.Host, cartridge, relay.SharedCheats);
+        EmulatorCore.SetNetplay(link is not null);
         using var core = EmulatorCore.Load(game?.ContentPath ?? path, game?.CoreDataDirectory);
         IReadOnlyList<CheatWrite>? activeCheats = room is null ? cheats : sharedCheats;
         var fcCheats = cartridge ? activeCheats : null;

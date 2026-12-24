@@ -60,6 +60,10 @@ EXPORT void rewind_close(void) {
     active_core = CORE_NONE;
 }
 
+EXPORT void rewind_set_netplay(int enabled) {
+    arcade_set_netplay(enabled != 0);
+}
+
 EXPORT const char *rewind_arcade_error(void) {
     return arcade_error();
 }
