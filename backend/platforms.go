@@ -30,8 +30,8 @@ type catalogPlatform struct {
 }
 
 var catalogPlatforms = []catalogPlatform{
-	{Key: platformFC, Name: "FC / NES", MaxROM: maxROM},
-	{Key: platformArcade, Name: "街机 / FBNeo", MaxROM: maxArcadeROM, Archive: true},
+	{Key: platformFC, Name: "FC", MaxROM: maxROM},
+	{Key: platformArcade, Name: "ARC", MaxROM: maxArcadeROM, Archive: true},
 }
 
 var catalogPlatformByKey = func() map[string]catalogPlatform {

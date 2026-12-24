@@ -7,13 +7,13 @@ const state = { games: [], selected: null, busy: false, preview: 0, cover: null 
 const platformOrder = ["fc", "arcade"];
 const platforms = {
   fc: {
-    label: "FC / NES",
+    label: "FC",
     romLabel: "NES 文件",
     accept: ".nes,application/octet-stream",
     hint: "FC 的 NES 文件最多 32 MiB",
   },
   arcade: {
-    label: "街机 / FBNeo",
+    label: "ARC",
     romLabel: "街机 ROM 集（保留原文件名）",
     accept: ".zip,.7z,application/zip,application/x-7z-compressed",
     hint: "上传原始 .zip 或 .7z ROM 集，最多 128 MiB",

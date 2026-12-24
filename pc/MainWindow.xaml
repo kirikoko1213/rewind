@@ -110,11 +110,11 @@
                     <MenuItem x:Name="profileAutoItem" Header="自动（按游戏机型）" IsCheckable="True"
                               Click="ChooseAutoProfile" />
                     <Separator />
-                    <MenuItem x:Name="profileFcItem" Header="FC / NES" Tag="Fc" IsCheckable="True"
+                <MenuItem x:Name="profileFcItem" Header="FC" Tag="Fc" IsCheckable="True"
                               Click="ChooseProfile" />
                     <MenuItem x:Name="profileMdItem" Header="MD / 世嘉五代" Tag="Md" IsCheckable="True"
                               Click="ChooseProfile" />
-                    <MenuItem x:Name="profileArcadeItem" Header="街机 / FBNeo" Tag="Arcade" IsCheckable="True"
+                <MenuItem x:Name="profileArcadeItem" Header="ARC" Tag="Arcade" IsCheckable="True"
                               Click="ChooseProfile" />
                     <MenuItem x:Name="profileNeoGeoItem" Header="Neo Geo（合金弹头）" Tag="NeoGeo" IsCheckable="True"
                               Click="ChooseProfile" />

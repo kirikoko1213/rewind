@@ -19,7 +19,7 @@ internal static class Platforms
 {
     public static readonly PlatformDefinition[] All =
     [
-        new(GamePlatform.Fc, "FC / NES",
+        new(GamePlatform.Fc, "FC",
         [
             new("up", "上", 4, Key.Up, Key.W),
             new("down", "下", 5, Key.Down, Key.S),
@@ -46,7 +46,7 @@ internal static class Platforms
             new("z", "Z", 11, Key.N, Key.M),
             new("start", "Start（开始）", 3, Key.Enter, Key.T),
         ]),
-        new(GamePlatform.Arcade, "街机 / FBNeo",
+        new(GamePlatform.Arcade, "ARC",
         [
             new("up", "上", 4, Key.Up, Key.W),
             new("down", "下", 5, Key.Down, Key.S),

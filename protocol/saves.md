@@ -53,7 +53,7 @@ PC 可用同一提交和相同核心选项，按双向存档样本确认兼容�
 | 请求 | 返回 |
 | --- | --- |
 | `GET /v1/games` | 已发布游戏，`id` 为 ROM SHA-256，`gameId` 为可跨 ROM 版本的目录 ID；另有 `title`、`size`、`platform`（可见分类 `fc`、`arcade`）、`fileName`、可选的 `coverSha256` 和 `cheatRevision`。`machine` 是内部机型标记（`fc`、`arcade`、`neogeo`），用于自动选择键位。不传 `platform` 时只返回 FC 游戏；可重复传 `platform=fc`、`arcade` |
-| `GET /v1/games/{id}/rom` | ROM 原始字节，OSS 模式下返回 307 和短期下载地址。FC 是 `.nes`，街机 / FBNeo 保留上传时的 `.zip` 或 `.7z` 文件名 |
+| `GET /v1/games/{id}/rom` | ROM 原始字节，OSS 模式下返回 307 和短期下载地址。FC 是 `.nes`，ARC 保留上传时的 `.zip` 或 `.7z` 文件名 |
 | `GET /v1/games/{id}/cover` | 封面图片的短期 OSS 下载地址 |
 | `GET /v1/games/{id}/cheats` | `{"revision":"…","entries":[…]}`，条目包含 `group`、`title`、`writes` |
 
