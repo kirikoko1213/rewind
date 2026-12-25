@@ -289,6 +289,8 @@ public partial class MainWindow : Window
         lifetime.Cancel();
         CancelLobbyConnection();
         StopLobbyTimer();
+        updateToastTimer?.Stop();
+        updateToastTimer = null;
         updateCancellation.Cancel();
         updateCancellation.Dispose();
         CloseGame();
