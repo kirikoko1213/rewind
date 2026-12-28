@@ -258,6 +258,8 @@ static DECLFR(MAWRAMMMC6) {
 }
 
 void GenMMC3Power(void) {
+	/* A pending counter reload belongs to the previous power cycle. */
+	IRQReload = 0;
 	if (UNIFchrrama) setchr8(0);
 
 	SetWriteHandler(0x8000, 0xBFFF, MMC3_CMDWrite);
@@ -286,6 +288,8 @@ void GenMMC3Power(void) {
 }
 
 void GenMMC3Close(void) {
+	mmc3opts = 0;
+	isRevB = 1;
 	if (CHRRAM)
 		FCEU_gfree(CHRRAM);
 	if (WRAM)
