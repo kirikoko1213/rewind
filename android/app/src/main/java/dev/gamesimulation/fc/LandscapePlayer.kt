@@ -48,7 +48,7 @@ private val KeyOutline = Color.White.copy(alpha = .46f)
 private val KeyLabel = Color(0xfff4eee2)
 private val SettingsRailWidth = 64.dp
 
-internal enum class PlayerSettings { Menu, Display, FastForward, Turbo }
+internal enum class PlayerSettings { Menu, Display, Region, FastForward, Turbo }
 
 private data class KeyBounds(val x: Float, val y: Float, val width: Float, val height: Float) {
     fun modifier() = Modifier.absoluteOffset(x.dp, y.dp).size(width.dp, height.dp)
@@ -81,6 +81,7 @@ private data class ControlViewport(val width: Float, val height: Float) {
 @Composable
 internal fun LandscapePlayer(
     emulator: Emulator, layout: ControlLayout, editing: Boolean,
+    region: VideoRegion, changeRegion: (VideoRegion) -> Unit,
     settings: PlayerSettings?, showSettings: (PlayerSettings?) -> Unit,
     displayMode: DisplayMode, changeDisplayMode: (DisplayMode) -> Unit,
     fastForwardFrames: Int, turbo: Int,
@@ -108,13 +109,43 @@ internal fun LandscapePlayer(
                         contentAlignment = Alignment.TopCenter,
                     ) {
                         GameSettingsMenu(
-                            settings, showSettings, displayMode, fastForwardFrames, turbo,
+                            settings, showSettings, displayMode, region, fastForwardFrames, turbo,
                             edit, cheats, saves, restart, leave,
                         )
                     }
                 }
             }
         }
+    }
+    if (settings == PlayerSettings.Region) {
+        var choice by remember(region) { mutableStateOf(region) }
+        val close = { showSettings(null) }
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text("电视制式") },
+            text = {
+                Column {
+                    Text("切换会重新启动当前游戏，未保存的进度会丢失。", style = MaterialTheme.typography.bodySmall)
+                    VideoRegion.entries.forEach { option ->
+                        Row(
+                            Modifier.fillMaxWidth().selectable(
+                                selected = choice == option, role = Role.RadioButton, onClick = { choice = option },
+                            ).padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = choice == option, onClick = null)
+                            Text(option.label, Modifier.padding(start = 10.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = choice != region, onClick = { close(); changeRegion(choice) }) {
+                    Text("切换并重启")
+                }
+            },
+            dismissButton = { TextButton(onClick = close) { Text("取消") } },
+        )
     }
     if (settings == PlayerSettings.Display) {
         DisplayModeDialog(displayMode, changeDisplayMode, close = { showSettings(null) })
@@ -141,7 +172,7 @@ internal fun PlayerRateDialog(
 @Composable
 private fun GameSettingsMenu(
     settings: PlayerSettings?, showSettings: (PlayerSettings?) -> Unit,
-    displayMode: DisplayMode,
+    displayMode: DisplayMode, region: VideoRegion,
     fastForwardFrames: Int, turbo: Int, edit: () -> Unit, cheats: () -> Unit, saves: () -> Unit,
     restart: () -> Unit, leave: () -> Unit,
 ) {
@@ -182,6 +213,11 @@ private fun GameSettingsMenu(
                 text = { Text("画面显示") },
                 trailingIcon = { Text(displayMode.label, color = colors.primary) },
                 onClick = { showSettings(PlayerSettings.Display) },
+            )
+            DropdownMenuItem(
+                text = { Text("电视制式") },
+                trailingIcon = { Text(region.label, color = colors.primary) },
+                onClick = { showSettings(PlayerSettings.Region) },
             )
             DropdownMenuItem(
                 text = { Text("快进帧数") },

@@ -2,6 +2,13 @@
 #include <string.h>
 
 static bool loaded;
+#ifdef __ANDROID__
+static const char *region_option = "Auto";
+
+void fc_set_region(int region) {
+    region_option = region == 1 ? "NTSC" : region == 2 ? "PAL" : "Auto";
+}
+#endif
 static struct retro_game_info_ext game_info;
 static enum retro_pixel_format pixel_format;
 static uint16_t input_masks[2];
@@ -28,6 +35,10 @@ static bool environment(unsigned cmd, void *data) {
 #ifdef __ANDROID__
         case RETRO_ENVIRONMENT_GET_VARIABLE: {
             struct retro_variable *variable = data;
+            if (strcmp(variable->key, "fceumm_region") == 0) {
+                variable->value = region_option;
+                return true;
+            }
             // FCEUmm starts on its first preset unless the frontend requests its declared default.
             variable->value = strcmp(variable->key, "fceumm_palette") == 0 ? "default" : NULL;
             return variable->value != NULL;

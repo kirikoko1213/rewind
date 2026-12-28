@@ -6,7 +6,8 @@
 #define UNUSED __attribute__((unused))
 #define SAVE_LIMIT (4 * 1024 * 1024)
 
-JNIEXPORT jdoubleArray JNICALL JNI_METHOD(open)(JNIEnv *env, UNUSED jobject self, jbyteArray rom) {
+JNIEXPORT jdoubleArray JNICALL JNI_METHOD(open)(JNIEnv *env, UNUSED jobject self, jbyteArray rom, jint region) {
+    fc_set_region(region);
     jbyte *data = (*env)->GetByteArrayElements(env, rom, NULL);
     if (!data) return NULL;
     struct retro_system_av_info av;

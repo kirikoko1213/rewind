@@ -10,7 +10,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 internal object NativeCore {
     init { System.loadLibrary("game_simulation") }
-    external fun open(rom: ByteArray): DoubleArray?
+    external fun open(rom: ByteArray, region: Int): DoubleArray?
     external fun close()
     external fun frame(buttons: Int, bitmap: Bitmap?, audio: ShortArray?): Int
     external fun readSave(state: Boolean): ByteArray?
@@ -89,7 +89,7 @@ internal class Emulator(
                 }
                 replacingGame = true
                 closeCore()
-                val timing = checkNotNull(NativeCore.open(rom)) { "无法运行此 FC 卡带" }
+                val timing = checkNotNull(NativeCore.open(rom, store.region(selected).coreValue)) { "无法运行此 FC 卡带" }
                 game = selected
                 fps = timing[0].takeIf { it in 45.0..75.0 } ?: 60.0
                 videoAspectRatio = timing[2].takeIf { it in 1.0..2.0 } ?: (4.0 / 3.0)
