@@ -89,7 +89,7 @@ internal sealed class RelayLink : GameLink
 
     private static string ReadControl(ClientWebSocket socket, CancellationToken token)
     {
-        var (kind, payload) = Receive(socket, token).GetAwaiter().GetResult();
+        var (kind, payload) = Receive(socket, token, new byte[MaxMessage]).GetAwaiter().GetResult();
         if (kind != WebSocketMessageType.Text)
             throw new InvalidDataException("中继服务器返回了无效的房间状态。");
         return Encoding.UTF8.GetString(payload);
