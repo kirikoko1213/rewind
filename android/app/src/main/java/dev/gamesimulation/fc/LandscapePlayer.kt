@@ -103,15 +103,14 @@ internal fun LandscapePlayer(
             }
             if (!editing) {
                 GameControls(emulator, viewport, layout) {
-                    Column(
+                    Box(
                         Modifier.align(AbsoluteAlignment.TopRight).width(SettingsRailWidth).padding(top = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
+                        contentAlignment = Alignment.TopCenter,
                     ) {
                         GameSettingsMenu(
                             settings, showSettings, displayMode, fastForwardFrames, turbo,
                             edit, cheats, saves, restart, leave,
                         )
-                        HoldButton(emulator.rewind, Modifier, rewind = true)
                     }
                 }
             }
@@ -288,17 +287,11 @@ private fun HoldButton(input: FastForwardInput, modifier: Modifier, rewind: Bool
                     input.cancel()
                 }
             }
-    if (rewind) {
-        Surface(touch.size(48.dp), shape = CircleShape, color = if (pressed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface) {
-            Box(contentAlignment = Alignment.Center) { Text("倒带") }
-        }
-    } else {
-        FastForwardFace(pressed, touch)
-    }
+    PlaybackFace(pressed, touch, rewind)
 }
 
 @Composable
-private fun FastForwardFace(pressed: Boolean, modifier: Modifier) {
+private fun PlaybackFace(pressed: Boolean, modifier: Modifier, rewind: Boolean) {
     val colors = MaterialTheme.colorScheme
     val color by animateColorAsState(
         if (pressed) colors.onPrimary else colors.primary,
@@ -312,8 +305,8 @@ private fun FastForwardFace(pressed: Boolean, modifier: Modifier) {
         modifier.background(background, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(R.drawable.ic_fast_forward), contentDescription = null,
-            modifier = Modifier.size(22.dp), tint = color)
+        Icon(painterResource(if (rewind) R.drawable.ic_rewind else R.drawable.ic_fast_forward), contentDescription = null,
+            modifier = Modifier.fillMaxSize(.48f), tint = color)
     }
 }
 
@@ -377,6 +370,7 @@ private fun GameControls(
         for (key in TouchKey.entries) {
             val position = bounds.getValue(key).modifier()
             when (key) {
+                TouchKey.Rewind -> HoldButton(emulator.rewind, position, rewind = true)
                 TouchKey.FastForward -> HoldButton(emulator.fastForward, position)
                 TouchKey.Start, TouchKey.Select -> DirectGameKey(key, emulator, position)
                 else -> KeyFace(key, pressed and key.mask, position.semantics { contentDescription = key.label })
@@ -477,8 +471,8 @@ private fun ControlEditor(
                             latestUpdate(key) { viewport.move(key, it, dx, dy) }
                         }
                     }) {
-                    if (key == TouchKey.FastForward) {
-                        FastForwardFace(false, Modifier.fillMaxSize())
+                    if (key == TouchKey.FastForward || key == TouchKey.Rewind) {
+                        PlaybackFace(false, Modifier.fillMaxSize(), rewind = key == TouchKey.Rewind)
                     } else {
                         KeyFace(key, 0, Modifier.fillMaxSize())
                     }

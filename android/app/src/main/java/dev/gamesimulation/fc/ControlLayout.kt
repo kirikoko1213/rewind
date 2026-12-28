@@ -15,6 +15,7 @@ internal enum class TouchKey(
     AA("AA", Buttons.TURBO_A),
     Select("SELECT", Buttons.SELECT, .7f),
     Start("START", Buttons.START, .7f),
+    Rewind("倒带", 0),
     FastForward("快进", 0, fixedSize = FastForwardSize);
 
     val sizePartner: TouchKey?
@@ -56,13 +57,14 @@ internal class ControlLayout(private val keys: Map<TouchKey, KeyPlacement>) {
             TouchKey.A to KeyPlacement(88f, 82f, 60f),
             TouchKey.Select to KeyPlacement(44f, 87f, 65f),
             TouchKey.Start to KeyPlacement(56f, 87f, 65f),
+            TouchKey.Rewind to KeyPlacement(97f, 76f, 46f),
             TouchKey.FastForward to KeyPlacement(97f, 94f, FastForwardSize),
         ))
 
         fun decode(json: String): ControlLayout {
             val data = JSONObject(json)
             return TouchKey.entries.fold(Default) { layout, key ->
-                if (key == TouchKey.FastForward && !data.has(key.name)) return@fold layout
+                if ((key == TouchKey.FastForward || key == TouchKey.Rewind) && !data.has(key.name)) return@fold layout
                 val item = data.getJSONObject(key.name)
                 fun number(name: String): Float = item.getDouble(name).toFloat().also { require(it.isFinite()) }
                 layout.update(key, KeyPlacement(number("x"), number("y"), key.fixedSize ?: number("size")))
