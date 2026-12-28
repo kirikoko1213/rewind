@@ -75,13 +75,6 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
         using var interrupt = stop.Token.Register(frames.Stop);
         var samples = new short[video.AudioCapacity];
         using var audio = enableAudio ? new SdlAudio((int)Math.Round(video.SampleRate)) : null;
-        RollbackSession? rollback = null;
-        if (link is not null && room is not null)
-        {
-            status = "正在校验双方的初始模拟状态…";
-            rollback = new RollbackSession(core, link, room.Host,
-                (frame, first, second, sound, present) => Step(core, frame, first, second, sound, present, arcadeCheats), audio);
-        }
         var displayTitle = string.IsNullOrWhiteSpace(title) ? Path.GetFileNameWithoutExtension(path) : title;
         var playing = audio?.Available == true ? displayTitle : $"{displayTitle} · 音频设备不可用";
         if (room is not null)
@@ -90,7 +83,26 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
             playing = room is null
                 ? $"{playing} · 金手指 {activeCheats.Count} 项"
                 : $"{playing} · 娱乐模式 · 金手指 {activeCheats.Count} 项";
-        status = playing;
+        long noticeUntil = 0;
+        RollbackSession? rollback = null;
+        if (link is not null && room is not null)
+        {
+            status = "正在校验双方的初始模拟状态…";
+            rollback = new RollbackSession(core, link, room.Host,
+                (frame, first, second, sound, present) => Step(core, frame, first, second, sound, present, arcadeCheats), audio,
+                (frame, restored) =>
+                {
+                    if (!restored)
+                    {
+                        status = $"第 {frame} 帧 · 正在同步游戏状态…";
+                        return;
+                    }
+                    frames.RestartClock();
+                    status = $"{playing} · 游戏状态已同步";
+                    noticeUntil = Environment.TickCount64 + 2000;
+                });
+        }
+        if (noticeUntil == 0) status = playing;
 
         uint singleFrame = 0;
         byte[]? quickState = null;
@@ -126,6 +138,11 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
             if (rollback is not null)
             {
                 rollback.Advance(first);
+                if (noticeUntil != 0 && Environment.TickCount64 >= noticeUntil)
+                {
+                    status = playing;
+                    noticeUntil = 0;
+                }
             }
             else
             {

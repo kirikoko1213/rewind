@@ -22,6 +22,7 @@ internal sealed class FramePipeline : SafeHandleZeroOrMinusOneIsInvalid
     [DllImport(Library)] private static extern void pipeline_start(FramePipeline pipeline, nint window);
     [DllImport(Library)] private static extern void pipeline_stop(FramePipeline pipeline);
     [DllImport(Library)] private static extern void pipeline_destroy(nint pipeline);
+    [DllImport(Library)] private static extern void pipeline_restart(FramePipeline pipeline);
     [DllImport(Library)] private static extern int pipeline_wait(FramePipeline pipeline);
     [DllImport(Library)] private static extern unsafe int pipeline_step(FramePipeline pipeline, ushort first,
         ushort second, short* sound, int present);
@@ -44,6 +45,7 @@ internal sealed class FramePipeline : SafeHandleZeroOrMinusOneIsInvalid
     }
 
     public void Stop() => pipeline_stop(this);
+    public void RestartClock() => pipeline_restart(this);
     public bool WaitForFrame() => pipeline_wait(this) != 0;
 
     public unsafe int Step(ushort first, ushort second, short[] sound, bool present)

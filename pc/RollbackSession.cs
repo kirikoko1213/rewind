@@ -1,5 +1,4 @@
 using System.IO;
-using System.Security.Cryptography;
 
 namespace Rewind.Pc;
 
@@ -22,6 +21,7 @@ internal sealed class RollbackSession
         public int AudioCount;
     }
 
+    private readonly Action<uint, bool>? syncStatus;
     private readonly EmulatorCore core;
     private readonly GameLink link;
     private readonly bool host;
@@ -35,13 +35,15 @@ internal sealed class RollbackSession
     private uint confirmed;
     private ushort lastConfirmedRemote;
 
-    public RollbackSession(EmulatorCore core, GameLink link, bool host, StepFrame step, SdlAudio? audio)
+    public RollbackSession(EmulatorCore core, GameLink link, bool host, StepFrame step, SdlAudio? audio,
+        Action<uint, bool>? syncStatus = null)
     {
         this.core = core;
         this.link = link;
         this.host = host;
         this.step = step;
         this.audio = audio;
+        this.syncStatus = syncStatus;
         EmulatorCore.SetNetplay(true);
         for (var i = 0; i < history.Length; i++)
             history[i] = new Frame(core.Info.AudioCapacity);
@@ -147,6 +149,40 @@ internal sealed class RollbackSession
     {
         var state = core.CaptureSyncState() ??
             throw new InvalidDataException("核心无法生成联机所需的即时档，请检查 ROM 和 BIOS 文件。");
-        link.MatchState(simulated, SHA256.HashData(state));
+        if (link.StateMatches(simulated, state))
+            return;
+
+        // No predicted frames remain at this barrier. Neither side can send
+        // more inputs until both agree on the restored checkpoint.
+        syncStatus?.Invoke(simulated, false);
+        audio?.Clear();
+        var snapshot = host ? core.CaptureState() ??
+            throw new InvalidDataException("房主无法生成同步存档。") : null;
+        for (int attempt = 0; attempt < 3; attempt++)
+        {
+            byte[]? verification = state;
+            if (host)
+            {
+                link.SendSnapshot(simulated, snapshot!);
+            }
+            else
+            {
+                var receivedState = link.ReceiveSnapshot(simulated, core.StateSize);
+                verification = receivedState is not null && core.RestoreState(receivedState)
+                    ? core.CaptureSyncState() : null;
+            }
+            if (!link.StateMatches(simulated, verification))
+                continue;
+
+            foreach (var slot in history)
+            {
+                slot.StateSize = slot.AudioCount = 0;
+                slot.Local = slot.Remote = slot.UsedRemote = 0;
+            }
+            lastConfirmedRemote = 0;
+            syncStatus?.Invoke(simulated, true);
+            return;
+        }
+        throw new InvalidDataException($"第 {simulated} 帧连续 3 次同步失败，联机已结束。");
     }
 }

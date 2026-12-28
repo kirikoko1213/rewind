@@ -183,6 +183,7 @@ public:
         if (worker.joinable()) worker.join();
     }
 
+    void restart() { clock.restart(); }
     bool wait() { return clock.wait(stop.value); }
 
     int step(uint16_t p1, uint16_t p2, int16_t *sound, bool present)
@@ -237,6 +238,7 @@ API Pipeline *pipeline_create(double fps, double aspect, int syncFirst)
 API void pipeline_start(Pipeline *p, HWND window) { p->start(window); }
 API void pipeline_stop(Pipeline *p) { p->cancel(); }
 API void pipeline_destroy(Pipeline *p) { delete p; }
+API void pipeline_restart(Pipeline *p) { p->restart(); }
 API int pipeline_wait(Pipeline *p) { return p->wait(); }
 API int pipeline_step(Pipeline *p, uint16_t p1, uint16_t p2, int16_t *sound, int present)
 {
