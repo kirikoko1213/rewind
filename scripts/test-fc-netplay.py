@@ -5,6 +5,7 @@ process. Use local cartridges only; no ROMs or saves are written.
 """
 import argparse
 import ctypes as c
+import random
 from pathlib import Path
 
 
@@ -25,7 +26,15 @@ def main():
     core.rewind_frame.restype = core.rewind_storage_size.restype = c.c_size_t
     core.rewind_storage_read.argtypes = [c.c_int, c.c_void_p, c.c_size_t]
 
-    def run(path, frames, online):
+    core.rewind_storage_write.argtypes = core.rewind_storage_read.argtypes
+
+    def snapshot():
+        buf = c.create_string_buffer(core.rewind_storage_size(1))
+        if not core.rewind_storage_read(1, buf, len(buf)):
+            raise RuntimeError("Cannot capture rollback state")
+        return buf.raw
+
+    def run(path, frames, online, replay=False):
         rom = path.read_bytes()
         video = Video()
         core.rewind_set_netplay(int(online))
@@ -37,17 +46,52 @@ def main():
             states = {}
             for frame in range(frames + 1):
                 if online and frame % 300 == 0:
-                    buf = c.create_string_buffer(core.rewind_storage_size(1))
-                    if not core.rewind_storage_read(1, buf, len(buf)):
-                        raise RuntimeError("Cannot capture rollback state")
-                    states[frame] = buf.raw
+                    states[frame] = snapshot()
+                if replay:
+                    check_replay(audio, info)
+                    break
                 if frame < frames:
                     core.rewind_frame(1, 0, None, audio, info)
             return states
         finally:
             core.rewind_close()
 
+    def check_replay(audio, info):
+        # Exercise the DMC sample buffer during gameplay, including the 1800-frame
+        # checkpoint. A discarded future must never change the corrected frame.
+        rng = random.Random(1)
+
+        def step(first, second):
+            size = core.rewind_frame(first, second, None, audio, info)
+            return audio[:size]
+
+        def restore(state):
+            if not core.rewind_storage_write(1, state, len(state)):
+                raise RuntimeError("Cannot restore rollback state")
+
+        for frame in range(3600):
+            first = 8 if frame % 30 == 1 else 0
+            second = 0
+            if frame >= 300:
+                first = 130 | (256 if frame % 55 < 10 else 0) | (8 if frame % 300 == 1 else 0)
+                second = int(frame % 9 < 4)
+            if frame % 5:
+                step(first, second)
+                continue
+            start = snapshot()
+            expected_audio = step(first, second)
+            expected_state = snapshot()
+            restore(start)
+            for _ in range(rng.randint(1, 8)):
+                step(rng.randrange(1024), rng.randrange(1024))
+            restore(start)
+            actual_audio = step(first, second)
+            if snapshot() != expected_state or actual_audio != expected_audio:
+                raise AssertionError(f"Rollback changed state or audio at frame {frame}")
+        print("PASS: 720 rollback comparisons over 3600 frames")
+
     cold = run(args.target, 600, True)
+    run(args.target, 3600, True, replay=True)
     for previous in [args.target, *args.previous]:
         for duration in (1, 32, 85, 300, 317, 423, 600, 1200):
             run(previous, duration, False)
