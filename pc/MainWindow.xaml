@@ -5,7 +5,7 @@
         Title="Rewind" Width="1000" Height="780" MinWidth="740" MinHeight="580"
         Background="{StaticResource WindowBackgroundBrush}" Foreground="{StaticResource TextPrimaryBrush}"
         FontFamily="{StaticResource AppFontFamily}" WindowStartupLocation="CenterScreen"
-        PreviewKeyDown="OnKeyDown" PreviewKeyUp="OnKeyUp" Deactivated="OnDeactivated">
+        PreviewKeyDown="OnKeyDown" Deactivated="ResetGameInput">
     <DockPanel>
         <Menu x:Name="mainMenu" DockPanel.Dock="Top" Margin="12,10,12,0">
             <MenuItem Header="游戏(_G)">
@@ -209,7 +209,8 @@
                     </Grid>
                 </Grid>
             </DockPanel>
-            <DockPanel x:Name="gameView" Visibility="Collapsed" Margin="22,14,22,0">
+            <DockPanel x:Name="gameView" Focusable="True" InputMethod.IsInputMethodEnabled="False"
+                       LostKeyboardFocus="ResetGameInput" Visibility="Collapsed" Margin="22,14,22,0">
                 <Border Background="#05070D" BorderBrush="{StaticResource SurfaceBorderBrush}" BorderThickness="1" CornerRadius="22">
                     <Grid>
                         <local:GameSurface x:Name="surface" Focusable="False" Visibility="Collapsed" />

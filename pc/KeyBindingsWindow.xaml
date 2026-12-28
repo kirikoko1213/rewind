@@ -4,7 +4,7 @@
         Title="自定义键位" Width="780" Height="640" MinWidth="660" MinHeight="480"
         Background="{StaticResource WindowBackgroundBrush}" Foreground="{StaticResource TextPrimaryBrush}"
         FontFamily="{StaticResource AppFontFamily}" WindowStartupLocation="CenterOwner"
-        PreviewKeyDown="OnPreviewKeyDown">
+        InputMethod.IsInputMethodEnabled="False" PreviewKeyDown="OnPreviewKeyDown">
     <DockPanel Margin="24,22,24,22">
         <StackPanel DockPanel.Dock="Top">
             <DockPanel Margin="2,0,0,12">

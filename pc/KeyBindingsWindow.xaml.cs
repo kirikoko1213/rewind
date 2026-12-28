@@ -128,7 +128,12 @@ public partial class KeyBindingsWindow : Window
         args.Handled = true;
         if (args.IsRepeat)
             return;
-        var key = args.Key == Key.System ? args.SystemKey : args.Key;
+        var key = args.Key switch
+        {
+            Key.System => args.SystemKey,
+            Key.ImeProcessed => args.ImeProcessedKey,
+            _ => args.Key
+        };
         if (key == Key.Escape)
         {
             CancelCapture();
@@ -139,7 +144,7 @@ public partial class KeyBindingsWindow : Window
             hintText.Text = "F5 和 F8 已用于临时存档和恢复，请按其他按键，或按 Esc 取消。";
             return;
         }
-        if (key == Key.None)
+        if (key == Key.None || KeyInterop.VirtualKeyFromKey(key) == 0)
             return;
 
         working.SetKey(capture.Platform, capture.Player, capture.Action.Id, key);

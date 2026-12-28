@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -9,7 +10,7 @@ namespace Rewind.Pc;
 
 public partial class MainWindow : Window
 {
-    private readonly HashSet<Key> pressed = [];
+    private HwndSource? inputSource;
     private readonly bool enableAudio;
     private readonly SdlGamepads? gamepads;
     private readonly CancellationTokenSource lifetime = new();
@@ -17,7 +18,6 @@ public partial class MainWindow : Window
     private GamePlatform activeProfile;
     private string? currentGamePath;
     private string? localPlayerLabel;
-    private (ushort First, ushort Second) padButtons;
     private PlayerSession? session;
     private OnlineAccount? account;
     private WriteableBitmap? bitmap;
@@ -74,9 +74,13 @@ public partial class MainWindow : Window
         saveMenuItem.IsEnabled = loadMenuItem.IsEnabled = false;
         ShowGameView();
         surface.Visibility = running.UseD3d ? Visibility.Visible : Visibility.Collapsed;
-        Keyboard.Focus(this);
         try
         {
+            inputSource = (HwndSource)PresentationSource.FromVisual(this)!;
+            running.Keys = new RawKeyboard(inputSource.Handle);
+            running.Keys.Configure(keyBindings, activeProfile);
+            inputSource.AddHook(KeyboardMessage);
+            gameView.Focus();
             await running.Start();
         }
         catch (Exception error)
@@ -93,9 +97,11 @@ public partial class MainWindow : Window
     {
         if (session is null)
             return;
-        if (IsActive)
-            padButtons = gamepads?.Poll() ?? (0, 0);
-        UpdateInput();
+        if (GameHasFocus)
+        {
+            var pads = gamepads?.Poll() ?? (0, 0);
+            session.SetInput(pads.First, pads.Second);
+        }
         if (session.Pipeline is { } frames)
         {
             if (rendererShutdown.IsCompleted)
@@ -149,7 +155,8 @@ public partial class MainWindow : Window
             RefreshProfileMenu();
             ApplyProfile();
         }
-        Keyboard.Focus(this);
+        if (session is null) Keyboard.Focus(this);
+        else gameView.Focus();
     }
 
     private void ChooseAutoProfile(object sender, RoutedEventArgs args) => SetFixedProfile(null);
@@ -167,7 +174,8 @@ public partial class MainWindow : Window
         keyBindings.Save();
         RefreshProfileMenu();
         ApplyProfile();
-        Keyboard.Focus(this);
+        if (session is null) Keyboard.Focus(this);
+        else gameView.Focus();
     }
 
     private void ApplyProfile()
@@ -175,8 +183,7 @@ public partial class MainWindow : Window
         var localPlatform = localGames.FirstOrDefault(game =>
             string.Equals(game.FilePath, currentGamePath, StringComparison.OrdinalIgnoreCase))?.Machine;
         activeProfile = keyBindings.ResolveProfile(currentGamePath, localPlatform);
-        pressed.Clear();
-        UpdateInput();
+        session?.Keys?.Configure(keyBindings, activeProfile);
         RefreshControlsText();
     }
 
@@ -200,46 +207,42 @@ public partial class MainWindow : Window
                 + $"2P  {keyBindings.Describe(activeProfile, 1)}";
     }
 
+    private bool GameHasFocus => IsActive && gameView.IsKeyboardFocusWithin;
+
+    private nint KeyboardMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+    {
+        const int deviceChange = 0xfe, rawInput = 0xff, languageChange = 0x51, killFocus = 0x08;
+        if (session?.Keys is { } keys)
+        {
+            if (message == rawInput && wParam == 0 && GameHasFocus)
+                keys.Input(lParam);
+            else if (message is deviceChange or languageChange or killFocus)
+                keys.Reset();
+        }
+        // Leave WM_INPUT unhandled so DefWindowProc can clean up the packet.
+        return 0;
+    }
+
     private void OnKeyDown(object sender, KeyEventArgs args)
     {
-        if (session is null)
+        if (session is null || !GameHasFocus)
             return;
         if (args.Key is Key.F5 or Key.F8)
         {
             if (!args.IsRepeat && !session.IsOnline)
                 session.Request(args.Key == Key.F5 ? PlayerSession.StateCommand.Capture : PlayerSession.StateCommand.Restore);
             args.Handled = true;
-            return;
         }
-        UpdateKey(args, down: true);
+        else if (keyBindings.IsBound(activeProfile, args.Key))
+        {
+            // Prevent WPF keyboard navigation. Only Raw Input drives game controls.
+            args.Handled = true;
+        }
     }
 
-    private void OnKeyUp(object sender, KeyEventArgs args) => UpdateKey(args, down: false);
-
-    private void UpdateKey(KeyEventArgs args, bool down)
+    private void ResetGameInput(object sender, EventArgs args)
     {
-        if (session is null || !keyBindings.IsBound(activeProfile, args.Key))
-            return;
-        if (down)
-            pressed.Add(args.Key);
-        else
-            pressed.Remove(args.Key);
-        UpdateInput();
-        args.Handled = true;
-    }
-
-    private void UpdateInput()
-    {
-        if (!IsActive || session is null)
-            return;
-        session.SetInput((ushort)(padButtons.First | keyBindings.BuildMask(activeProfile, 0, pressed)),
-            (ushort)(padButtons.Second | keyBindings.BuildMask(activeProfile, 1, pressed)));
-    }
-
-    private void OnDeactivated(object? sender, EventArgs args)
-    {
-        pressed.Clear();
-        padButtons = default;
+        session?.Keys?.Reset();
         session?.SetInput(0, 0);
     }
 
@@ -256,13 +259,14 @@ public partial class MainWindow : Window
         var previous = session;
         session = null;
         RefreshUpdateButton();
+        if (inputSource is { IsDisposed: false })
+            inputSource.RemoveHook(KeyboardMessage);
+        inputSource = null;
         previous?.Dispose();
         if (previous?.Pipeline is { Started: true })
             rendererShutdown = previous.Shutdown;
         surface.Visibility = Visibility.Collapsed;
         renderStats.Visibility = Visibility.Collapsed;
-        pressed.Clear();
-        padButtons = default;
         currentGamePath = null;
         localPlayerLabel = null;
         bitmap = null;

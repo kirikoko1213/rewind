@@ -14,6 +14,7 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
     public FramePipeline? Pipeline => pipeline;
     public bool UseD3d { get; init; }
     public Task Shutdown { get; private set; } = Task.CompletedTask;
+    public RawKeyboard? Keys { get; set; }
     private int player1;
     private int player2;
     private Task? execution;
@@ -119,14 +120,16 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
                 }
             }
 
-            var first = (ushort)Volatile.Read(ref player1);
+            // Sample once per new simulation tick. Rollback reuses its recorded input.
+            uint keys = Keys?.Sample() ?? 0;
+            var first = (ushort)(Volatile.Read(ref player1) | (ushort)keys);
             if (rollback is not null)
             {
                 rollback.Advance(first);
             }
             else
             {
-                var second = (ushort)Volatile.Read(ref player2);
+                var second = (ushort)(Volatile.Read(ref player2) | (keys >> 16));
                 var count = Step(core, singleFrame++, first, second, samples, present: true, arcadeCheats);
                 audio?.Submit(samples, count);
             }
@@ -213,6 +216,7 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
                 if (frames.Started) Shutdown = Task.Run(frames.Dispose);
                 else frames.Dispose();
             }
+            Keys?.Dispose();
             stop.Dispose();
         }
     }
