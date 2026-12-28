@@ -21,7 +21,6 @@ public partial class MainWindow : Window
     private PlayerSession? session;
     private OnlineAccount? account;
     private WriteableBitmap? bitmap;
-    private int presentPending;
     private Task rendererShutdown = Task.CompletedTask;
     private readonly string idleStatus;
 
@@ -66,16 +65,15 @@ public partial class MainWindow : Window
         }
         var running = new PlayerSession(game.FilePath, enableAudio, room, link, game.Title, cheats)
         {
-            Presenter = d3dOption.IsChecked ? new GamePresenter(rendererShutdown) : null
+            UseD3d = d3dOption.IsChecked
         };
         session = running;
-        running.FrameAvailable += OnFrameAvailable;
         RefreshUpdateButton();
         stopMenuItem.IsEnabled = true;
         logoutMenuItem.IsEnabled = false;
         saveMenuItem.IsEnabled = loadMenuItem.IsEnabled = false;
         ShowGameView();
-        surface.Visibility = running.Presenter is null ? Visibility.Collapsed : Visibility.Visible;
+        surface.Visibility = running.UseD3d ? Visibility.Visible : Visibility.Collapsed;
         Keyboard.Focus(this);
         try
         {
@@ -98,39 +96,26 @@ public partial class MainWindow : Window
         if (IsActive)
             padButtons = gamepads?.Poll() ?? (0, 0);
         UpdateInput();
-        var renderer = session.Presenter;
-        if (renderer is { Started: false } && surface.Handle != 0)
-            renderer.Start(surface.Handle);
-        if (renderer is { Presented: true } && !session.IsOnline && !saveMenuItem.IsEnabled)
-            saveMenuItem.IsEnabled = loadMenuItem.IsEnabled = true;
-        renderStats.Visibility = statsOption.IsChecked ? Visibility.Visible : Visibility.Collapsed;
-        if (statsOption.IsChecked)
-            renderStats.Text = renderer?.Statistics ?? "WPF";
+        if (session.Pipeline is { } frames)
+        {
+            if (rendererShutdown.IsCompleted)
+                frames.Update(surface.Handle);
+            if (!frames.UseD3d)
+                PresentFrame(frames);
+            if (frames.Presented && !session.IsOnline && !saveMenuItem.IsEnabled)
+                saveMenuItem.IsEnabled = loadMenuItem.IsEnabled = true;
+            renderStats.Visibility = statsOption.IsChecked ? Visibility.Visible : Visibility.Collapsed;
+            if (statsOption.IsChecked)
+                renderStats.Text = frames.Description;
+        }
         if (statusText.Text != session.Status)
             statusText.Text = session.Status;
     }
 
-    private void OnFrameAvailable()
+    private void PresentFrame(FramePipeline frames)
     {
-        if (windowClosed || Interlocked.Exchange(ref presentPending, 1) != 0)
-            return;
-        try
-        {
-            Dispatcher.BeginInvoke(PresentFrame);
-        }
-        catch (InvalidOperationException)
-        {
-            Interlocked.Exchange(ref presentPending, 0);
-        }
-    }
-
-    private void PresentFrame()
-    {
-        Interlocked.Exchange(ref presentPending, 0);
-        if (session is not { } current || current.Presenter is { Failed: false })
-            return;
         surface.Visibility = Visibility.Collapsed;
-        if (current.Present(ref bitmap, out var aspectRatio, out var rotation) && bitmap is not null)
+        if (frames.PresentWpf(ref bitmap, out var aspectRatio, out var rotation) && bitmap is not null)
         {
             var width = bitmap.PixelHeight * aspectRatio;
             var height = bitmap.PixelHeight;
@@ -142,12 +127,10 @@ public partial class MainWindow : Window
                 screen.LayoutTransform = new RotateTransform(-90 * rotation);
             if (!ReferenceEquals(screen.Source, bitmap))
                 screen.Source = bitmap;
-            var localEnabled = !current.IsOnline;
+            var localEnabled = session is { IsOnline: false };
             if (saveMenuItem.IsEnabled != localEnabled)
                 saveMenuItem.IsEnabled = loadMenuItem.IsEnabled = localEnabled;
         }
-        if (statusText.Text != current.Status)
-            statusText.Text = current.Status;
     }
 
     private void CaptureState(object sender, RoutedEventArgs args) =>
@@ -272,15 +255,10 @@ public partial class MainWindow : Window
     {
         var previous = session;
         session = null;
-        previous?.FrameAvailable -= OnFrameAvailable;
-        Interlocked.Exchange(ref presentPending, 0);
         RefreshUpdateButton();
         previous?.Dispose();
-        if (previous?.Presenter is { } renderer)
-        {
-            renderer.Stop();
-            rendererShutdown = renderer.Completion;
-        }
+        if (previous?.Pipeline is { Started: true })
+            rendererShutdown = previous.Shutdown;
         surface.Visibility = Visibility.Collapsed;
         renderStats.Visibility = Visibility.Collapsed;
         pressed.Clear();

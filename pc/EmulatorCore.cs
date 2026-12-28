@@ -97,13 +97,6 @@ internal sealed unsafe partial class EmulatorCore : IDisposable
 
     private static byte[] Utf8Path(string path) => Encoding.UTF8.GetBytes(path + '\0');
 
-    public int Step(ushort player1, ushort player2, uint[]? pixels, short[] sound, out FrameInfo info)
-    {
-        fixed (uint* video = pixels)
-        fixed (short* audio = sound)
-            return (int)Frame(player1, player2, video, audio, out info);
-    }
-
     public byte[]? CaptureState()
     {
         var size = StateSize;
@@ -165,9 +158,6 @@ internal sealed unsafe partial class EmulatorCore : IDisposable
 
     [LibraryImport(Library, EntryPoint = "rewind_set_netplay")]
     private static partial void SetNetplayNative(int enabled);
-
-    [LibraryImport(Library, EntryPoint = "rewind_frame")]
-    private static partial nuint Frame(ushort player1, ushort player2, uint* video, short* audio, out FrameInfo info);
 
     [LibraryImport(Library, EntryPoint = "rewind_storage_size")]
     private static partial nuint StorageSize(int state);

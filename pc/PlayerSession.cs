@@ -1,11 +1,6 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
-using System.Runtime.InteropServices;
-using System.Windows;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 
 namespace Rewind.Pc;
 
@@ -15,11 +10,10 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
 
     private readonly CancellationTokenSource stop = new();
     private readonly ConcurrentQueue<StateCommand> stateCommands = new();
-    private readonly object frameLock = new();
-    private uint[]? pixels;
-    private EmulatorCore.VideoInfo video;
-    private EmulatorCore.FrameInfo frame;
-    private bool frameReady;
+    private volatile FramePipeline? pipeline;
+    public FramePipeline? Pipeline => pipeline;
+    public bool UseD3d { get; init; }
+    public Task Shutdown { get; private set; } = Task.CompletedTask;
     private int player1;
     private int player2;
     private Task? execution;
@@ -27,11 +21,6 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
 
     public string Status => status;
     public bool IsOnline => room is not null;
-    public event Action? FrameAvailable;
-    public GamePresenter? Presenter { get; init; }
-
-    private double FrameAspect => video.AspectRatio <= 0 ? (double)frame.Width / frame.Height
-        : (frame.Rotation & 1) != 0 ? 1 / video.AspectRatio : video.AspectRatio;
     public Task Start() => execution = Task.Factory.StartNew(
         Run, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
@@ -45,25 +34,6 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
     {
         if (!IsOnline)
             stateCommands.Enqueue(command);
-    }
-
-    public bool Present(ref WriteableBitmap? bitmap, out double aspectRatio, out int rotation)
-    {
-        aspectRatio = 0;
-        rotation = 0;
-        lock (frameLock)
-        {
-            if (!frameReady || pixels is null)
-                return false;
-
-            if (bitmap is null || bitmap.PixelWidth != frame.Width || bitmap.PixelHeight != frame.Height)
-                bitmap = new WriteableBitmap(frame.Width, frame.Height, 96, 96, PixelFormats.Bgra32, null);
-            bitmap.WritePixels(new Int32Rect(0, 0, frame.Width, frame.Height), pixels, frame.Width * sizeof(uint), 0);
-            frameReady = false;
-            rotation = frame.Rotation;
-            aspectRatio = FrameAspect;
-            return true;
-        }
     }
 
     private void Run()
@@ -98,8 +68,10 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
                 throw new InvalidDataException("金手指包含无效的 FC 内存地址。");
         }
         var arcadeCheats = cartridge ? null : activeCheats;
-        video = core.Info;
-        pixels = new uint[video.PixelCapacity];
+        var video = core.Info;
+        var frames = new FramePipeline(video, UseD3d, IsOnline);
+        pipeline = frames;
+        using var interrupt = stop.Token.Register(frames.Stop);
         var samples = new short[video.AudioCapacity];
         using var audio = enableAudio ? new SdlAudio((int)Math.Round(video.SampleRate)) : null;
         RollbackSession? rollback = null;
@@ -119,22 +91,10 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
                 : $"{playing} · 娱乐模式 · 金手指 {activeCheats.Count} 项";
         status = playing;
 
-        var frameTicks = Stopwatch.Frequency / video.Fps;
-        var nextFrame = 0.0;
         uint singleFrame = 0;
-        var firstPresent = Presenter?.FirstPresent;
         byte[]? quickState = null;
-        var token = stop.Token;
-        using var frameTimer = new FrameTimer();
-        while (!token.IsCancellationRequested)
+        while (frames.WaitForFrame())
         {
-            var now = Stopwatch.GetTimestamp();
-            if (now < nextFrame)
-            {
-                frameTimer.WaitUntil(nextFrame, token);
-                continue;
-            }
-
             if (stateCommands.TryDequeue(out var command))
             {
                 if (command == StateCommand.Capture)
@@ -163,78 +123,15 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
             if (rollback is not null)
             {
                 rollback.Advance(first);
-                now = Stopwatch.GetTimestamp();
             }
             else
             {
                 var second = (ushort)Volatile.Read(ref player2);
                 var count = Step(core, singleFrame++, first, second, samples, present: true, arcadeCheats);
-                // Start the local clock after the first GPU upload. Netplay never waits for video.
-                // Some arcade cores run several steps before producing a bitmap.
-                if (firstPresent is not null && frame.Width > 0 && frame.Height > 0)
-                {
-                    try { firstPresent.Wait(1000, token); }
-                    catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
-                    firstPresent = null;
-                    now = Stopwatch.GetTimestamp();
-                }
                 audio?.Submit(samples, count);
             }
-            nextFrame = now - nextFrame > 4 * frameTicks ? now + frameTicks : nextFrame + frameTicks;
         }
     }
-
-    private sealed class FrameTimer : IDisposable
-    {
-        private readonly nint handle;
-
-        public FrameTimer()
-        {
-            if (OperatingSystem.IsWindows())
-                handle = CreateWaitableTimerExW(0, null, 0x00000002, 0x1F0003);
-        }
-
-        public void WaitUntil(double deadlineTicks, CancellationToken token)
-        {
-            while (!token.IsCancellationRequested)
-            {
-                var remainingTicks = deadlineTicks - Stopwatch.GetTimestamp();
-                if (remainingTicks <= 0)
-                    return;
-                if (handle != 0)
-                {
-                    var due = -(long)(remainingTicks * 10000000.0 / Stopwatch.Frequency);
-                    if (due > -1)
-                        due = -1;
-                    if (SetWaitableTimerEx(handle, ref due, 0, 0, 0, 0, 0))
-                    {
-                        WaitForSingleObject(handle, 0xFFFFFFFF);
-                        continue;
-                    }
-                }
-                Thread.Yield();
-            }
-        }
-
-        public void Dispose()
-        {
-            if (handle != 0)
-                CloseHandle(handle);
-        }
-    }
-
-    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    private static extern nint CreateWaitableTimerExW(nint attributes, string? name, uint flags, uint access);
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    private static extern bool SetWaitableTimerEx(nint timer, ref long dueTime, int period,
-        nint completionRoutine, nint argument, nint wakeContext, uint tolerableDelay);
-
-    [DllImport("kernel32.dll")]
-    private static extern uint WaitForSingleObject(nint handle, uint milliseconds);
-
-    [DllImport("kernel32.dll")]
-    private static extern bool CloseHandle(nint handle);
 
     // Neo Geo BIOS 自检结束前不写工作 RAM；按模拟帧号判断，回滚重放时也会得到相同结果。
     private const uint ArcadeCheatWarmupFrames = 720;
@@ -244,30 +141,7 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
     {
         if (arcadeCheats is { Count: > 0 } && frameIndex >= ArcadeCheatWarmupFrames)
             ApplyCheats(core, arcadeCheats);
-        if (!present)
-        {
-            var count = core.Step(first, second, null, samples, out var hiddenFrame);
-            EnsureRunning(hiddenFrame);
-            return count;
-        }
-
-        int rendered;
-        bool ready;
-        lock (frameLock)
-        {
-            rendered = core.Step(first, second, pixels, samples, out frame);
-            EnsureRunning(frame);
-            ready = frame.Width > 0 && frame.Height > 0;
-            frameReady = ready;
-        }
-        if (ready)
-        {
-            if (Presenter is { Failed: false } renderer)
-                renderer.Submit(pixels!, frame, FrameAspect);
-            else
-                FrameAvailable?.Invoke();
-        }
-        return rendered;
+        return pipeline!.Step(first, second, samples, present);
     }
 
     private static void ApplyCheats(EmulatorCore core, IReadOnlyList<CheatWrite>? writes)
@@ -281,12 +155,6 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
             if (!core.WriteArcadeMemory(write.Address, value))
                 return;
         }
-    }
-
-    private static void EnsureRunning(EmulatorCore.FrameInfo frame)
-    {
-        if (frame.ShutdownRequested != 0)
-            throw new InvalidOperationException("FBNeo 已结束当前游戏。若刚才显示 ROM 集错误，请核对游戏文件、父 ROM 集和 BIOS。");
     }
 
     private GameLink Connect(GameRoom room, LanGame game)
@@ -338,6 +206,13 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
         }
         finally
         {
+            // DXGI may send window messages while closing. Keep the UI message pump free.
+            if (pipeline is { } frames)
+            {
+                frames.Stop();
+                if (frames.Started) Shutdown = Task.Run(frames.Dispose);
+                else frames.Dispose();
+            }
             stop.Dispose();
         }
     }

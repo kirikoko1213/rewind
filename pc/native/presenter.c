@@ -30,7 +30,7 @@ static void release_target(Presenter *p)
     RELEASE(p->target);
 }
 
-__declspec(dllexport) void presenter_close(Presenter *p)
+void presenter_close(Presenter *p)
 {
     if (!p) return;
     release_target(p);
@@ -44,7 +44,7 @@ __declspec(dllexport) void presenter_close(Presenter *p)
 }
 
 // The caller owns the partially initialized presenter even on failure.
-__declspec(dllexport) HRESULT presenter_open(HWND window, Presenter **out)
+HRESULT presenter_open(HWND window, Presenter **out)
 {
     Presenter *p = *out = calloc(1, sizeof(Presenter));
     if (!p) return E_OUTOFMEMORY;
@@ -69,7 +69,7 @@ __declspec(dllexport) HRESULT presenter_open(HWND window, Presenter **out)
     return D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &IID_ID2D1Factory, NULL, (void **)&p->drawing);
 }
 
-__declspec(dllexport) HRESULT presenter_wait(Presenter *p)
+HRESULT presenter_wait(Presenter *p)
 {
     DWORD result = WaitForSingleObject(p->available, 100);
     return result == WAIT_OBJECT_0 ? S_OK : result == WAIT_TIMEOUT ? S_FALSE : E_FAIL;
@@ -92,7 +92,7 @@ static HRESULT resize(Presenter *p, UINT width, UINT height)
     return result;
 }
 
-__declspec(dllexport) HRESULT presenter_draw(Presenter *p, const UINT *pixels, UINT w, UINT h,
+HRESULT presenter_draw(Presenter *p, const UINT *pixels, UINT w, UINT h,
     int rotation, double aspect, UINT *displayed)
 {
     RECT rect;
