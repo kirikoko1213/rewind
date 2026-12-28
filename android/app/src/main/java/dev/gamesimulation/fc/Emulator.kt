@@ -75,6 +75,7 @@ internal class Emulator(
     private fun clearInput() {
         inputs.set(0)
         fastForward.cancel()
+        rewind.cancel()
     }
 
     fun open(selected: Game, resume: Boolean, onReady: (Game?) -> Unit) {
@@ -192,6 +193,24 @@ internal class Emulator(
         }
     }
 
+    private data class Snapshot(val frame: Long, val bytes: ByteArray)
+    private val history = ArrayDeque<Snapshot>()
+
+    val rewind = FastForwardInput()
+
+    private fun rewindStep() {
+        val snapshot = history.removeLastOrNull() ?: return
+        if (!NativeCore.writeSave(true, snapshot.bytes)) {
+            history.clear()
+            notify("倒带失败")
+            return
+        }
+        frameNumber = snapshot.frame
+        previousMask = 0
+        lastAutoFrame = -1
+        emulateFrame(present = true, playAudio = false)
+    }
+
     fun leave() {
         clearInput()
         worker.post {
@@ -229,6 +248,7 @@ internal class Emulator(
             previous?.let { NativeCore.writeSave(true, it) }
             error("核心无法恢复该存档")
         }
+        history.clear()
         lastAutoFrame = -1
     }
 
@@ -283,6 +303,7 @@ internal class Emulator(
         pauseCore()
         audio?.release()
         audio = null
+        history.clear()
         video.clear()
         NativeCore.close()
         game = null
@@ -292,6 +313,13 @@ internal class Emulator(
 
     private fun advance() {
         if (!playing) return
+        if (rewind.consume()) {
+            audio?.reset()
+            rewindStep()
+            worker.postDelayed(tick, 33L)
+            pacer.reset(SystemClock.uptimeMillis() + 33L, fps)
+            return
+        }
         val accelerate = fastForward.consume()
         if (accelerate != fastForwarding) {
             fastForwarding = accelerate
@@ -300,6 +328,12 @@ internal class Emulator(
         val framesDue = pacer.framesDue(SystemClock.uptimeMillis())
         val frames = if (accelerate) fastForwardFrames else framesDue
         repeat(frames) { index ->
+            if (frameNumber % 6L == 0L) {
+                NativeCore.readSave(true)?.let { state ->
+                    history.addLast(Snapshot(frameNumber, state))
+                    if (history.size > minOf(300, 16 * 1024 * 1024 / state.size.coerceAtLeast(1))) history.removeFirst()
+                }
+            }
             emulateFrame(present = index == frames - 1, playAudio = !accelerate)
         }
         val now = SystemClock.uptimeMillis()

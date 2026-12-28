@@ -103,14 +103,15 @@ internal fun LandscapePlayer(
             }
             if (!editing) {
                 GameControls(emulator, viewport, layout) {
-                    Box(
+                    Column(
                         Modifier.align(AbsoluteAlignment.TopRight).width(SettingsRailWidth).padding(top = 8.dp),
-                        contentAlignment = Alignment.TopCenter,
+                        horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         GameSettingsMenu(
                             settings, showSettings, displayMode, fastForwardFrames, turbo,
                             edit, cheats, saves, restart, leave,
                         )
+                        HoldButton(emulator.rewind, Modifier, rewind = true)
                     }
                 }
             }
@@ -255,14 +256,12 @@ private fun RateDialog(
 }
 
 @Composable
-private fun FastForwardButton(input: FastForwardInput, modifier: Modifier) {
+private fun HoldButton(input: FastForwardInput, modifier: Modifier, rewind: Boolean = false) {
     var pressed by remember { mutableStateOf(false) }
-    FastForwardFace(
-        pressed,
-        modifier
+    val touch = modifier
             .semantics(mergeDescendants = true) {
                 role = Role.Button
-                contentDescription = TouchKey.FastForward.label
+                contentDescription = if (rewind) "倒带" else TouchKey.FastForward.label
                 onClick {
                     input.press()
                     input.release()
@@ -288,8 +287,14 @@ private fun FastForwardButton(input: FastForwardInput, modifier: Modifier) {
                     pressed = false
                     input.cancel()
                 }
-            },
-    )
+            }
+    if (rewind) {
+        Surface(touch.size(48.dp), shape = CircleShape, color = if (pressed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface) {
+            Box(contentAlignment = Alignment.Center) { Text("倒带") }
+        }
+    } else {
+        FastForwardFace(pressed, touch)
+    }
 }
 
 @Composable
@@ -372,7 +377,7 @@ private fun GameControls(
         for (key in TouchKey.entries) {
             val position = bounds.getValue(key).modifier()
             when (key) {
-                TouchKey.FastForward -> FastForwardButton(emulator.fastForward, position)
+                TouchKey.FastForward -> HoldButton(emulator.fastForward, position)
                 TouchKey.Start, TouchKey.Select -> DirectGameKey(key, emulator, position)
                 else -> KeyFace(key, pressed and key.mask, position.semantics { contentDescription = key.label })
             }
