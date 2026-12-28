@@ -44,7 +44,9 @@ public partial class MainWindow : Window
             EnterHome();
         Loaded += (_, _) =>
         {
-            if (account is null)
+            if (session is not null)
+                gameView.Focus();
+            else if (account is null)
                 loginUsername.Focus();
         };
     }
@@ -76,8 +78,9 @@ public partial class MainWindow : Window
         surface.Visibility = running.UseD3d ? Visibility.Visible : Visibility.Collapsed;
         try
         {
-            inputSource = (HwndSource)PresentationSource.FromVisual(this)!;
-            running.Keys = new RawKeyboard(inputSource.Handle);
+            var hwnd = new WindowInteropHelper(this).EnsureHandle();
+            inputSource = HwndSource.FromHwnd(hwnd);
+            running.Keys = new RawKeyboard(hwnd);
             running.Keys.Configure(keyBindings, activeProfile);
             inputSource.AddHook(KeyboardMessage);
             gameView.Focus();

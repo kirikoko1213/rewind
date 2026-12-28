@@ -199,6 +199,8 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
     public void Dispose()
     {
         stop.Cancel();
+        if (execution is null)
+            preopenedLink?.Dispose();
         try
         {
             execution?.GetAwaiter().GetResult();
