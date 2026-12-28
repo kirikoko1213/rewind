@@ -28,3 +28,5 @@ target_include_directories(rewind_native PRIVATE "${NATIVE}" "${CORE}" "${CORE}/
     "${CORE}/input" "${CORE}/drivers/libretro" "${COMMON}/include")
 target_compile_definitions(rewind_native PRIVATE __LIBRETRO__ FRONTEND_SUPPORTS_RGB888
     FCEU_VERSION_NUMERIC=9900 _CRT_SECURE_NO_WARNINGS)
+target_sources(rewind_native PRIVATE presenter.c)
+target_link_libraries(rewind_native PRIVATE d3d11 dxgi d2d1 user32)
