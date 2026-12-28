@@ -11,6 +11,7 @@ typedef struct {
     uint32_t width, height, rotation, shutdown_requested;
 } rewind_frame_info;
 
+uint32_t rewind_pixel_capacity(void);
 __declspec(dllexport) size_t rewind_frame(uint16_t player1, uint16_t player2,
     uint32_t *bgra, int16_t *audio, rewind_frame_info *info);
 

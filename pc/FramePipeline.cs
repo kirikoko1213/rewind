@@ -18,7 +18,7 @@ internal sealed class FramePipeline : SafeHandleZeroOrMinusOneIsInvalid
         public int Error, Presented;
     }
 
-    [DllImport(Library)] private static extern nint pipeline_create(int capacity, double fps, double aspect, int syncFirst);
+    [DllImport(Library)] private static extern nint pipeline_create(double fps, double aspect, int syncFirst);
     [DllImport(Library)] private static extern void pipeline_start(FramePipeline pipeline, nint window);
     [DllImport(Library)] private static extern void pipeline_stop(FramePipeline pipeline);
     [DllImport(Library)] private static extern void pipeline_destroy(nint pipeline);
@@ -31,7 +31,7 @@ internal sealed class FramePipeline : SafeHandleZeroOrMinusOneIsInvalid
 
     public FramePipeline(EmulatorCore.VideoInfo video, bool useD3d, bool online) : base(true)
     {
-        SetHandle(pipeline_create(video.PixelCapacity, video.Fps, video.AspectRatio, useD3d && !online ? 1 : 0));
+        SetHandle(pipeline_create(video.Fps, video.AspectRatio, useD3d && !online ? 1 : 0));
         if (IsInvalid) throw new InvalidOperationException("无法初始化游戏画面缓冲或帧计时器。");
         UseD3d = useD3d;
         Description = useD3d ? "D3D11" : "WPF";

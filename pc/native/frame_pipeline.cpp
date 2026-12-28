@@ -1,7 +1,6 @@
 #define NOMINMAX
 #include "video_bridge.h"
 #include <algorithm>
-#include <cmath>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -118,7 +117,7 @@ class Pipeline {
             hr = presenter_draw(device, drawing.pixels.get(), f.width, f.height, f.rotation,
                 drawing.aspect, &displayed);
             if (FAILED(hr)) return hr;
-            SetEvent(first.value);
+            if (!last) SetEvent(first.value);
             if (hr != S_OK) continue;
 
             double now = counter() * 1000.0 / clock.frequency;
@@ -228,8 +227,9 @@ public:
 }
 
 #define API extern "C" __declspec(dllexport)
-API Pipeline *pipeline_create(UINT capacity, double fps, double aspect, int syncFirst)
+API Pipeline *pipeline_create(double fps, double aspect, int syncFirst)
 {
+    const auto capacity = rewind_pixel_capacity();
     if (!capacity || !(fps > 0 && fps <= 1000)) return nullptr;
     try { return new Pipeline(capacity, fps, aspect, syncFirst != 0); }
     catch (...) { return nullptr; }

@@ -5,11 +5,10 @@
 #include <dxgi1_3.h>
 #include <d2d1.h>
 #include <math.h>
+#include "video_bridge.h"
 
 #define CHECK(expr) do { HRESULT result = (expr); if (FAILED(result)) return result; } while (0)
 #define RELEASE(obj) do { if (obj) { IUnknown_Release((IUnknown *)(obj)); (obj) = NULL; } } while (0)
-
-#include "video_bridge.h"
 
 struct Presenter {
     HWND window;
