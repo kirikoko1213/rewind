@@ -41,12 +41,20 @@ UINT scanIndex(UINT scan)
     return (scan & 0xff) + (prefix == 0xe0 ? 256 : prefix == 0xe1 ? 512 : 0);
 }
 
+bool navigationKey(UINT vk)
+{
+    return (vk >= VK_PRIOR && vk <= VK_DOWN) || vk == VK_INSERT || vk == VK_DELETE;
+}
+
 UINT keyScan(UINT vk)
 {
     if (vk == VK_PAUSE) return 0xe11d;
+    if (vk == VK_SNAPSHOT) return 0xe037;
     if (vk == VK_RSHIFT) return 0x36;
     if (vk == VK_LSHIFT) return 0x2a;
-    return MapVirtualKeyW(vk, MAPVK_VK_TO_VSC_EX);
+    // Windows may return the keypad scan for VK_UP etc. even in EX mode.
+    const UINT scan = MapVirtualKeyW(vk, MAPVK_VK_TO_VSC_EX);
+    return navigationKey(vk) ? (scan | 0xe000) : scan;
 }
 }
 
@@ -79,6 +87,8 @@ API void keyboard_configure(Keyboard *keys, const UINT *virtualKeys, const UINT 
     for (int i = 0; i < count; ++i) {
         const UINT scan = keyScan(virtualKeys[i]);
         if (scan) keys->actions[scanIndex(scan)] |= masks[i];
+        // WPF's existing bindings use one Enter key for both Return keys.
+        if (virtualKeys[i] == VK_RETURN) keys->actions[scanIndex(0xe01c)] |= masks[i];
     }
 }
 
@@ -101,7 +111,7 @@ API void keyboard_input(Keyboard *keys, HRAWINPUT message)
     }
     if (key.VKey == 0xff) return;
     UINT scan = key.MakeCode & 0x7f;
-    if (!scan) scan = keyScan(key.VKey);
+    if (!scan || (!input.header.hDevice && navigationKey(key.VKey))) scan = keyScan(key.VKey);
     else if (key.Flags & RI_KEY_E0) scan |= 0xe000;
     else if (key.Flags & RI_KEY_E1) scan |= 0xe100;
     if (scan) keys->update(scanIndex(scan), key.VKey, !(key.Flags & RI_KEY_BREAK));
