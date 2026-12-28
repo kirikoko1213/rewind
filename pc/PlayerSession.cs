@@ -129,7 +129,7 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
             }
             else
             {
-                var second = (ushort)(Volatile.Read(ref player2) | (keys >> 16));
+                var second = (ushort)(Volatile.Read(ref player2) | (ushort)(keys >> 16));
                 var count = Step(core, singleFrame++, first, second, samples, present: true, arcadeCheats);
                 audio?.Submit(samples, count);
             }

@@ -209,6 +209,17 @@ public partial class MainWindow : Window
 
     private bool GameHasFocus => IsActive && gameView.IsKeyboardFocusWithin;
 
+    private void OnMenuClosed(object sender, RoutedEventArgs args)
+    {
+        if (session is null || args.OriginalSource is not MenuItem { Parent: Menu }) return;
+        // Let WPF finish moving between top-level menus before restoring game focus.
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () =>
+        {
+            if (session is not null && IsActive && !mainMenu.Items.OfType<MenuItem>().Any(item => item.IsSubmenuOpen))
+                gameView.Focus();
+        });
+    }
+
     private nint KeyboardMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
         const int deviceChange = 0xfe, rawInput = 0xff, languageChange = 0x51, killFocus = 0x08;

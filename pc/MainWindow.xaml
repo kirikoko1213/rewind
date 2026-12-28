@@ -7,7 +7,8 @@
         FontFamily="{StaticResource AppFontFamily}" WindowStartupLocation="CenterScreen"
         PreviewKeyDown="OnKeyDown" Deactivated="ResetGameInput">
     <DockPanel>
-        <Menu x:Name="mainMenu" DockPanel.Dock="Top" Margin="12,10,12,0">
+        <Menu x:Name="mainMenu" DockPanel.Dock="Top" Margin="12,10,12,0"
+              MenuItem.SubmenuClosed="OnMenuClosed">
             <MenuItem Header="游戏(_G)">
                 <MenuItem x:Name="refreshLibraryMenuItem" Header="刷新游戏库" Click="RefreshLibraryMenu" />
                 <MenuItem x:Name="refreshLobbyMenuItem" Header="刷新联机大厅" Click="RefreshLobbyMenu" />
