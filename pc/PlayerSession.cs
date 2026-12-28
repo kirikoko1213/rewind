@@ -28,6 +28,10 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
     public string Status => status;
     public bool IsOnline => room is not null;
     public event Action? FrameAvailable;
+    public GamePresenter? Presenter { get; init; }
+
+    private double FrameAspect => video.AspectRatio <= 0 ? (double)frame.Width / frame.Height
+        : (frame.Rotation & 1) != 0 ? 1 / video.AspectRatio : video.AspectRatio;
     public Task Start() => execution = Task.Factory.StartNew(
         Run, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
 
@@ -57,9 +61,7 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
             bitmap.WritePixels(new Int32Rect(0, 0, frame.Width, frame.Height), pixels, frame.Width * sizeof(uint), 0);
             frameReady = false;
             rotation = frame.Rotation;
-            aspectRatio = video.AspectRatio > 0 ? video.AspectRatio : (double)frame.Width / frame.Height;
-            if (video.AspectRatio > 0 && (rotation & 1) != 0)
-                aspectRatio = 1 / aspectRatio;
+            aspectRatio = FrameAspect;
             return true;
         }
     }
@@ -249,7 +251,12 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
             frameReady = ready;
         }
         if (ready)
-            FrameAvailable?.Invoke();
+        {
+            if (Presenter is { Failed: false } renderer)
+                renderer.Submit(pixels!, frame, FrameAspect);
+            else
+                FrameAvailable?.Invoke();
+        }
         return rendered;
     }
 

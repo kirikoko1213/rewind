@@ -22,6 +22,7 @@ public partial class MainWindow : Window
     private OnlineAccount? account;
     private WriteableBitmap? bitmap;
     private int presentPending;
+    private Task rendererShutdown = Task.CompletedTask;
     private readonly string idleStatus;
 
     public MainWindow()
@@ -63,7 +64,11 @@ public partial class MainWindow : Window
             if (pack is not null)
                 cheats = BuiltinCheats.Resolve(pack, selected);
         }
-        var running = new PlayerSession(game.FilePath, enableAudio, room, link, game.Title, cheats);
+        var running = new PlayerSession(game.FilePath, enableAudio, room, link, game.Title, cheats)
+        {
+            Presenter = d3dOption.IsChecked && surface.Handle != 0
+                ? new GamePresenter(surface.Handle, rendererShutdown) : null
+        };
         session = running;
         running.FrameAvailable += OnFrameAvailable;
         RefreshUpdateButton();
@@ -71,6 +76,7 @@ public partial class MainWindow : Window
         logoutMenuItem.IsEnabled = false;
         saveMenuItem.IsEnabled = loadMenuItem.IsEnabled = false;
         ShowGameView();
+        surface.Visibility = running.Presenter is null ? Visibility.Collapsed : Visibility.Visible;
         Keyboard.Focus(this);
         try
         {
@@ -93,6 +99,12 @@ public partial class MainWindow : Window
         if (IsActive)
             padButtons = gamepads?.Poll() ?? (0, 0);
         UpdateInput();
+        var renderer = session.Presenter;
+        if (renderer is { Presented: true } && !session.IsOnline && !saveMenuItem.IsEnabled)
+            saveMenuItem.IsEnabled = loadMenuItem.IsEnabled = true;
+        renderStats.Visibility = statsOption.IsChecked ? Visibility.Visible : Visibility.Collapsed;
+        if (statsOption.IsChecked)
+            renderStats.Text = renderer?.Statistics ?? "WPF";
         if (statusText.Text != session.Status)
             statusText.Text = session.Status;
     }
@@ -114,8 +126,9 @@ public partial class MainWindow : Window
     private void PresentFrame()
     {
         Interlocked.Exchange(ref presentPending, 0);
-        if (session is not { } current)
+        if (session is not { } current || current.Presenter is { Failed: false })
             return;
+        surface.Visibility = Visibility.Collapsed;
         if (current.Present(ref bitmap, out var aspectRatio, out var rotation) && bitmap is not null)
         {
             var width = bitmap.PixelHeight * aspectRatio;
@@ -262,6 +275,13 @@ public partial class MainWindow : Window
         Interlocked.Exchange(ref presentPending, 0);
         RefreshUpdateButton();
         previous?.Dispose();
+        if (previous?.Presenter is { } renderer)
+        {
+            renderer.Stop();
+            rendererShutdown = renderer.Completion;
+        }
+        surface.Visibility = Visibility.Collapsed;
+        renderStats.Visibility = Visibility.Collapsed;
         pressed.Clear();
         padButtons = default;
         currentGamePath = null;
