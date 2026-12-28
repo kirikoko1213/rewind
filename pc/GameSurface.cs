@@ -40,6 +40,8 @@ internal sealed class GamePresenter(Task previous)
     private double aspect;
     private bool ready;
     private volatile bool stopped;
+    private readonly TaskCompletionSource firstPresent = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    public Task FirstPresent => firstPresent.Task;
     private int dropped;
     public volatile string Statistics = "D3D11";
     public volatile bool Failed;
@@ -116,10 +118,17 @@ internal sealed class GamePresenter(Task previous)
                     result = presenter_draw(presenter, data, info.Width, info.Height,
                         info.Rotation, ratio, out displayed);
                 Marshal.ThrowExceptionForHR(result);
+                firstPresent.TrySetResult();
                 if (result != 0) continue;
                 Presented = true;
                 double now = timer.Elapsed.TotalMilliseconds;
-                if (last > 0) worst = Math.Max(worst, now - last);
+                if (last == 0)
+                {
+                    start = last = now;
+                    baseline = displayed;
+                    continue;
+                }
+                worst = Math.Max(worst, now - last);
                 last = now;
                 submitted++;
                 double elapsed = now - start;
@@ -141,6 +150,7 @@ internal sealed class GamePresenter(Task previous)
         }
         finally
         {
+            firstPresent.TrySetResult();
             if (presenter != 0) presenter_close(presenter);
         }
     }

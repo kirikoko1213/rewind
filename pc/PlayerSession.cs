@@ -168,6 +168,13 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
             {
                 var second = (ushort)Volatile.Read(ref player2);
                 var count = Step(core, singleFrame++, first, second, samples, present: true, arcadeCheats);
+                // Start the local clock after the first GPU upload. Netplay never waits for video.
+                if (singleFrame == 1 && frameReady && Presenter is { } renderer)
+                {
+                    try { renderer.FirstPresent.Wait(1000, token); }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+                    now = Stopwatch.GetTimestamp();
+                }
                 audio?.Submit(samples, count);
             }
             nextFrame = now - nextFrame > 4 * frameTicks ? now + frameTicks : nextFrame + frameTicks;
