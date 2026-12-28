@@ -13,12 +13,7 @@ typedef struct {
     double aspect_ratio;
 } rewind_video_info;
 
-typedef struct {
-    uint32_t width;
-    uint32_t height;
-    uint32_t rotation;
-    uint32_t shutdown_requested;
-} rewind_frame_info;
+#include "video_bridge.h"
 
 static enum { CORE_NONE, CORE_FC, CORE_ARCADE } active_core;
 

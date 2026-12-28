@@ -9,7 +9,9 @@
 #define CHECK(expr) do { HRESULT result = (expr); if (FAILED(result)) return result; } while (0)
 #define RELEASE(obj) do { if (obj) { IUnknown_Release((IUnknown *)(obj)); (obj) = NULL; } } while (0)
 
-typedef struct {
+#include "video_bridge.h"
+
+struct Presenter {
     HWND window;
     ID3D11Device *device;
     IDXGIFactory2 *factory;
@@ -20,7 +22,7 @@ typedef struct {
     ID2D1RenderTarget *target;
     ID2D1Bitmap *source;
     UINT width, height, source_width, source_height;
-} Presenter;
+};
 
 static void release_target(Presenter *p)
 {
