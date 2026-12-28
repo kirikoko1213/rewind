@@ -25,7 +25,7 @@ public sealed class GameSurface : HwndHost
     private static extern bool DestroyWindow(nint hwnd);
 }
 
-internal sealed class GamePresenter
+internal sealed class GamePresenter(Task previous)
 {
     private const string Library = "rewind_native";
     [DllImport(Library)] private static extern int presenter_open(nint window, out nint presenter);
@@ -44,11 +44,14 @@ internal sealed class GamePresenter
     public volatile string Statistics = "D3D11";
     public volatile bool Failed;
     public volatile bool Presented;
-    public Task Completion { get; }
+    public Task Completion { get; private set; } = previous;
+    public bool Started { get; private set; }
 
-    public GamePresenter(nint window, Task previous)
+    public void Start(nint window)
     {
-        Completion = Task.Factory.StartNew(() => Run(window, previous), CancellationToken.None,
+        Started = true;
+        var prior = Completion;
+        Completion = Task.Factory.StartNew(() => Run(window, prior), CancellationToken.None,
             TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 

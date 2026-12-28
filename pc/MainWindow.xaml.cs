@@ -66,8 +66,7 @@ public partial class MainWindow : Window
         }
         var running = new PlayerSession(game.FilePath, enableAudio, room, link, game.Title, cheats)
         {
-            Presenter = d3dOption.IsChecked && surface.Handle != 0
-                ? new GamePresenter(surface.Handle, rendererShutdown) : null
+            Presenter = d3dOption.IsChecked ? new GamePresenter(rendererShutdown) : null
         };
         session = running;
         running.FrameAvailable += OnFrameAvailable;
@@ -100,6 +99,8 @@ public partial class MainWindow : Window
             padButtons = gamepads?.Poll() ?? (0, 0);
         UpdateInput();
         var renderer = session.Presenter;
+        if (renderer is { Started: false } && surface.Handle != 0)
+            renderer.Start(surface.Handle);
         if (renderer is { Presented: true } && !session.IsOnline && !saveMenuItem.IsEnabled)
             saveMenuItem.IsEnabled = loadMenuItem.IsEnabled = true;
         renderStats.Visibility = statsOption.IsChecked ? Visibility.Visible : Visibility.Collapsed;
