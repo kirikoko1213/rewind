@@ -214,6 +214,8 @@
                        LostKeyboardFocus="ResetGameInput" Visibility="Collapsed" Margin="22,14,22,0">
                 <Border Background="#05070D" BorderBrush="{StaticResource SurfaceBorderBrush}" BorderThickness="1" CornerRadius="22">
                     <Grid>
+                        <TextBlock x:Name="loadingText" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{StaticResource TextSecondaryBrush}" FontSize="15" />
                         <local:GameSurface x:Name="surface" Focusable="False" Visibility="Collapsed" />
                         <Viewbox StretchDirection="Both">
                             <Image x:Name="screen" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor" />

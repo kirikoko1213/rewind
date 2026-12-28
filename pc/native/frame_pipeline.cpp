@@ -55,7 +55,8 @@ public:
                 if (WaitForMultipleObjects(2, events, FALSE, INFINITE) != WAIT_OBJECT_0 + 1)
                     return false;
             } else {
-                SwitchToThread();
+                // If the OS rejects the timer, do not busy-spin an entire CPU.
+                if (WaitForSingleObject(stop, 1) != WAIT_TIMEOUT) return false;
             }
         }
         return false;
@@ -106,9 +107,12 @@ class Pipeline {
         UINT baseline = 0, count = 0;
         while (WaitForMultipleObjects(2, events, FALSE, INFINITE) == WAIT_OBJECT_0 + 1) {
             HRESULT hr;
+            const auto waitStart = GetTickCount64();
             do {
                 if (WaitForSingleObject(stop.value, 0) == WAIT_OBJECT_0) return S_OK;
                 hr = presenter_wait(device);
+                if (hr == S_FALSE && GetTickCount64() - waitStart >= 3000)
+                    return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
             } while (hr == S_FALSE);
             if (FAILED(hr)) return hr;
             if (!take()) continue;
