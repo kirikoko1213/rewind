@@ -3,7 +3,7 @@ package dev.gamesimulation.fc
 import android.content.Context
 import org.json.JSONObject
 
-private const val FastForwardSize = 46f
+private const val PlaybackKeySize = 46f
 
 internal enum class TouchKey(
     val label: String, val mask: Int, val heightRatio: Float = 1f, val fixedSize: Float? = null,
@@ -15,8 +15,8 @@ internal enum class TouchKey(
     AA("AA", Buttons.TURBO_A),
     Select("SELECT", Buttons.SELECT, .7f),
     Start("START", Buttons.START, .7f),
-    Rewind("倒带", 0),
-    FastForward("快进", 0, fixedSize = FastForwardSize);
+    Rewind("倒带", 0, fixedSize = PlaybackKeySize),
+    FastForward("快进", 0, fixedSize = PlaybackKeySize);
 
     val sizePartner: TouchKey?
         get() = when (this) {
@@ -57,8 +57,8 @@ internal class ControlLayout(private val keys: Map<TouchKey, KeyPlacement>) {
             TouchKey.A to KeyPlacement(88f, 82f, 60f),
             TouchKey.Select to KeyPlacement(44f, 87f, 65f),
             TouchKey.Start to KeyPlacement(56f, 87f, 65f),
-            TouchKey.Rewind to KeyPlacement(97f, 76f, 46f),
-            TouchKey.FastForward to KeyPlacement(97f, 94f, FastForwardSize),
+            TouchKey.Rewind to KeyPlacement(82.5f, 35f, PlaybackKeySize),
+            TouchKey.FastForward to KeyPlacement(14f, 47f, PlaybackKeySize),
         ))
 
         fun decode(json: String): ControlLayout {
