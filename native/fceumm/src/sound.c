@@ -1447,6 +1447,9 @@ SFORMAT FCEUSND_STATEINFO[] = {
 	{ &DMCShift, 1, "5SHF" },
 
 	{ &DMCHaveDMA, 1, "5VDM" },
+	/* A rollback must restore the prefetched byte along with its ready flag.
+	 * Otherwise the next shift loads a byte from the discarded future. */
+	{ &DMCDMABuf, 1, "5BUF" },
 	{ &DMCHaveSample, 1, "5VSP" },
 
 	{ &DMCSizeLatch, 1, "5SZL" },
