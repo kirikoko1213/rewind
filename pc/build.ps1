@@ -47,8 +47,12 @@ if ($ReleaseVersion) {
     }
 }
 
+$cppArgs = @()
+if ($Compiler -match ';cc;') {
+    $cppArgs += "-DCMAKE_CXX_COMPILER=$($Compiler -replace ';cc;', ';c++;')"
+}
 & $CMake -S (Join-Path $PSScriptRoot "native") -B $nativeBuild -G Ninja `
-    "-DCMAKE_C_COMPILER=$Compiler" "-DCMAKE_MAKE_PROGRAM=$Ninja" "-DCMAKE_BUILD_TYPE=Release"
+    "-DCMAKE_C_COMPILER=$Compiler" @cppArgs "-DCMAKE_MAKE_PROGRAM=$Ninja" "-DCMAKE_BUILD_TYPE=Release"
 if ($LASTEXITCODE -ne 0) { throw "Native configuration failed." }
 & $CMake --build $nativeBuild
 if ($LASTEXITCODE -ne 0) { throw "Native build failed." }

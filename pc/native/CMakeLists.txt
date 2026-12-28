@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(RewindNative LANGUAGES C)
+project(RewindNative LANGUAGES C CXX)
 
 set(NATIVE "${CMAKE_CURRENT_SOURCE_DIR}/../../native")
 set(CORE "${NATIVE}/fceumm/src")
@@ -23,7 +23,8 @@ list(TRANSFORM COMMON_SOURCES PREPEND "${COMMON}/")
 
 add_library(rewind_native SHARED rewind_native.c arcade_host.c "${NATIVE}/fc_host.c"
     ${CORE_DRIVERS} ${CORE_SOURCES} ${COMMON_SOURCES})
-set_target_properties(rewind_native PROPERTIES PREFIX "" C_STANDARD 11 C_STANDARD_REQUIRED YES)
+set_target_properties(rewind_native PROPERTIES PREFIX "" C_STANDARD 11 C_STANDARD_REQUIRED YES
+    CXX_STANDARD 17 CXX_STANDARD_REQUIRED YES)
 target_include_directories(rewind_native PRIVATE "${NATIVE}" "${CORE}" "${CORE}/boards"
     "${CORE}/input" "${CORE}/drivers/libretro" "${COMMON}/include")
 target_compile_definitions(rewind_native PRIVATE __LIBRETRO__ FRONTEND_SUPPORTS_RGB888
