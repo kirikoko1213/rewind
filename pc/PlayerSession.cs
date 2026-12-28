@@ -122,6 +122,7 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
         var frameTicks = Stopwatch.Frequency / video.Fps;
         var nextFrame = 0.0;
         uint singleFrame = 0;
+        var firstPresent = Presenter?.FirstPresent;
         byte[]? quickState = null;
         var token = stop.Token;
         using var frameTimer = new FrameTimer();
@@ -169,10 +170,12 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
                 var second = (ushort)Volatile.Read(ref player2);
                 var count = Step(core, singleFrame++, first, second, samples, present: true, arcadeCheats);
                 // Start the local clock after the first GPU upload. Netplay never waits for video.
-                if (singleFrame == 1 && frameReady && Presenter is { } renderer)
+                // Some arcade cores run several steps before producing a bitmap.
+                if (firstPresent is not null && frame.Width > 0 && frame.Height > 0)
                 {
-                    try { renderer.FirstPresent.Wait(1000, token); }
+                    try { firstPresent.Wait(1000, token); }
                     catch (OperationCanceledException) when (token.IsCancellationRequested) { return; }
+                    firstPresent = null;
                     now = Stopwatch.GetTimestamp();
                 }
                 audio?.Submit(samples, count);
