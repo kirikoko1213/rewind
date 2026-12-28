@@ -11,10 +11,19 @@ struct Keyboard {
     std::array<UINT, 768> actions{};
     UINT held = 0;
     UINT taps = 0;
+    UINT alt = 0;
 
-    void update(UINT scan, bool down)
+    void update(UINT scan, UINT vk, bool down)
     {
         std::lock_guard lock(gate);
+        // Raw packets arrive before WPF opens the menu. Don't turn Alt+G/S/O
+        // into a player action during that interval. Always process releases.
+        if (scan == 0x38 || scan == 0x138) {
+            const UINT side = scan == 0x38 ? 1 : 2;
+            if (down) alt |= side;
+            else alt &= ~side;
+        }
+        if (down && alt && (vk == 'G' || vk == 'S' || vk == 'O')) return;
         const UINT mask = actions[scan];
         if (down) {
             taps |= mask & ~held;
@@ -66,7 +75,7 @@ API void keyboard_configure(Keyboard *keys, const UINT *virtualKeys, const UINT 
 {
     std::lock_guard lock(keys->gate);
     keys->actions.fill(0);
-    keys->held = keys->taps = 0;
+    keys->held = keys->taps = keys->alt = 0;
     for (int i = 0; i < count; ++i) {
         const UINT scan = keyScan(virtualKeys[i]);
         if (scan) keys->actions[scanIndex(scan)] |= masks[i];
@@ -76,7 +85,7 @@ API void keyboard_configure(Keyboard *keys, const UINT *virtualKeys, const UINT 
 API void keyboard_reset(Keyboard *keys)
 {
     std::lock_guard lock(keys->gate);
-    keys->held = keys->taps = 0;
+    keys->held = keys->taps = keys->alt = 0;
 }
 
 API void keyboard_input(Keyboard *keys, HRAWINPUT message)
@@ -95,7 +104,7 @@ API void keyboard_input(Keyboard *keys, HRAWINPUT message)
     if (!scan) scan = keyScan(key.VKey);
     else if (key.Flags & RI_KEY_E0) scan |= 0xe000;
     else if (key.Flags & RI_KEY_E1) scan |= 0xe100;
-    if (scan) keys->update(scanIndex(scan), !(key.Flags & RI_KEY_BREAK));
+    if (scan) keys->update(scanIndex(scan), key.VKey, !(key.Flags & RI_KEY_BREAK));
 }
 
 API UINT keyboard_sample(Keyboard *keys)
