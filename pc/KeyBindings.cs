@@ -159,11 +159,39 @@ internal sealed class KeyBindings
 
     private sealed class StoredProfile
     {
+        public Dictionary<string, int> Gamepad { get; set; } = new();
         public Dictionary<string, string> First { get; set; } = new();
         public Dictionary<string, string> Second { get; set; } = new();
     }
 
     private readonly Dictionary<GamePlatform, Dictionary<string, Key>[]> profiles = new();
+
+    // Physical button indices follow the original SDL-to-libretro layout.
+    public static readonly string[] PadNames =
+        ["A", "X", "View", "Menu", "↑", "↓", "←", "→", "B", "Y", "LB", "RB", "LT", "RT"];
+    private readonly Dictionary<GamePlatform, int[]> padBindings = new();
+
+    public int GetPadButton(GamePlatform platform, int bit) => padBindings[platform][bit];
+
+    public void SetPadButton(GamePlatform platform, int bit, int button)
+    {
+        var map = padBindings[platform];
+        foreach (var action in Platforms.Get(platform).Actions)
+            if (map[action.Bit] == button)
+                map[action.Bit] = map[bit];
+        map[bit] = button;
+    }
+
+    public ushort MapPad(GamePlatform platform, ushort input)
+    {
+        if (input == 0) return 0;
+        var map = padBindings[platform];
+        ushort output = 0;
+        foreach (var action in Platforms.Get(platform).Actions)
+            if ((input & (1 << map[action.Bit])) != 0)
+                output |= (ushort)(1 << action.Bit);
+        return output;
+    }
 
     public GamePlatform? FixedProfile { get; set; }
 
@@ -179,6 +207,7 @@ internal sealed class KeyBindings
                 second[action.Id] = action.SecondDefault;
             }
             profiles[definition.Platform] = [first, second];
+            padBindings[definition.Platform] = Enumerable.Range(0, PadNames.Length).ToArray();
         }
     }
 
@@ -201,6 +230,10 @@ internal sealed class KeyBindings
             {
                 if (stored.Profiles.TryGetValue(Platforms.StorageKey(definition.Platform), out var storedProfile))
                 {
+                    foreach (var action in definition.Actions)
+                        if (storedProfile.Gamepad?.TryGetValue(action.Id, out var button) == true
+                            && button >= 0 && button < PadNames.Length)
+                            result.SetPadButton(definition.Platform, action.Bit, button);
                     ApplyStored(result.profiles[definition.Platform][0], definition, storedProfile.First);
                     ApplyStored(result.profiles[definition.Platform][1], definition, storedProfile.Second);
                 }
@@ -245,7 +278,12 @@ internal sealed class KeyBindings
                 first[action.Id] = GetKey(definition.Platform, 0, action).ToString();
                 second[action.Id] = GetKey(definition.Platform, 1, action).ToString();
             }
-            stored.Profiles[Platforms.StorageKey(definition.Platform)] = new StoredProfile { First = first, Second = second };
+            stored.Profiles[Platforms.StorageKey(definition.Platform)] = new StoredProfile
+            {
+                First = first,
+                Second = second,
+                Gamepad = definition.Actions.ToDictionary(a => a.Id, a => GetPadButton(definition.Platform, a.Bit))
+            };
         }
         return JsonSerializer.Serialize(stored, JsonOptions);
     }
@@ -255,6 +293,7 @@ internal sealed class KeyBindings
         var clone = new KeyBindings { FixedProfile = FixedProfile };
         foreach (var definition in Platforms.All)
         {
+            clone.padBindings[definition.Platform] = (int[])padBindings[definition.Platform].Clone();
             clone.profiles[definition.Platform][0] = new Dictionary<string, Key>(profiles[definition.Platform][0]);
             clone.profiles[definition.Platform][1] = new Dictionary<string, Key>(profiles[definition.Platform][1]);
         }
@@ -308,6 +347,7 @@ internal sealed class KeyBindings
     {
         foreach (var action in Platforms.Get(platform).Actions)
         {
+            padBindings[platform][action.Bit] = action.Bit;
             profiles[platform][0][action.Id] = action.FirstDefault;
             profiles[platform][1][action.Id] = action.SecondDefault;
         }

@@ -15,6 +15,15 @@ internal sealed unsafe partial class SdlGamepads : IDisposable
 
     private readonly (uint Id, nint Handle)[] ports = new (uint, nint)[2];
     private long nextScan;
+    public string Status { get; private set; } = "未连接手柄";
+
+    private string? DeviceLabel(int port)
+    {
+        var handle = ports[port].Handle;
+        if (handle == 0) return null;
+        var name = Marshal.PtrToStringUTF8(GetGamepadName(handle)) ?? "手柄";
+        return $"{port + 1}P  {name}";
+    }
 
     public static SdlGamepads? TryOpen()
     {
@@ -43,6 +52,12 @@ internal sealed unsafe partial class SdlGamepads : IDisposable
         if (now >= nextScan)
         {
             Scan();
+            Status = (DeviceLabel(0), DeviceLabel(1)) switch
+            {
+                (null, null) => "未连接手柄",
+                (string first, string second) => $"{first} · {second}",
+                (var first, var second) => (first ?? second)!
+            };
             nextScan = now + 500;
         }
         return (Buttons(ports[0].Handle), Buttons(ports[1].Handle));
@@ -98,6 +113,8 @@ internal sealed unsafe partial class SdlGamepads : IDisposable
         if (x > StickThreshold) result |= 1 << 7;
         if (y < -StickThreshold) result |= 1 << 4;
         if (y > StickThreshold) result |= 1 << 5;
+        if (GetGamepadAxis(handle, 4) > StickThreshold) result |= 1 << 12;
+        if (GetGamepadAxis(handle, 5) > StickThreshold) result |= 1 << 13;
         return result;
     }
 
@@ -132,6 +149,9 @@ internal sealed unsafe partial class SdlGamepads : IDisposable
 
     [LibraryImport(Library, EntryPoint = "SDL_OpenGamepad")]
     private static partial nint OpenGamepad(uint id);
+
+    [LibraryImport(Library, EntryPoint = "SDL_GetGamepadName")]
+    private static partial nint GetGamepadName(nint gamepad);
 
     [LibraryImport(Library, EntryPoint = "SDL_GamepadConnected")]
     [return: MarshalAs(UnmanagedType.I1)]

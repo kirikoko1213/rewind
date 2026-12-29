@@ -121,7 +121,12 @@ public partial class MainWindow : Window
         if (session is null)
         {
             if (gamepads != null && IsActive && homeView.IsVisible && !mainMenu.IsKeyboardFocusWithin)
-                NavigateHome(gamepads.Poll().First);
+            {
+                var input = gamepads.Poll();
+                if (padStatus.Text != gamepads.Status)
+                    padStatus.Text = gamepads.Status;
+                NavigateHome(input.First);
+            }
             else
                 previousHomeButtons = 0;
             return;
@@ -129,7 +134,8 @@ public partial class MainWindow : Window
         if (GameHasFocus)
         {
             var pads = gamepads?.Poll() ?? (0, 0);
-            session.SetInput(pads.First, pads.Second);
+            session.SetInput(keyBindings.MapPad(activeProfile, pads.First),
+                keyBindings.MapPad(activeProfile, pads.Second));
         }
         if (session.Pipeline is { } frames)
         {
@@ -176,7 +182,7 @@ public partial class MainWindow : Window
 
     private void OpenKeyBindings(object sender, RoutedEventArgs args)
     {
-        var dialog = new KeyBindingsWindow(keyBindings, activeProfile) { Owner = this };
+        var dialog = new KeyBindingsWindow(keyBindings, activeProfile, gamepads) { Owner = this };
         if (dialog.ShowDialog() == true)
         {
             keyBindings = dialog.Result;

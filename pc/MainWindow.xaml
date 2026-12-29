@@ -152,6 +152,8 @@
                     <Button x:Name="tabLibraryButton" Style="{StaticResource Nav}" Tag="&#xF0E2;" Content="游戏库" Click="ShowLibrary"/>
                     <Button x:Name="tabMyGamesButton" Style="{StaticResource Nav}" Tag="&#xE7FC;" Content="我的游戏" Click="ShowMyGames"/>
                     <Button x:Name="tabLobbyButton" Style="{StaticResource Nav}" Tag="&#xE716;" Content="联机大厅" Click="ShowLobby"/>
+                    <TextBlock x:Name="padStatus" Margin="10,16,6,0" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{StaticResource TextSecondaryBrush}" ToolTip="十字键或左摇杆移动，A 确认，B 返回当前标签。"/>
                 </StackPanel>
             </DockPanel>
         </Border>
