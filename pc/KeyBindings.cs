@@ -401,29 +401,4 @@ internal sealed class KeyBindings
         return groups[0].ContainsValue(binding) || groups[1].ContainsValue(binding)
             || groups[ShortcutGroup].ContainsValue(binding);
     }
-
-    public string Describe(GamePlatform platform, int player)
-    {
-        var definition = Platforms.Get(platform);
-        var keys = definition.Actions.ToDictionary(action => action.Id, action => GetBinding(platform, player, action.Id));
-        string direction;
-        if (keys["up"].Key == Key.Up && keys["down"].Key == Key.Down
-            && keys["left"].Key == Key.Left && keys["right"].Key == Key.Right)
-            direction = "方向键";
-        else if (keys["up"].Key == Key.W && keys["down"].Key == Key.S
-            && keys["left"].Key == Key.A && keys["right"].Key == Key.D)
-            direction = "WASD";
-        else
-            direction = $"上{keys["up"].Label} 下{keys["down"].Label} "
-                + $"左{keys["left"].Label} 右{keys["right"].Label}";
-
-        var parts = new List<string> { direction };
-        foreach (var action in definition.Actions)
-        {
-            if (action.Id is "up" or "down" or "left" or "right")
-                continue;
-            parts.Add($"{action.Label} {keys[action.Id].Label}");
-        }
-        return string.Join(" · ", parts);
-    }
 }

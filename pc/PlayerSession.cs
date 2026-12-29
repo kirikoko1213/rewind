@@ -4,7 +4,7 @@ using System.Net.Sockets;
 
 namespace Rewind.Pc;
 
-internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? room = null, GameLink? preopenedLink = null, string? title = null, IReadOnlyList<CheatWrite>? cheats = null) : IDisposable
+internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? room = null, GameLink? preopenedLink = null, IReadOnlyList<CheatWrite>? cheats = null) : IDisposable
 {
     internal enum StateCommand { Capture, Restore }
 
@@ -18,9 +18,11 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
     private int player1;
     private int player2;
     private Task? execution;
-    private volatile string status = "正在打开游戏…";
-
-    public string Status => status;
+    private string? notice;
+    private volatile string? activity;
+    public string? Activity => activity;
+    public string? TakeNotice() => Interlocked.Exchange(ref notice, null);
+    private void Notify(string text) => Interlocked.Exchange(ref notice, text);
     public bool IsOnline => room is not null;
     public Task Start() => execution = Task.Factory.StartNew(
         Run, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
@@ -40,7 +42,7 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
     private void Run()
     {
         if (room is not null)
-            status = "正在准备联机游戏文件…";
+            activity = "正在准备联机游戏文件…";
         using var ownedLink = preopenedLink;
         using var game = room is null ? null : LanGame.Prepare(path, stop.Token);
         var link = room is null ? null : ownedLink ?? Connect(room, game!);
@@ -75,34 +77,30 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
         using var interrupt = stop.Token.Register(frames.Stop);
         var samples = new short[video.AudioCapacity];
         using var audio = enableAudio ? new SdlAudio((int)Math.Round(video.SampleRate)) : null;
-        var displayTitle = string.IsNullOrWhiteSpace(title) ? Path.GetFileNameWithoutExtension(path) : title;
-        var playing = audio?.Available == true ? displayTitle : $"{displayTitle} · 音频设备不可用";
-        if (room is not null)
-            playing = $"{playing} · 联机 {room.PlayerLabel}";
-        if (activeCheats is { Count: > 0 })
-            playing = room is null
-                ? $"{playing} · 金手指 {activeCheats.Count} 项"
-                : $"{playing} · 娱乐模式 · 金手指 {activeCheats.Count} 项";
-        long noticeUntil = 0;
+        var info = new List<string>();
+        if (enableAudio && audio?.Available != true) info.Add("音频设备不可用");
+        if (room is not null) info.Add($"联机 {room.PlayerLabel}");
+        if (activeCheats is { Count: > 0 }) info.Add($"金手指 {activeCheats.Count} 项");
         RollbackSession? rollback = null;
         if (link is not null && room is not null)
         {
-            status = "正在校验双方的初始模拟状态…";
+            activity = "正在校验游戏状态…";
             rollback = new RollbackSession(core, link, room.Host,
                 (frame, first, second, sound, present) => Step(core, frame, first, second, sound, present, arcadeCheats), audio,
                 (frame, restored) =>
                 {
                     if (!restored)
                     {
-                        status = $"第 {frame} 帧 · 正在同步游戏状态…";
+                        activity = "正在同步游戏状态…";
                         return;
                     }
                     frames.RestartClock();
-                    status = $"{playing} · 游戏状态已同步";
-                    noticeUntil = Environment.TickCount64 + 2000;
+                    activity = null;
+                    Notify("游戏状态已同步");
                 });
         }
-        if (noticeUntil == 0) status = playing;
+        activity = null;
+        if (info.Count > 0) Notify(string.Join(" · ", info));
 
         uint singleFrame = 0;
         byte[]? quickState = null;
@@ -119,11 +117,6 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
             if (rollback is not null)
             {
                 rollback.Advance(first);
-                if (noticeUntil != 0 && Environment.TickCount64 >= noticeUntil)
-                {
-                    status = playing;
-                    noticeUntil = 0;
-                }
                 continue;
             }
 
@@ -135,7 +128,7 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
                 audio?.Clear();
                 frames.RestartClock();
                 skipRewindTick = false;
-                status = playing;
+                activity = (held & Shortcut.FastForward) != 0 ? "快进 ×3" : null;
             }
             previous = held;
             if ((pressed & Shortcut.Save) != 0) Request(StateCommand.Capture);
@@ -150,11 +143,11 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
                         quickState = state;
                         savedFrame = singleFrame;
                     }
-                    status = state is null ? $"{playing} · 核心无法生成即时档" : $"{playing} · 已保存临时即时档";
+                    Notify(state is null ? "存档失败" : "已存档");
                 }
                 else if (quickState is null)
                 {
-                    status = $"{playing} · 还没有临时即时档";
+                    Notify("暂无存档");
                 }
                 else if (core.RestoreState(quickState))
                 {
@@ -162,11 +155,11 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
                     singleFrame = savedFrame;
                     history!.Clear();
                     frames.RestartClock();
-                    status = $"{playing} · 已恢复临时即时档";
+                    Notify("已读档");
                 }
                 else
                 {
-                    status = $"{playing} · 无法恢复即时档";
+                    Notify("读档失败");
                 }
             }
 
@@ -183,16 +176,15 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
                     singleFrame = snapshot.Frame;
                     Step(core, singleFrame++, snapshot.First, snapshot.Second, samples, true, arcadeCheats);
                     skipRewindTick = true;
-                    status = $"{playing} · 倒带中";
+                    activity = "倒带中";
                 }
                 else
-                    status = history.Available ? $"{playing} · 已到倒带起点" : $"{playing} · 当前核心无法倒带";
+                    activity = history.Available ? "已到倒带起点" : "当前核心无法倒带";
                 continue;
             }
 
             var second = (ushort)(Volatile.Read(ref player2) | (ushort)(keys >> 16));
             bool fast = (held & Shortcut.FastForward) != 0;
-            if (fast && (pressed & Shortcut.FastForward) != 0) status = $"{playing} · 快进 ×3";
             for (int remaining = fast ? 3 : 1; remaining > 0; remaining--)
             {
                 if (singleFrame % 4 == 0) history!.Record(singleFrame, first, second);
@@ -245,7 +237,7 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
 
     private LanLink ConnectLan(LanRoom room)
     {
-        status = room.Host ? $"等待 2P 加入 · {room.Endpoint}" : $"正在连接 · {room.Endpoint}";
+        activity = room.Host ? $"等待 2P 加入 · {room.Endpoint}" : $"正在连接 · {room.Endpoint}";
         try
         {
             return LanLink.Open(room, stop.Token);

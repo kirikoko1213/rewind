@@ -59,9 +59,8 @@ public partial class MainWindow
         loginView.Visibility = Visibility.Visible;
         homeView.Visibility = Visibility.Collapsed;
         gameView.Visibility = Visibility.Collapsed;
-        statusBar.Visibility = Visibility.Collapsed;
+        ClearStatus();
         mainMenu.Visibility = Visibility.Collapsed;
-        controlsText.Visibility = Visibility.Collapsed;
         loginError.Text = message ?? "";
         loginPassword.Clear();
         loginConfirm.Clear();
@@ -148,9 +147,8 @@ public partial class MainWindow
         loginView.Visibility = Visibility.Collapsed;
         homeView.Visibility = Visibility.Visible;
         gameView.Visibility = Visibility.Collapsed;
-        statusBar.Visibility = Visibility.Visible;
+        ClearStatus();
         mainMenu.Visibility = Visibility.Visible;
-        controlsText.Visibility = Visibility.Collapsed;
         accountText.Text = current.Username;
         accountText.ToolTip = $"{current.Username} · {current.Server.Host}";
         catalog = [];
@@ -163,7 +161,6 @@ public partial class MainWindow
         lobbyError = null;
         downloadingId = null;
         pendingLobby = null;
-        statusText.Text = $"已登录：{current.Username}";
         SelectTab(HomeTab.Library);
         RefreshMyGamesView();
         StartLobbyTimer();
@@ -184,9 +181,8 @@ public partial class MainWindow
         loginView.Visibility = Visibility.Collapsed;
         homeView.Visibility = Visibility.Visible;
         gameView.Visibility = Visibility.Collapsed;
-        statusBar.Visibility = Visibility.Visible;
+        ClearStatus();
         mainMenu.Visibility = Visibility.Visible;
-        controlsText.Visibility = Visibility.Collapsed;
         RefreshMyGamesView();
         PreferAvailableLocalCategory();
         SelectTab(HomeTab.MyGames);
@@ -199,9 +195,8 @@ public partial class MainWindow
         loginView.Visibility = Visibility.Collapsed;
         homeView.Visibility = Visibility.Collapsed;
         gameView.Visibility = Visibility.Visible;
-        statusBar.Visibility = Visibility.Visible;
+        ClearStatus();
         mainMenu.Visibility = Visibility.Visible;
-        controlsText.Visibility = Visibility.Visible;
         UpdateHomeMenuState();
     }
 
@@ -332,7 +327,7 @@ public partial class MainWindow
             return;
         if (session is not null)
         {
-            statusText.Text = "请先退出游戏再退出登录。";
+            ShowStatus("请先退出游戏再退出登录。");
             return;
         }
         CancelLobbyConnection();
@@ -401,7 +396,6 @@ public partial class MainWindow
             catalog = games;
             catalogLoaded = true;
             downloadError = null;
-            statusText.Text = $"游戏库已刷新 · 共 {games.Count} 款";
         }
         catch (Exception error) when (IsCloudError(error))
         {
@@ -411,7 +405,7 @@ public partial class MainWindow
             {
                 catalogError = error is OperationCanceledException ? "请求超时，请重试。" : error.Message;
                 if (showError)
-                    statusText.Text = catalogError;
+                    ShowStatus(catalogError);
             }
         }
         finally
@@ -432,7 +426,7 @@ public partial class MainWindow
             return;
         downloadingId = entry.Id;
         downloadError = null;
-        statusText.Text = $"正在下载「{entry.Title}」…";
+        ShowStatus($"正在下载「{entry.Title}」…");
         RebuildLibrary();
         using var download = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         download.CancelAfter(TimeSpan.FromMinutes(entry.IsArcade ? 10 : 2));
@@ -447,7 +441,7 @@ public partial class MainWindow
                 if (windowClosed || account != current)
                     return;
                 downloadError = null;
-                statusText.Text = $"已下载「{entry.Title}」到「我的游戏」";
+                ShowStatus("下载完成");
                 RefreshMyGamesView();
             });
         }
@@ -467,7 +461,7 @@ public partial class MainWindow
                 if (windowClosed || account != current)
                     return;
                 downloadError = message;
-                statusText.Text = message;
+                ShowStatus(message);
             });
         }
         finally
@@ -627,7 +621,7 @@ public partial class MainWindow
         if (games.Count == 0)
         {
             myShelf.ClearRows();
-            AddNotice(myGamesList, "这里还没有游戏。请先到「游戏库」下载。");
+            AddNotice(myGamesList, "暂无已下载游戏");
             return;
         }
         var versions = catalog.ToDictionary(g => g.Id, g => g.CoverSha256);
@@ -662,7 +656,7 @@ public partial class MainWindow
             {
                 if (!remoteCheats.TryGetValue(game.Id, out var cached) || cached.Revision != entry.CheatRevision)
                 {
-                    statusText.Text = $"正在读取「{game.Title}」的金手指…";
+                    ShowStatus($"正在读取「{game.Title}」的金手指…");
                     try
                     {
                         var remote = await current.DownloadCheats(entry, lifetime.Token);
@@ -676,7 +670,7 @@ public partial class MainWindow
                         if (HandleCloudError(error))
                             return;
                         if (!windowClosed && account == current && session is null)
-                            statusText.Text = error is OperationCanceledException ? "读取金手指超时，请重试。" : $"读取金手指失败：{error.Message}";
+                            ShowStatus(error is OperationCanceledException ? "读取金手指超时，请重试。" : $"读取金手指失败：{error.Message}");
                         if (builtin is null)
                             return;
                         remoteCheats.Remove(game.Id);
@@ -691,7 +685,7 @@ public partial class MainWindow
         pack ??= builtin;
         if (pack is null)
         {
-            statusText.Text = $"「{game.Title}」暂未找到对应的金手指";
+            ShowStatus($"「{game.Title}」暂未找到对应的金手指");
             return;
         }
         cheatSelections.TryGetValue(game.Id, out var selected);
@@ -701,12 +695,12 @@ public partial class MainWindow
         if (dialog.Result.Count == 0)
         {
             cheatSelections.Remove(game.Id);
-            statusText.Text = $"「{game.Title}」金手指已全部关闭";
+            ShowStatus($"「{game.Title}」金手指已全部关闭");
         }
         else
         {
             cheatSelections[game.Id] = dialog.Result.ToDictionary(item => item.Key, item => item.Value);
-            statusText.Text = $"「{game.Title}」已启用 {dialog.Result.Count} 项金手指，单机或由你创建联机房间时生效";
+            ShowStatus($"「{game.Title}」已启用 {dialog.Result.Count} 项金手指");
         }
     }
 
@@ -748,13 +742,13 @@ public partial class MainWindow
         try
         {
             gameStore.Delete(game.Id);
-            statusText.Text = $"已删除「{game.Title}」";
+            ShowStatus($"已删除「{game.Title}」");
             RefreshMyGamesView();
             RebuildLibrary();
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
         {
-            statusText.Text = error.Message;
+            ShowStatus(error.Message);
         }
     }
 
@@ -789,7 +783,7 @@ public partial class MainWindow
             {
                 lobbyError = error is OperationCanceledException ? "请求超时，请重试。" : error.Message;
                 if (showError)
-                    statusText.Text = lobbyError;
+                    ShowStatus(lobbyError);
             }
         }
         finally
@@ -830,9 +824,8 @@ public partial class MainWindow
             {
                 lobbyCurrentText.Text = pending.RoomId is null
                     ? $"正在创建房间：{pending.Game.Title}…"
-                    : $"房间已创建：{pending.Game.Title}" +
-                      (pending.CheatSummary.Length > 0 ? $"\n娱乐模式金手指：{pending.CheatSummary}" : "\n原版模式（无金手指）") +
-                      "\n等待其他玩家在联机大厅加入…";
+                    : $"{pending.Game.Title} · 等待玩家加入…" +
+                      (pending.CheatSummary.Length > 0 ? $"\n金手指：{pending.CheatSummary}" : "");
             }
             else
             {
@@ -850,7 +843,7 @@ public partial class MainWindow
         roomShelf.ClearRows();
         if (lobbyRooms.Count == 0)
         {
-            AddNotice(lobbyList, "当前没有等待加入的房间。可以在「我的游戏」里启动游戏并选择联机来创建房间。");
+            AddNotice(lobbyList, "暂无房间");
             return;
         }
         var rooms = lobbyRooms;
@@ -876,7 +869,7 @@ public partial class MainWindow
                 {
                     ShowLibrary(this, new RoutedEventArgs());
                     librarySearchBox.Text = room.GameTitle;
-                    statusText.Text = $"请先在游戏库获取「{room.GameTitle}」并下载到「我的游戏」。";
+                    ShowStatus($"请先在游戏库获取「{room.GameTitle}」并下载到「我的游戏」。");
                 };
             }
             else
@@ -898,7 +891,7 @@ public partial class MainWindow
         var shared = SelectedCheatPlan(game);
         if (shared is { Writes.Length: > SharedCheatProtocol.MaxWrites })
         {
-            statusText.Text = "启用的金手指过多，无法创建联机房间，请减少效果后重试。";
+            ShowStatus("启用的金手指过多，无法创建联机房间，请减少效果后重试。");
             return;
         }
         var cheatSummary = shared?.Summary ?? "";
@@ -909,7 +902,6 @@ public partial class MainWindow
         SelectTab(HomeTab.Lobby);
         RebuildLobby();
         UpdateHomeMenuState();
-        statusText.Text = cheatSummary.Length > 0 ? $"正在创建娱乐模式房间：{game.Title}（{cheatSummary}）…" : $"正在创建原版模式房间：{game.Title}…";
         var room = new RelayRoom(true, current, null, game.Id, game.Title, cheatSummary, shared?.Writes);
         _ = Task.Run(() => OpenLobbySocket(room, game, cts, true, null));
     }
@@ -920,7 +912,7 @@ public partial class MainWindow
             return;
         if (gameStore?.Find(roomInfo.GameId) is not { } local)
         {
-            statusText.Text = $"请先在游戏库获取「{roomInfo.GameTitle}」并下载到「我的游戏」。";
+            ShowStatus($"请先在游戏库获取「{roomInfo.GameTitle}」并下载到「我的游戏」。");
             return;
         }
         CancelLobbyConnection();
@@ -930,9 +922,6 @@ public partial class MainWindow
         SelectTab(HomeTab.Lobby);
         RebuildLobby();
         UpdateHomeMenuState();
-        statusText.Text = roomInfo.CheatSummary.Length > 0
-            ? $"正在加入 {roomInfo.Host} 的娱乐模式房间：{roomInfo.GameTitle}（{roomInfo.CheatSummary}）…"
-            : $"正在加入 {roomInfo.Host} 的原版模式房间：{roomInfo.GameTitle}…";
         var room = new RelayRoom(false, current, roomInfo.Id, roomInfo.GameId, roomInfo.GameTitle, roomInfo.CheatSummary);
         _ = Task.Run(() => OpenLobbySocket(room, local, cts, false, roomInfo.Host));
     }
@@ -952,9 +941,7 @@ public partial class MainWindow
                     if (pendingLobby is { } pending)
                         pendingLobby = pending with { RoomId = code };
                     RebuildLobby();
-                    statusText.Text = (room.CheatSummary.Length > 0
-                        ? $"娱乐模式房间已创建：{game.Title}（{room.CheatSummary}），"
-                        : $"原版模式房间已创建：{game.Title}，") + "等待其他玩家加入…";
+                    if (activeTab != HomeTab.Lobby) ShowStatus("等待玩家加入…");
                     _ = RefreshLobbyAsync(showError: false);
                 });
             }, token);
@@ -999,9 +986,9 @@ public partial class MainWindow
                     HandleCloudAuthExpired(auth.Message);
                     return;
                 }
-                statusText.Text = error is IOException or InvalidDataException
+                ShowStatus(error is IOException or InvalidDataException
                     ? error.Message
-                    : "联机房间连接失败，请重试。";
+                    : "联机房间连接失败，请重试。");
                 _ = RefreshLobbyAsync(showError: false);
             });
         }
@@ -1018,7 +1005,7 @@ public partial class MainWindow
         CancelLobbyConnection();
         RebuildLobby();
         UpdateHomeMenuState();
-        statusText.Text = "已取消联机房间。";
+        ShowStatus("已取消联机房间。");
         _ = RefreshLobbyAsync(showError: false);
     }
 

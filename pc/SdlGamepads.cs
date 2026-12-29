@@ -15,6 +15,7 @@ internal sealed unsafe partial class SdlGamepads : IDisposable
 
     private readonly (uint Id, nint Handle)[] ports = new (uint, nint)[2];
     private long nextScan;
+    public bool Connected => ports[0].Handle != 0 || ports[1].Handle != 0;
     public string Status { get; private set; } = "未连接手柄";
 
     private string? DeviceLabel(int port)

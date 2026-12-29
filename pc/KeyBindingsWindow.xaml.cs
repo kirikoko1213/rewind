@@ -6,9 +6,6 @@ namespace Rewind.Pc;
 
 public partial class KeyBindingsWindow : Window
 {
-    private const string DefaultHint =
-        "点击键位后按键盘或手柄键，Esc 取消。快捷键仅限单机，同组重复按键自动互换。";
-
     private sealed record CaptureTarget(GamePlatform Platform, int Player, BindingAction Action, Button Button);
 
     private readonly KeyBindings working;
@@ -39,7 +36,6 @@ public partial class KeyBindingsWindow : Window
         if (!IsActive) return;
         var input = gamepads?.Poll() ?? (0, 0);
         var status = gamepads?.Status ?? "手柄服务不可用，请检查 SDL3.dll";
-        if (deviceText.Text != status) deviceText.Text = status;
         if (capture is not null)
         {
             uint held = Pack(input);
@@ -51,11 +47,13 @@ public partial class KeyBindingsWindow : Window
                 CompleteCapture(InputBinding.Gamepad(bit / 16, bit % 16));
             }
         }
-        if (lastInput == input) return;
+        if (input == (0, 0))
+        {
+            if (deviceText.Text != status) deviceText.Text = status;
+        }
+        else if (lastInput != input)
+            deviceText.Text = $"手柄1  {DescribePad(input.First)}     手柄2  {DescribePad(input.Second)}";
         lastInput = input;
-        padTest.Text = input == (0, 0)
-            ? "按手柄键测试。左摇杆与十字键共用方向。"
-            : $"手柄1  {DescribePad(input.First)}     手柄2  {DescribePad(input.Second)}";
     }
 
     private static uint Pack((ushort First, ushort Second) input) =>
@@ -160,9 +158,7 @@ public partial class KeyBindingsWindow : Window
         CancelCapture();
         heldAtCapture = Pack(gamepads?.Poll() ?? (0, 0));
         capture = new CaptureTarget(platform, player, action, button);
-        button.Content = "按下新键…";
-        var group = player == KeyBindings.ShortcutGroup ? "快捷键" : $"{player + 1}P";
-        hintText.Text = $"正在设置 {Platforms.Get(platform).Name} · {group} · {action.Label}，请按键盘或手柄键（Esc 取消）";
+        button.Content = "按下新键，Esc 取消";
     }
 
     private void CancelCapture()
@@ -172,7 +168,7 @@ public partial class KeyBindingsWindow : Window
         var target = capture;
         capture = null;
         target.Button.Content = working.GetBinding(target.Platform, target.Player, target.Action.Id).Label;
-        hintText.Text = DefaultHint;
+        hintText.Text = "";
     }
 
     private void OnPreviewKeyDown(object sender, KeyEventArgs args)
@@ -209,7 +205,7 @@ public partial class KeyBindingsWindow : Window
         }
         capture = null;
         RefreshButtons();
-        hintText.Text = "已设置。可以继续点击其他按键修改，完成后点「确定」。";
+        hintText.Text = "";
     }
 
     private void ResetProfile(object sender, RoutedEventArgs args)
@@ -219,7 +215,6 @@ public partial class KeyBindingsWindow : Window
         CancelCapture();
         working.ResetProfile(definition.Platform);
         RefreshButtons();
-        hintText.Text = $"已恢复 {definition.Name} 的默认键位，点「确定」保存。";
     }
 
     private void Confirm(object sender, RoutedEventArgs args)

@@ -17,21 +17,51 @@ public partial class MainWindow : Window
     private KeyBindings keyBindings;
     private GamePlatform activeProfile;
     private string? currentGamePath;
-    private string? localPlayerLabel;
     private PlayerSession? session;
     private OnlineAccount? account;
     private WriteableBitmap? bitmap;
     private Task rendererShutdown = Task.CompletedTask;
-    private readonly string idleStatus;
+    private readonly System.Windows.Threading.DispatcherTimer statusTimer = new()
+    {
+        Interval = TimeSpan.FromSeconds(2)
+    };
+    private string? updateProgress;
+
+    private void ShowStatus(string message)
+    {
+        if (windowClosed) return;
+        statusTimer.Stop();
+        SetStatus(message);
+        statusTimer.Start();
+    }
+
+    private void ClearStatus()
+    {
+        statusTimer.Stop();
+        RefreshActivity();
+    }
+
+    private void RefreshActivity()
+    {
+        if (!statusTimer.IsEnabled)
+            SetStatus(updateProgress ?? session?.Activity ?? "");
+    }
+
+    private void SetStatus(string message)
+    {
+        if (statusBar.Text == message) return;
+        statusBar.Text = message;
+        statusBar.Visibility = message.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+    }
 
     public MainWindow()
     {
         InitializeComponent();
-        idleStatus = statusText.Text;
+        statusTimer.Tick += (_, _) => ClearStatus();
         keyBindings = KeyBindings.Load();
         activeProfile = keyBindings.ResolveProfile(null);
         RefreshProfileMenu();
-        RefreshControlsText();
+        RefreshShortcutLabels();
         BuildAccentMenu();
         RestoreWindowSettings();
         enableAudio = SdlAudio.TryInitialize();
@@ -57,7 +87,6 @@ public partial class MainWindow : Window
         CloseGame();
         gameStore?.MarkPlayed(game.Id);
         currentGamePath = game.FilePath;
-        localPlayerLabel = room?.PlayerLabel;
         ApplyProfile();
         IReadOnlyList<CheatWrite>? cheats = null;
         if (room is null && cheatSelections.TryGetValue(game.Id, out var selected))
@@ -66,7 +95,7 @@ public partial class MainWindow : Window
             if (pack is not null)
                 cheats = BuiltinCheats.Resolve(pack, selected);
         }
-        var running = new PlayerSession(game.FilePath, enableAudio, room, link, game.Title, cheats)
+        var running = new PlayerSession(game.FilePath, enableAudio, room, link, cheats)
         {
             UseD3d = d3dOption.IsChecked
         };
@@ -92,7 +121,7 @@ public partial class MainWindow : Window
             if (session == running)
             {
                 CloseGame();
-                statusText.Text = error.Message;
+                ShowStatus(error.Message);
             }
         }
     }
@@ -124,7 +153,10 @@ public partial class MainWindow : Window
             {
                 var input = gamepads.Poll();
                 if (padStatus.Text != gamepads.Status)
+                {
                     padStatus.Text = gamepads.Status;
+                    padStatus.Visibility = gamepads.Connected ? Visibility.Visible : Visibility.Collapsed;
+                }
                 NavigateHome(input.First);
             }
             else
@@ -150,8 +182,10 @@ public partial class MainWindow : Window
             if (statsOption.IsChecked)
                 renderStats.Text = frames.Description;
         }
-        if (statusText.Text != session.Status)
-            statusText.Text = session.Status;
+        if (session.TakeNotice() is { } notice)
+            ShowStatus(notice);
+        else
+            RefreshActivity();
     }
 
     private void PresentFrame(FramePipeline frames)
@@ -220,7 +254,7 @@ public partial class MainWindow : Window
             string.Equals(game.FilePath, currentGamePath, StringComparison.OrdinalIgnoreCase))?.Machine;
         activeProfile = keyBindings.ResolveProfile(currentGamePath, localPlatform);
         session?.Keys?.Configure(keyBindings, activeProfile);
-        RefreshControlsText();
+        RefreshShortcutLabels();
     }
 
     private void RefreshProfileMenu()
@@ -232,17 +266,10 @@ public partial class MainWindow : Window
         profileNeoGeoItem.IsChecked = keyBindings.FixedProfile == GamePlatform.NeoGeo;
     }
 
-    private void RefreshControlsText()
+    private void RefreshShortcutLabels()
     {
-        var profileName = Platforms.Get(activeProfile).Name;
         saveMenuItem.InputGestureText = keyBindings.GetBinding(activeProfile, KeyBindings.ShortcutGroup, "save").Label;
         loadMenuItem.InputGestureText = keyBindings.GetBinding(activeProfile, KeyBindings.ShortcutGroup, "load").Label;
-        if (localPlayerLabel is not null)
-            controlsText.Text = $"当前键位：{profileName}    本机 {localPlayerLabel}  {keyBindings.Describe(activeProfile, 0)}";
-        else
-            controlsText.Text = $"当前键位：{profileName}\n"
-                + $"1P  {keyBindings.Describe(activeProfile, 0)}\n"
-                + $"2P  {keyBindings.Describe(activeProfile, 1)}";
     }
 
     private bool GameHasFocus => IsActive && gameView.IsKeyboardFocusWithin;
@@ -295,7 +322,6 @@ public partial class MainWindow : Window
         if (session is null)
             return;
         CloseGame();
-        statusText.Text = idleStatus;
     }
 
     private void CloseGame()
@@ -312,7 +338,6 @@ public partial class MainWindow : Window
         surface.Visibility = Visibility.Collapsed;
         renderStats.Visibility = Visibility.Collapsed;
         currentGamePath = null;
-        localPlayerLabel = null;
         bitmap = null;
         screen.Source = null;
         stopMenuItem.IsEnabled = false;
@@ -336,8 +361,7 @@ public partial class MainWindow : Window
         lifetime.Cancel();
         CancelLobbyConnection();
         StopLobbyTimer();
-        updateToastTimer?.Stop();
-        updateToastTimer = null;
+        statusTimer.Stop();
         updateCancellation.Cancel();
         updateCancellation.Dispose();
         CloseGame();

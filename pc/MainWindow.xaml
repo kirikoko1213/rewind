@@ -152,7 +152,7 @@
                     <Button x:Name="tabLibraryButton" Style="{StaticResource Nav}" Tag="&#xF0E2;" Content="游戏库" Click="ShowLibrary"/>
                     <Button x:Name="tabMyGamesButton" Style="{StaticResource Nav}" Tag="&#xE7FC;" Content="我的游戏" Click="ShowMyGames"/>
                     <Button x:Name="tabLobbyButton" Style="{StaticResource Nav}" Tag="&#xE716;" Content="联机大厅" Click="ShowLobby"/>
-                    <TextBlock x:Name="padStatus" Margin="10,16,6,0" FontSize="12" TextWrapping="Wrap"
+                    <TextBlock x:Name="padStatus" Visibility="Collapsed" Margin="10,16,6,0" FontSize="12" TextWrapping="Wrap"
                                Foreground="{StaticResource TextSecondaryBrush}" ToolTip="十字键或左摇杆移动，A 确认，B 返回当前标签。"/>
                 </StackPanel>
             </DockPanel>
@@ -227,29 +227,11 @@
                 <Button Style="{StaticResource Caption}" Content="&#xE922;" Click="ToggleWindow" ToolTip="最大化 / 还原"/>
                 <Button Style="{StaticResource Caption}" Content="&#xE8BB;" Click="CloseWindow" ToolTip="关闭"/>
             </StackPanel>
-            <Border x:Name="statusBar" DockPanel.Dock="Bottom" Margin="24,4,24,12" Background="Transparent"
-                    BorderThickness="0" Padding="0">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <TextBlock x:Name="renderStats" Grid.Row="2" Grid.ColumnSpan="2" Visibility="Collapsed"
-                               FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
-                    <TextBlock x:Name="updateText" Grid.Row="0" Grid.Column="0" Margin="0,0,14,0"
-                               Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" TextTrimming="CharacterEllipsis"
-                               VerticalAlignment="Center" />
-                    <TextBlock x:Name="statusText" Grid.Column="1" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"
-                               Text="就绪" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="controlsText" Grid.Row="1" Grid.ColumnSpan="2" Margin="3,6,0,0"
-                               FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" />
-                </Grid>
-            </Border>
+            <TextBlock x:Name="renderStats" DockPanel.Dock="Bottom" Margin="24,4,24,10"
+                       FontSize="11.5" Visibility="Collapsed" Foreground="{StaticResource TextSecondaryBrush}" />
+            <TextBlock x:Name="statusBar" DockPanel.Dock="Bottom" Margin="24,6,24,10"
+                       FontSize="12" Visibility="Collapsed" Foreground="{StaticResource TextSecondaryBrush}"
+                       TextWrapping="Wrap" TextAlignment="Center" />
             <Grid>
                 <ScrollViewer x:Name="loginView" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" VerticalContentAlignment="Center">
                     <Border Width="450" Padding="36,26,36,24" Margin="0,12" Background="{StaticResource SurfaceGradientBrush}"
@@ -360,16 +342,6 @@
                         </Grid>
                     </Border>
                 </DockPanel>
-                <Border x:Name="updateToast" Panel.ZIndex="20" HorizontalAlignment="Center" VerticalAlignment="Bottom"
-                        Margin="0,0,0,28" MaxWidth="560" Padding="20,12" CornerRadius="16"
-                        Background="{StaticResource ElevatedSurfaceBrush}" BorderBrush="{StaticResource AccentSoftBrush}"
-                        BorderThickness="1" Visibility="Collapsed" IsHitTestVisible="False">
-                    <Border.Effect>
-                        <DropShadowEffect BlurRadius="24" ShadowDepth="8" Opacity="0.4" Color="#000000" />
-                    </Border.Effect>
-                    <TextBlock x:Name="updateToastText" FontSize="13" Foreground="{StaticResource TextPrimaryBrush}"
-                               TextWrapping="Wrap" TextAlignment="Center" />
-                </Border>
             </Grid>
         </DockPanel>
     </Grid>
