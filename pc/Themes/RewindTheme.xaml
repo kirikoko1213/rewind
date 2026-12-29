@@ -373,12 +373,11 @@
                             <Setter TargetName="CheckBox" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="IsChecked" Value="True">
-                            <Setter TargetName="Root" Property="Background" Value="{StaticResource AccentSoftBrush}" />
                             <Setter TargetName="CheckBox" Property="Background" Value="{StaticResource AccentBrush}" />
                             <Setter TargetName="CheckBox" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
                             <Setter TargetName="CheckMark" Property="Visibility" Value="Visible" />
                         </Trigger>
-                        <Trigger Property="IsHighlighted" Value="True">
+                        <Trigger SourceName="Root" Property="IsMouseOver" Value="True">
                             <Setter TargetName="Root" Property="Background" Value="#E9F1FE" />
                         </Trigger>
                         <Trigger Property="IsEnabled" Value="False">
