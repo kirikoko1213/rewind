@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Input;
 using Velopack;
 
 namespace Rewind.Pc;
@@ -25,6 +26,18 @@ public partial class App : Application
     // The refinec files expose Regular, Medium and Semibold as 400, 700 and 900 in WPF.
     public static FontWeight TitleWeight { get; } =
         File.Exists(Path.Combine(FontDirectory, "PingFangSC-Semibold.ttf")) ? FontWeights.Black : FontWeights.SemiBold;
+
+    public App()
+    {
+        BindWindowCommand(SystemCommands.CloseWindowCommand, SystemCommands.CloseWindow);
+        BindWindowCommand(SystemCommands.MinimizeWindowCommand, SystemCommands.MinimizeWindow);
+        BindWindowCommand(SystemCommands.MaximizeWindowCommand, SystemCommands.MaximizeWindow);
+        BindWindowCommand(SystemCommands.RestoreWindowCommand, SystemCommands.RestoreWindow);
+    }
+
+    private static void BindWindowCommand(RoutedCommand command, Action<Window> execute) =>
+        CommandManager.RegisterClassCommandBinding(typeof(Window),
+            new CommandBinding(command, (sender, _) => execute((Window)sender)));
 
     [STAThread]
     private static void Main()

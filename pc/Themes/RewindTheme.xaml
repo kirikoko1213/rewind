@@ -74,6 +74,57 @@
         </Setter>
     </Style>
 
+    <Style x:Key="DialogCaptionButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+        <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+        <Setter Property="FontSize" Value="12"/>
+        <Setter Property="Background" Value="Transparent"/>
+        <Setter Property="BorderThickness" Value="0"/>
+        <Setter Property="MinHeight" Value="28"/>
+        <Setter Property="Width" Value="34"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Focusable" Value="False"/>
+    </Style>
+    <Style x:Key="DialogWindowStyle" TargetType="Window">
+        <Setter Property="WindowChrome.WindowChrome">
+            <Setter.Value>
+                <WindowChrome CaptionHeight="32" ResizeBorderThickness="5" GlassFrameThickness="0"
+                              CornerRadius="14" UseAeroCaptionButtons="False"/>
+            </Setter.Value>
+        </Setter>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Window">
+                    <DockPanel Background="{TemplateBinding Background}">
+                        <DockPanel DockPanel.Dock="Top" Height="38" Margin="18,0,8,0">
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center"
+                                        WindowChrome.IsHitTestVisibleInChrome="True">
+                                <Button x:Name="minimize" Style="{StaticResource DialogCaptionButton}" Content="&#xE921;"
+                                        Command="{x:Static SystemCommands.MinimizeWindowCommand}" ToolTip="最小化"/>
+                                <Button x:Name="maximize" Style="{StaticResource DialogCaptionButton}" Content="&#xE922;"
+                                        Command="{x:Static SystemCommands.MaximizeWindowCommand}" ToolTip="最大化"/>
+                                <Button Style="{StaticResource DialogCaptionButton}" Content="&#xE8BB;"
+                                        Command="{x:Static SystemCommands.CloseWindowCommand}" ToolTip="关闭"/>
+                            </StackPanel>
+                            <TextBlock Text="{TemplateBinding Title}" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                        </DockPanel>
+                        <AdornerDecorator><ContentPresenter/></AdornerDecorator>
+                    </DockPanel>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="ResizeMode" Value="NoResize">
+                            <Setter TargetName="minimize" Property="Visibility" Value="Collapsed"/>
+                            <Setter TargetName="maximize" Property="Visibility" Value="Collapsed"/>
+                        </Trigger>
+                        <Trigger Property="WindowState" Value="Maximized">
+                            <Setter TargetName="maximize" Property="Command" Value="{x:Static SystemCommands.RestoreWindowCommand}"/>
+                            <Setter TargetName="maximize" Property="Content" Value="&#xE923;"/>
+                            <Setter TargetName="maximize" Property="ToolTip" Value="还原"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="PrimaryButtonStyle" TargetType="{x:Type Button}" BasedOn="{StaticResource {x:Type Button}}">
         <Setter Property="Background" Value="{StaticResource AccentBrush}" />
         <Setter Property="BorderBrush" Value="{StaticResource AccentBrush}" />
@@ -108,7 +159,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type TextBox}">
                     <Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="11" SnapsToDevicePixels="True">
+                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" SnapsToDevicePixels="True">
                         <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"
                                       Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
                     </Border>
@@ -141,7 +192,7 @@
             <Setter.Value>
                 <ControlTemplate TargetType="{x:Type PasswordBox}">
                     <Border x:Name="Chrome" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="11" SnapsToDevicePixels="True">
+                            BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="10" SnapsToDevicePixels="True">
                         <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center"
                                       Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden" />
                     </Border>

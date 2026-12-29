@@ -1,6 +1,7 @@
 <Window x:Class="Rewind.Pc.KeyBindingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Style="{StaticResource DialogWindowStyle}"
         Title="自定义键位" Width="780" Height="640" MinWidth="660" MinHeight="480"
         Background="{StaticResource WindowBackgroundBrush}" Foreground="{StaticResource TextPrimaryBrush}"
         FontFamily="{StaticResource AppFontFamily}" WindowStartupLocation="CenterOwner"
