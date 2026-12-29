@@ -10,15 +10,19 @@
         <StackPanel DockPanel.Dock="Top">
             <DockPanel Margin="2,0,0,12">
                 <TextBlock Text="机型配置" VerticalAlignment="Center" Margin="0,0,12,0" FontWeight="SemiBold" />
+                <ComboBox x:Name="sectionBox" DockPanel.Dock="Right" Width="175" SelectedIndex="0" SelectionChanged="OnProfileChanged">
+                    <ComboBoxItem Content="玩家键位" />
+                    <ComboBoxItem Content="快捷键" />
+                </ComboBox>
                 <ComboBox x:Name="profileBox" Width="280" HorizontalAlignment="Left" SelectionChanged="OnProfileChanged" />
             </DockPanel>
             <TextBlock x:Name="deviceText" Margin="2,0,2,4" TextWrapping="Wrap" />
             <TextBlock x:Name="padTest" Margin="2,0,2,8" TextWrapping="Wrap" FontWeight="SemiBold" />
             <TextBlock x:Name="hintText" Margin="2,0,2,14" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap"
-                       Text="点击键位后，按键盘或手柄上的一个键替换原绑定。Esc 取消，同一玩家重复键位自动互换。F5、F8 为存档和恢复保留。" />
+                       Text="点击键位后按键盘或手柄键，Esc 取消。快捷键仅限单机，同组重复按键自动互换。" />
         </StackPanel>
         <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,16,0,0">
-            <Button Content="恢复默认" Click="ResetProfile" Margin="0,0,10,0" />
+            <Button Content="重置本机型全部键位" Click="ResetProfile" Margin="0,0,10,0" />
             <Button Content="取消" IsCancel="True" Margin="0,0,10,0" />
             <Button Content="确定" IsDefault="True" Click="Confirm" Style="{StaticResource PrimaryButtonStyle}" />
         </StackPanel>

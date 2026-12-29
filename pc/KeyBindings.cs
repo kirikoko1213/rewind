@@ -121,6 +121,7 @@ internal static class KeyNames
         Key.RightAlt => "右 Alt",
         Key.Space => "空格",
         Key.Enter => "Enter",
+        Key.None => "未绑定",
         Key.Back => "Backspace",
         Key.Escape => "Esc",
         Key.OemComma => ",",
@@ -149,8 +150,28 @@ internal readonly record struct InputBinding(Key Key, int Pad = -1, int Button =
     public override string ToString() => Pad < 0 ? Key.ToString() : $"Pad{Pad + 1}:{Button}";
 }
 
+[Flags]
+internal enum Shortcut : ushort
+{
+    Save = 1 << 12, Load = 1 << 13, FastForward = 1 << 14, Rewind = 1 << 15,
+    All = Save | Load | FastForward | Rewind
+}
+
 internal sealed class KeyBindings
 {
+    // Bits 12..15 of the first input word are reserved for local commands.
+    public const int ShortcutGroup = 2;
+    public static readonly BindingAction[] Shortcuts =
+    [
+        new("save", "即时存档", 12, Key.F5, Key.None),
+        new("load", "即时读档", 13, Key.F8, Key.None),
+        new("fast", "快进（按住 3 倍速）", 14, Key.Tab, Key.None),
+        new("rewind", "后退（按住倒带）", 15, Key.Back, Key.None)
+    ];
+
+    public static BindingAction[] Actions(GamePlatform platform, int group) =>
+        group == ShortcutGroup ? Shortcuts : Platforms.Get(platform).Actions;
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
@@ -171,6 +192,7 @@ internal sealed class KeyBindings
         [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
         public Dictionary<string, int>? Gamepad { get; set; }
         public Dictionary<string, string> First { get; set; } = new();
+        public Dictionary<string, string> Shortcuts { get; set; } = new();
         public Dictionary<string, string> Second { get; set; } = new();
     }
 
@@ -185,7 +207,7 @@ internal sealed class KeyBindings
         if (input == (0, 0)) return 0;
         var map = profiles[platform][player];
         ushort output = 0;
-        foreach (var action in Platforms.Get(platform).Actions)
+        foreach (var action in Actions(platform, player))
         {
             var binding = map[action.Id];
             if (binding.Pad < 0) continue;
@@ -209,7 +231,8 @@ internal sealed class KeyBindings
                 first[action.Id] = new(action.FirstDefault);
                 second[action.Id] = new(action.SecondDefault);
             }
-            profiles[definition.Platform] = [first, second];
+            profiles[definition.Platform] = [first, second,
+                Shortcuts.ToDictionary(a => a.Id, a => new InputBinding(a.FirstDefault))];
         }
     }
 
@@ -232,8 +255,18 @@ internal sealed class KeyBindings
             {
                 if (stored.Profiles.TryGetValue(Platforms.StorageKey(definition.Platform), out var storedProfile))
                 {
-                    ApplyStored(result.profiles[definition.Platform][0], definition, storedProfile.First);
-                    ApplyStored(result.profiles[definition.Platform][1], definition, storedProfile.Second);
+                    ApplyStored(result.profiles[definition.Platform][0], storedProfile.First);
+                    ApplyStored(result.profiles[definition.Platform][1], storedProfile.Second);
+                    var groups = result.profiles[definition.Platform];
+                    var shortcuts = groups[ShortcutGroup];
+                    ApplyStored(shortcuts, storedProfile.Shortcuts, allowUnbound: true);
+                    // Preserve custom controls in profiles created before shortcuts existed.
+                    foreach (var action in Shortcuts)
+                    {
+                        var binding = shortcuts[action.Id];
+                        if (groups[0].ContainsValue(binding) || groups[1].ContainsValue(binding))
+                            shortcuts[action.Id] = new InputBinding(Key.None);
+                    }
                     // Keep explicitly remapped legacy buttons when the keyboard still has its default.
                     if (stored.Version == 1 && storedProfile.Gamepad is { } legacy)
                     {
@@ -260,19 +293,18 @@ internal sealed class KeyBindings
     }
 
     private static void ApplyStored(
-        Dictionary<string, InputBinding> target, PlatformDefinition definition, Dictionary<string, string> stored)
+        Dictionary<string, InputBinding> target, Dictionary<string, string> stored, bool allowUnbound = false)
     {
-        var validIds = definition.Actions.Select(action => action.Id).ToHashSet();
         foreach (var (actionId, keyName) in stored)
         {
-            if (!validIds.Contains(actionId) || string.IsNullOrEmpty(keyName)) continue;
+            if (!target.ContainsKey(actionId) || string.IsNullOrEmpty(keyName)) continue;
             if (keyName.StartsWith("Pad1:", StringComparison.Ordinal) || keyName.StartsWith("Pad2:", StringComparison.Ordinal))
             {
                 if (int.TryParse(keyName.AsSpan(5), out var bit) && bit >= 0 && bit < PadNames.Length)
                     target[actionId] = InputBinding.Gamepad(keyName[3] - '1', bit);
             }
             else if (Enum.TryParse<Key>(keyName, ignoreCase: true, out var key)
-                && Enum.IsDefined(key) && key != Key.None)
+                && Enum.IsDefined(key) && (key != Key.None || allowUnbound))
                 target[actionId] = new(key);
         }
     }
@@ -297,6 +329,8 @@ internal sealed class KeyBindings
             stored.Profiles[Platforms.StorageKey(definition.Platform)] = new StoredProfile
             {
                 First = first,
+                Shortcuts = Shortcuts.ToDictionary(a => a.Id,
+                    a => GetBinding(definition.Platform, ShortcutGroup, a.Id).ToString()),
                 Second = second
             };
         }
@@ -308,6 +342,7 @@ internal sealed class KeyBindings
         var clone = new KeyBindings { FixedProfile = FixedProfile };
         foreach (var definition in Platforms.All)
         {
+            clone.profiles[definition.Platform][ShortcutGroup] = new(profiles[definition.Platform][ShortcutGroup]);
             clone.profiles[definition.Platform][0] = new Dictionary<string, InputBinding>(profiles[definition.Platform][0]);
             clone.profiles[definition.Platform][1] = new Dictionary<string, InputBinding>(profiles[definition.Platform][1]);
         }
@@ -333,17 +368,25 @@ internal sealed class KeyBindings
     public InputBinding GetBinding(GamePlatform platform, int player, string actionId) =>
         profiles[platform][player][actionId];
 
-    public void SetBinding(GamePlatform platform, int player, string actionId, InputBinding binding)
+    public bool SetBinding(GamePlatform platform, int player, string actionId, InputBinding binding)
     {
         var map = profiles[platform][player];
-        foreach (var action in Platforms.Get(platform).Actions)
+        var groups = profiles[platform];
+        if (player == ShortcutGroup
+            ? groups[0].ContainsValue(binding) || groups[1].ContainsValue(binding)
+            : groups[ShortcutGroup].ContainsValue(binding))
+            return false;
+        foreach (var action in Actions(platform, player))
             if (action.Id != actionId && map[action.Id] == binding)
                 map[action.Id] = map[actionId];
         map[actionId] = binding;
+        return true;
     }
 
     public void ResetProfile(GamePlatform platform)
     {
+        foreach (var action in Shortcuts)
+            profiles[platform][ShortcutGroup][action.Id] = new(action.FirstDefault);
         foreach (var action in Platforms.Get(platform).Actions)
         {
             profiles[platform][0][action.Id] = new(action.FirstDefault);
@@ -353,12 +396,10 @@ internal sealed class KeyBindings
 
     public bool IsBound(GamePlatform platform, Key key)
     {
-        foreach (var action in Platforms.Get(platform).Actions)
-        {
-            if (GetBinding(platform, 0, action.Id) == new InputBinding(key) || GetBinding(platform, 1, action.Id) == new InputBinding(key))
-                return true;
-        }
-        return false;
+        var binding = new InputBinding(key);
+        var groups = profiles[platform];
+        return groups[0].ContainsValue(binding) || groups[1].ContainsValue(binding)
+            || groups[ShortcutGroup].ContainsValue(binding);
     }
 
     public string Describe(GamePlatform platform, int player)

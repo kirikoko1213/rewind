@@ -134,7 +134,8 @@ public partial class MainWindow : Window
         if (GameHasFocus)
         {
             var pads = gamepads?.Poll() ?? (0, 0);
-            session.SetInput(keyBindings.MapPad(activeProfile, 0, pads),
+            var shortcuts = keyBindings.MapPad(activeProfile, KeyBindings.ShortcutGroup, pads);
+            session.SetInput((ushort)(keyBindings.MapPad(activeProfile, 0, pads) | shortcuts),
                 keyBindings.MapPad(activeProfile, 1, pads));
         }
         if (session.Pipeline is { } frames)
@@ -234,6 +235,8 @@ public partial class MainWindow : Window
     private void RefreshControlsText()
     {
         var profileName = Platforms.Get(activeProfile).Name;
+        saveMenuItem.InputGestureText = keyBindings.GetBinding(activeProfile, KeyBindings.ShortcutGroup, "save").Label;
+        loadMenuItem.InputGestureText = keyBindings.GetBinding(activeProfile, KeyBindings.ShortcutGroup, "load").Label;
         if (localPlayerLabel is not null)
             controlsText.Text = $"当前键位：{profileName}    本机 {localPlayerLabel}  {keyBindings.Describe(activeProfile, 0)}";
         else
@@ -273,13 +276,8 @@ public partial class MainWindow : Window
     {
         if (session is null || !GameHasFocus)
             return;
-        if (args.Key is Key.F5 or Key.F8)
-        {
-            if (!args.IsRepeat && !session.IsOnline)
-                session.Request(args.Key == Key.F5 ? PlayerSession.StateCommand.Capture : PlayerSession.StateCommand.Restore);
-            args.Handled = true;
-        }
-        else if (keyBindings.IsBound(activeProfile, args.Key))
+        var key = args.Key == Key.System ? args.SystemKey : args.Key;
+        if (keyBindings.IsBound(activeProfile, key))
         {
             // Prevent WPF keyboard navigation. Only Raw Input drives game controls.
             args.Handled = true;

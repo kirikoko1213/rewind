@@ -30,18 +30,17 @@ internal sealed class RawKeyboard : SafeHandleZeroOrMinusOneIsInvalid
 
     public void Configure(KeyBindings bindings, GamePlatform platform)
     {
-        var actions = Platforms.Get(platform).Actions;
-        var keys = new uint[actions.Length * 2];
+        var keys = new uint[Platforms.Get(platform).Actions.Length * 2 + KeyBindings.Shortcuts.Length];
         var masks = new uint[keys.Length];
         int index = 0;
-        for (int player = 0; player < 2; player++)
+        for (int player = 0; player <= KeyBindings.ShortcutGroup; player++)
         {
-            foreach (var action in actions)
+            foreach (var action in KeyBindings.Actions(platform, player))
             {
                 var key = bindings.GetBinding(platform, player, action.Id).Key;
                 if (key == Key.None) continue;
                 keys[index] = (uint)KeyInterop.VirtualKeyFromKey(key);
-                masks[index++] = 1u << (player * 16 + action.Bit);
+                masks[index++] = 1u << ((player == 1 ? 16 : 0) + action.Bit);
             }
         }
         keyboard_configure(this, keys, masks, index);

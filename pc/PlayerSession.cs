@@ -106,15 +106,50 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
 
         uint singleFrame = 0;
         byte[]? quickState = null;
+        uint savedFrame = 0;
+        var history = rollback is null ? new RewindHistory(core) : null;
+        Shortcut previous = 0;
+        bool skipRewindTick = false;
         while (frames.WaitForFrame())
         {
+            // Keep local commands out of both the emulated controller and netplay.
+            uint keys = Keys?.Sample() ?? 0;
+            var input = (ushort)(Volatile.Read(ref player1) | (ushort)keys);
+            var first = (ushort)(input & ~(ushort)Shortcut.All);
+            if (rollback is not null)
+            {
+                rollback.Advance(first);
+                if (noticeUntil != 0 && Environment.TickCount64 >= noticeUntil)
+                {
+                    status = playing;
+                    noticeUntil = 0;
+                }
+                continue;
+            }
+
+            var held = (Shortcut)input & Shortcut.All;
+            var pressed = held & ~previous;
+            const Shortcut speed = Shortcut.FastForward | Shortcut.Rewind;
+            if ((held & speed) != (previous & speed))
+            {
+                audio?.Clear();
+                frames.RestartClock();
+                skipRewindTick = false;
+                status = playing;
+            }
+            previous = held;
+            if ((pressed & Shortcut.Save) != 0) Request(StateCommand.Capture);
+            if ((pressed & Shortcut.Load) != 0) Request(StateCommand.Restore);
             if (stateCommands.TryDequeue(out var command))
             {
                 if (command == StateCommand.Capture)
                 {
                     var state = core.CaptureState();
                     if (state is not null)
+                    {
                         quickState = state;
+                        savedFrame = singleFrame;
+                    }
                     status = state is null ? $"{playing} · 核心无法生成即时档" : $"{playing} · 已保存临时即时档";
                 }
                 else if (quickState is null)
@@ -124,6 +159,9 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
                 else if (core.RestoreState(quickState))
                 {
                     audio?.Clear();
+                    singleFrame = savedFrame;
+                    history!.Clear();
+                    frames.RestartClock();
                     status = $"{playing} · 已恢复临时即时档";
                 }
                 else
@@ -132,23 +170,34 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
                 }
             }
 
-            // Sample once per new simulation tick. Rollback reuses its recorded input.
-            uint keys = Keys?.Sample() ?? 0;
-            var first = (ushort)(Volatile.Read(ref player1) | (ushort)keys);
-            if (rollback is not null)
+            if ((held & Shortcut.Rewind) != 0)
             {
-                rollback.Advance(first);
-                if (noticeUntil != 0 && Environment.TickCount64 >= noticeUntil)
+                if (skipRewindTick)
                 {
-                    status = playing;
-                    noticeUntil = 0;
+                    skipRewindTick = false;
+                    continue;
                 }
+                if (history!.TryRestore(out var snapshot))
+                {
+                    // State is captured before the frame. Replay its original input to redraw it.
+                    singleFrame = snapshot.Frame;
+                    Step(core, singleFrame++, snapshot.First, snapshot.Second, samples, true, arcadeCheats);
+                    skipRewindTick = true;
+                    status = $"{playing} · 倒带中";
+                }
+                else
+                    status = history.Available ? $"{playing} · 已到倒带起点" : $"{playing} · 当前核心无法倒带";
+                continue;
             }
-            else
+
+            var second = (ushort)(Volatile.Read(ref player2) | (ushort)(keys >> 16));
+            bool fast = (held & Shortcut.FastForward) != 0;
+            if (fast && (pressed & Shortcut.FastForward) != 0) status = $"{playing} · 快进 ×3";
+            for (int remaining = fast ? 3 : 1; remaining > 0; remaining--)
             {
-                var second = (ushort)(Volatile.Read(ref player2) | (ushort)(keys >> 16));
-                var count = Step(core, singleFrame++, first, second, samples, present: true, arcadeCheats);
-                audio?.Submit(samples, count);
+                if (singleFrame % 4 == 0) history!.Record(singleFrame, first, second);
+                var count = Step(core, singleFrame++, first, second, samples, remaining == 1, arcadeCheats);
+                if (!fast) audio?.Submit(samples, count);
             }
         }
     }

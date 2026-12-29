@@ -7,7 +7,7 @@ namespace Rewind.Pc;
 public partial class KeyBindingsWindow : Window
 {
     private const string DefaultHint =
-        "点击键位后，按键盘或手柄上的一个键替换原绑定。Esc 取消，同一玩家重复键位自动互换。F5、F8 为存档和恢复保留。";
+        "点击键位后按键盘或手柄键，Esc 取消。快捷键仅限单机，同组重复按键自动互换。";
 
     private sealed record CaptureTarget(GamePlatform Platform, int Player, BindingAction Action, Button Button);
 
@@ -65,6 +65,7 @@ public partial class KeyBindingsWindow : Window
 
     private void OnProfileChanged(object sender, SelectionChangedEventArgs args)
     {
+        if (rowsHost is null) return;
         CancelCapture();
         BuildRows();
     }
@@ -75,6 +76,20 @@ public partial class KeyBindingsWindow : Window
         buttons.Clear();
         if (profileBox.SelectedItem is not PlatformDefinition definition)
             return;
+
+        if (sectionBox.SelectedIndex == 1)
+        {
+            foreach (var action in KeyBindings.Shortcuts)
+            {
+                var label = new TextBlock { Text = action.Label, VerticalAlignment = VerticalAlignment.Center };
+                var button = CreateKeyButton(definition.Platform, KeyBindings.ShortcutGroup, action);
+                var row = CreateRow(label, button, new Border(), header: false);
+                Grid.SetColumnSpan(button, 2);
+                rowsHost.Children.Add(row);
+            }
+            RefreshButtons();
+            return;
+        }
 
         rowsHost.Children.Add(CreateRow(
             new TextBlock { Text = "动作", FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center },
@@ -145,7 +160,8 @@ public partial class KeyBindingsWindow : Window
         heldAtCapture = Pack(gamepads?.Poll() ?? (0, 0));
         capture = new CaptureTarget(platform, player, action, button);
         button.Content = "按下新键…";
-        hintText.Text = $"正在设置 {Platforms.Get(platform).Name} · {(player == 0 ? "1P" : "2P")} · {action.Label} ，请按键盘或手柄键（Esc 取消）";
+        var group = player == KeyBindings.ShortcutGroup ? "快捷键" : $"{player + 1}P";
+        hintText.Text = $"正在设置 {Platforms.Get(platform).Name} · {group} · {action.Label}，请按键盘或手柄键（Esc 取消）";
     }
 
     private void CancelCapture()
@@ -176,11 +192,6 @@ public partial class KeyBindingsWindow : Window
             CancelCapture();
             return;
         }
-        if (key is Key.F5 or Key.F8)
-        {
-            hintText.Text = "F5 和 F8 已用于临时存档和恢复，请按其他按键，或按 Esc 取消。";
-            return;
-        }
         if (key == Key.None || KeyInterop.VirtualKeyFromKey(key) == 0)
             return;
 
@@ -190,7 +201,11 @@ public partial class KeyBindingsWindow : Window
     private void CompleteCapture(InputBinding binding)
     {
         if (capture is null) return;
-        working.SetBinding(capture.Platform, capture.Player, capture.Action.Id, binding);
+        if (!working.SetBinding(capture.Platform, capture.Player, capture.Action.Id, binding))
+        {
+            hintText.Text = $"{binding.Label} 已被{(capture.Player == KeyBindings.ShortcutGroup ? "玩家键位" : "快捷键")}占用，请换一个键或按 Esc 取消。";
+            return;
+        }
         capture = null;
         RefreshButtons();
         hintText.Text = "已设置。可以继续点击其他按键修改，完成后点「确定」。";
