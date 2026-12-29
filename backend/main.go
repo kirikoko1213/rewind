@@ -175,9 +175,7 @@ func (s service) put(w http.ResponseWriter, r *http.Request, account string) {
 		fail(w, 500, "could not encode save")
 		return
 	}
-	_, err = s.db.ExecContext(r.Context(),
-		"INSERT INTO saves(account, id, rom, slot, metadata, payload) VALUES(?, ?, ?, ?, ?, ?)",
-		account, id, record.ROM, record.Slot, metadata, record.Payload)
+	err = s.insertSave(r.Context(), account, record, metadata)
 	if err == nil {
 		writeJSON(w, 201, map[string]string{"id": id})
 		return
@@ -247,6 +245,9 @@ func run() error {
 		}
 	}
 	cancel()
+	if err := s.pruneExistingAutoSaves(context.Background()); err != nil {
+		return fmt.Errorf("prune existing automatic saves: %w", err)
+	}
 	server := &http.Server{
 		Addr: addr, Handler: s.handler(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 90 * time.Second,

@@ -241,11 +241,19 @@ func (s service) importLegacySaves(ctx context.Context, legacy, username string)
 	if err := s.db.QueryRowContext(ctx, "SELECT id FROM users WHERE username = ?", username).Scan(&user.ID); err != nil {
 		return 0, fmt.Errorf("find registered user: %w", err)
 	}
-	result, err := s.db.ExecContext(ctx, `INSERT INTO saves(account, id, rom, slot, metadata, payload)
-		SELECT ?, old.id, old.rom, old.slot, old.metadata, old.payload FROM saves AS old WHERE old.account = ? ORDER BY old.seq
-		ON DUPLICATE KEY UPDATE seq = saves.seq`, user.saveOwner(), legacy)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected()
+	var count int64
+	err := s.withSaveLock(ctx, user.saveOwner(), func(tx *sql.Tx) error {
+		result, err := tx.ExecContext(ctx, `INSERT INTO saves(account, id, rom, slot, metadata, payload)
+            SELECT ?, old.id, old.rom, old.slot, old.metadata, old.payload FROM saves AS old WHERE old.account = ? ORDER BY old.seq
+            ON DUPLICATE KEY UPDATE seq = saves.seq`, user.saveOwner(), legacy)
+		if err != nil {
+			return err
+		}
+		count, err = result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		return pruneAutoSaves(ctx, tx, user.saveOwner(), "")
+	})
+	return count, err
 }

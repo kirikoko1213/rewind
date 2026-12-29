@@ -31,6 +31,8 @@ cd android
 ```
 
 调试 APK 位于 `android/app/build/outputs/apk/debug/app-debug.apk`，包含 arm64-v8a 和 x86_64。
+云端按账号和 ROM 分别保留最新 10 份自动档，两个自动档槽位和所有设备共用额度。按存档生成时间排序，时间相同则优先保留后入库的版本。服务启动时会删除已有的超额自动档，后续每次写入自动档时同步清理。手动档和 SRAM 不受影响。首次升级前如需保留旧自动档，请先备份数据库。
+
 首次启动游戏时下载卡带。手动档有五个槽位，自动档轮换两个槽位，游玩约每
 60 秒及切后台、返回游戏库时写入。带电池的卡带会单独保存 SRAM。
 
@@ -165,7 +167,7 @@ Windows 可从 PowerShell 调用 Ubuntu WSL 里的 Docker Engine 和 Buildx。
 docker compose --env-file deploy/.env exec backend rewind-server import-legacy-saves 旧账号 新用户名
 ```
 
-该命令复制旧版本到新账号，保留旧记录和新账号已有的存档，同一映射可重复执行。
+该命令复制旧版本到新账号，保留旧账号原始记录。新账号的自动档合并后同样执行保留上限。
 
 ### Web 管理模式（MySQL + 阿里云 OSS）
 
