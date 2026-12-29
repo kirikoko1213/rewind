@@ -53,6 +53,10 @@
                                           RecognizesAccessKey="True" />
                     </Grid>
                     <ControlTemplate.Triggers>
+                        <Trigger Property="Tag" Value="LibraryAction">
+                            <Setter TargetName="Chrome" Property="CornerRadius" Value="7"/>
+                            <Setter TargetName="Highlight" Property="CornerRadius" Value="7"/>
+                        </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Highlight" Property="Opacity" Value="0.07" />
                         </Trigger>
