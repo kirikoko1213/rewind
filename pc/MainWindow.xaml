@@ -207,12 +207,12 @@
                 </Grid>
             </Border>
             <Grid>
-                <Grid x:Name="loginView" Background="Transparent">
-                    <Border Width="450" Padding="36,34,36,32" Background="{StaticResource SurfaceGradientBrush}"
+                <ScrollViewer x:Name="loginView" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" VerticalContentAlignment="Center">
+                    <Border Width="450" Padding="36,26,36,24" Margin="0,12" Background="{StaticResource SurfaceGradientBrush}"
                             BorderBrush="{StaticResource SurfaceBorderBrush}" BorderThickness="1" CornerRadius="28"
                             HorizontalAlignment="Center" VerticalAlignment="Center">
                         <Border.Effect>
-                            <DropShadowEffect BlurRadius="48" ShadowDepth="18" Opacity="0.38" Color="#000000" />
+                            <DropShadowEffect BlurRadius="40" ShadowDepth="8" Opacity="0.12" Color="#000000" />
                         </Border.Effect>
                         <StackPanel>
                             <TextBlock Text="Rewind" FontSize="36" FontWeight="Bold" />
@@ -233,7 +233,7 @@
                                     Style="{StaticResource LinkButtonStyle}" Margin="0,10,0,0" HorizontalAlignment="Center" />
                         </StackPanel>
                     </Border>
-                </Grid>
+                </ScrollViewer>
                 <DockPanel x:Name="homeView" Margin="15,0,15,0" Visibility="Collapsed">
                     <DockPanel DockPanel.Dock="Top" Margin="8,0,8,14">
                         <Button x:Name="refreshRooms" DockPanel.Dock="Right" Content="↻   刷新" Style="{StaticResource Filter}"

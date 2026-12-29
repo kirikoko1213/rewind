@@ -267,12 +267,12 @@ public partial class MainWindow
         LoadArt(panel, id, hash, image =>
         {
             Paint(CoverCache.ColorOf(image, Tint(id)));
-            // Keep 4:3 title screens intact. Extend the left edge beneath the text gradient.
+            // Extend the screenshot under the gradient and keep title lettering near the top.
             picture.Background = new ImageBrush(image) { Stretch = Stretch.UniformToFill };
             picture.Effect = new System.Windows.Media.Effects.BlurEffect { Radius = 24 };
             var focus = new Border
             {
-                Background = new ImageBrush(image) { Stretch = Stretch.UniformToFill },
+                Background = new ImageBrush(image) { Stretch = Stretch.UniformToFill, AlignmentY = AlignmentY.Top },
                 HorizontalAlignment = HorizontalAlignment.Right
             };
             panel.Children.Insert(1, focus);
@@ -282,7 +282,7 @@ public partial class MainWindow
             focus.OpacityMask = mask;
             var aspect = (double)image.PixelWidth / image.PixelHeight;
             void SizePicture() => focus.Width =
-                Math.Clamp(panel.ActualHeight * aspect, panel.ActualWidth * 0.43, panel.ActualWidth * 0.66);
+                Math.Clamp(panel.ActualHeight * aspect, panel.ActualWidth * 0.375, panel.ActualWidth * 0.66);
             SizePicture();
             panel.SizeChanged += (_, _) => SizePicture();
         });
