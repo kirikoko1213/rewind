@@ -641,7 +641,7 @@ public partial class MainWindow
         });
     }
 
-    private bool HasCheats(LocalGame game) => BuiltinCheats.ForFile(game.FilePath) is not null
+    private bool HasCheats(LocalGame game) => ActiveCheatPack(game) is not null
         || catalog.Any(entry => entry.Id == game.Id && entry.CheatRevision.Length > 0);
 
     private async void OpenRunningCheats(object sender, RoutedEventArgs args)
@@ -690,9 +690,8 @@ public partial class MainWindow
                         if (!CanEdit() || account != current || (running is null && HandleCloudError(error)))
                             return;
                         ShowStatus(error is OperationCanceledException ? "读取金手指超时，请重试。" : $"读取金手指失败：{error.Message}");
-                        if (builtin is null)
+                        if (ActiveCheatPack(game) is null)
                             return;
-                        remoteCheats.Remove(game.Id);
                     }
                 }
                 else
@@ -701,7 +700,7 @@ public partial class MainWindow
                 }
             }
         }
-        pack ??= builtin;
+        pack ??= ActiveCheatPack(game);
         if (pack is null)
         {
             ShowStatus($"「{game.Title}」暂未找到对应的金手指");
