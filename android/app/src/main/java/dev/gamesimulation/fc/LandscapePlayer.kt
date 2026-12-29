@@ -86,7 +86,7 @@ internal fun LandscapePlayer(
     displayMode: DisplayMode, changeDisplayMode: (DisplayMode) -> Unit,
     fastForwardFrames: Int, turbo: Int,
     saves: () -> Unit, cheats: () -> Unit, restart: () -> Unit, leave: () -> Unit, edit: () -> Unit, discard: () -> Unit,
-    update: (TouchKey, (KeyPlacement) -> KeyPlacement) -> Unit, saveLayout: () -> Unit,
+    update: ((ControlLayout) -> ControlLayout) -> Unit, saveLayout: () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         GameSurface(emulator, displayMode)
@@ -370,12 +370,21 @@ private fun GameSurface(emulator: Emulator, mode: DisplayMode) {
 private fun GameControls(
     emulator: Emulator, viewport: ControlViewport, layout: ControlLayout, settings: @Composable BoxScope.() -> Unit,
 ) {
-    val bounds = remember(viewport, layout) { TouchKey.entries.associateWith { viewport.bounds(it, layout[it]) } }
+    val bounds = remember(viewport, layout) { layout.visibleKeys.associateWith { viewport.bounds(it, layout[it]) } }
     val density = LocalDensity.current
-    val slideRegions = remember(bounds, density) {
-        SlidingKeys.map { SlidingKeyRegion(it, bounds.getValue(it).pixels(density)) }
+    val slideRegions = remember(layout, bounds, density) {
+        layout.visibleKeys.filter { it in SlidingKeys || it in ComboSlots }.map {
+            SlidingKeyRegion(it, bounds.getValue(it).pixels(density), layout.combos[it] ?: it.mask)
+        }
     }
     var pressed by remember { mutableIntStateOf(0) }
+
+    var heldCombos by remember { mutableStateOf(emptySet<TouchKey>()) }
+    val input = remember(emulator) { GameKeyInput() }
+    fun publish(mask: Int) {
+        pressed = mask
+        emulator.input(GameKeyMask, mask)
+    }
 
     Box(Modifier.fillMaxSize().pointerInput(emulator, slideRegions) {
         val slidingPointers = mutableSetOf<PointerId>()
@@ -394,22 +403,28 @@ private fun GameControls(
                             if (change.id in slidingPointers) add(change.position)
                         }
                     }
-                    pressed = resolveSlidingKeys(points, slideRegions)
-                    emulator.input(SlidingKeyMask, pressed)
+                    val held = mutableSetOf<TouchKey>()
+                    publish(input.slide(resolveSlidingKeys(points, slideRegions) { held.add(it) }))
+                    heldCombos = held
                 }
             }
         } finally {
-            pressed = 0
-            emulator.input(SlidingKeyMask, 0)
+            heldCombos = emptySet()
+            publish(input.slide(0))
         }
     }) {
-        for (key in TouchKey.entries) {
+        for (key in layout.visibleKeys) {
             val position = bounds.getValue(key).modifier()
             when (key) {
                 TouchKey.Rewind -> HoldButton(emulator.rewind, position, rewind = true)
                 TouchKey.FastForward -> HoldButton(emulator.fastForward, position)
-                TouchKey.Start, TouchKey.Select -> DirectGameKey(key, emulator, position)
-                else -> KeyFace(key, pressed and key.mask, position.semantics { contentDescription = key.label })
+                TouchKey.Start, TouchKey.Select -> DirectGameKey(key, pressed and key.mask, position) {
+                    publish(input.direct(key, it))
+                }
+                else -> {
+                    val active = if (key in heldCombos) layout.combos.getValue(key) else pressed and key.mask
+                    KeyFace(key, active, position.semantics { contentDescription = key.label })
+                }
             }
         }
         settings()
@@ -417,10 +432,10 @@ private fun GameControls(
 }
 
 @Composable
-private fun DirectGameKey(key: TouchKey, emulator: Emulator, modifier: Modifier) {
-    var current by remember { mutableIntStateOf(0) }
+private fun DirectGameKey(key: TouchKey, current: Int, modifier: Modifier, change: (Int) -> Unit) {
+    val send by rememberUpdatedState(change)
     KeyFace(key, current, modifier.semantics { contentDescription = key.label }
-        .pointerInput(emulator, key) {
+        .pointerInput(key) {
             try {
                 awaitEachGesture {
                     do {
@@ -430,14 +445,12 @@ private fun DirectGameKey(key: TouchKey, emulator: Emulator, modifier: Modifier)
                                 it.position.y in 0f..size.height.toFloat()
                         }
                         val bits = if (inside) key.mask else 0
-                        current = bits
-                        emulator.input(key.mask, bits)
+                        send(bits)
                         event.changes.forEach { it.consume() }
                     } while (event.changes.any { it.pressed })
                 }
             } finally {
-                current = 0
-                emulator.input(key.mask, 0)
+                send(0)
             }
         })
 }
@@ -482,17 +495,21 @@ private fun DirectionFace(pressed: Int, accent: Color, modifier: Modifier) {
 
 @Composable
 private fun ControlEditor(
-    layout: ControlLayout, viewport: ControlViewport, update: (TouchKey, (KeyPlacement) -> KeyPlacement) -> Unit,
+    layout: ControlLayout, viewport: ControlViewport, update: ((ControlLayout) -> ControlLayout) -> Unit,
     discard: () -> Unit, save: () -> Unit,
 ) {
     var selected by remember { mutableStateOf(TouchKey.A) }
     var chooseKey by remember { mutableStateOf(false) }
     var numeric by remember { mutableStateOf(false) }
+    var comboDialog by remember { mutableStateOf(false) }
     val latestUpdate by rememberUpdatedState(update)
+    fun moveKey(key: TouchKey, transform: (KeyPlacement) -> KeyPlacement) {
+        latestUpdate { it.update(key, transform(it[key])) }
+    }
     val accent = MaterialTheme.colorScheme.primary
 
     Box(Modifier.fillMaxSize()) {
-        TouchKey.entries.forEach { key ->
+        layout.visibleKeys.forEach { key ->
             androidx.compose.runtime.key(key) {
                 val bounds = viewport.bounds(key, layout[key])
                 val isSelected = selected == key
@@ -504,7 +521,7 @@ private fun ControlEditor(
                             change.consume()
                             val dx = delta.x / density
                             val dy = delta.y / density
-                            latestUpdate(key) { viewport.move(key, it, dx, dy) }
+                            moveKey(key) { viewport.move(key, it, dx, dy) }
                         }
                     }) {
                     if (key == TouchKey.FastForward || key == TouchKey.Rewind) {
@@ -522,7 +539,7 @@ private fun ControlEditor(
                                 detectDragGestures { change, delta ->
                                     change.consume()
                                     val amount = (delta.x + delta.y) / density
-                                    latestUpdate(key) { it.copy(size = it.size + amount) }
+                                    moveKey(key) { it.copy(size = it.size + amount) }
                                 }
                             }, contentAlignment = Alignment.Center) {
                             Text("↘", color = Color.Black)
@@ -539,18 +556,26 @@ private fun ControlEditor(
                 Box {
                     TextButton(onClick = { chooseKey = true }) { Text("${selected.label} ▾") }
                     DropdownMenu(chooseKey, { chooseKey = false }) {
-                        TouchKey.entries.forEach { key ->
+                        layout.visibleKeys.forEach { key ->
                             DropdownMenuItem(text = { Text(key.label) }, onClick = { selected = key; chooseKey = false })
                         }
                     }
                 }
                 TextButton(onClick = { numeric = true }) { Text("输入数值") }
+                TextButton(onClick = { comboDialog = true }) {
+                    Text("组合键 ${layout.combos.size}/${ComboSlots.size}")
+                }
                 TextButton(onClick = save) { Text("保存") }
             }
         }
     }
+    if (comboDialog) ComboDialog(layout, selected, close = { comboDialog = false }) { key, mask ->
+        selected = if (mask == null) TouchKey.A else key
+        update { if (mask == null) it.removeCombo(key) else it.configureCombo(key, mask) }
+        comboDialog = false
+    }
     if (numeric) PlacementDialog(selected, layout[selected], close = { numeric = false }) { placement ->
-        update(selected) { placement }
+        moveKey(selected) { placement }
         numeric = false
     }
 }

@@ -389,9 +389,7 @@ class MainActivity : ComponentActivity() {
                     leave = ::leave,
                     edit = { draftLayout = savedLayout },
                     discard = { draftLayout = null },
-                    update = { key, transform ->
-                        draftLayout = draftLayout?.let { it.update(key, transform(it[key])) }
-                    },
+                    update = { transform -> draftLayout = draftLayout?.let(transform) },
                     saveLayout = {
                         draftLayout?.let { layout ->
                             if (layoutStore.save(layout)) {
