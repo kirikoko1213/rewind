@@ -143,7 +143,7 @@ internal static class RewindData
         }
     }
 
-    private static void WriteAtomically(string destination, Action<string> write, bool overwrite)
+    internal static void WriteAtomically(string destination, Action<string> write, bool overwrite)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
