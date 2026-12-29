@@ -27,8 +27,8 @@
                     <MenuItem x:Name="bilinearOption" Header="双线性平滑（Bilinear）" IsCheckable="True" Click="ChooseFilter" />
                     <MenuItem x:Name="xbrzOption" Header="xBRZ 3x" IsCheckable="True" IsChecked="True" Click="ChooseFilter" />
                 </MenuItem>
-                <MenuItem x:Name="d3dOption" Header="使用 Direct3D 11（下次启动游戏生效）" IsCheckable="True" IsChecked="True" />
-                <MenuItem x:Name="statsOption" Header="显示渲染统计" IsCheckable="True" />
+                <MenuItem x:Name="d3dOption" Header="使用 Direct3D 11（下次启动游戏生效）" IsCheckable="True" IsChecked="True" Click="SaveDisplayOptions" />
+                <MenuItem x:Name="statsOption" Header="显示渲染统计" IsCheckable="True" Click="SaveDisplayOptions" />
                 <MenuItem Header="自定义键位…" Click="OpenKeyBindings" />
                 <MenuItem Header="当前机型键位">
                     <MenuItem x:Name="profileAutoItem" Header="自动（按游戏机型）" IsCheckable="True"

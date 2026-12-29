@@ -96,12 +96,24 @@ public partial class MainWindow : Window
         }
     }
 
+    private VideoFilter selectedFilter = VideoFilter.Xbrz3x;
+
+    private void SetFilter(VideoFilter filter)
+    {
+        selectedFilter = filter;
+        nearestOption.IsChecked = filter == VideoFilter.Nearest;
+        bilinearOption.IsChecked = filter == VideoFilter.Bilinear;
+        xbrzOption.IsChecked = filter == VideoFilter.Xbrz3x;
+    }
+
     private void ChooseFilter(object sender, RoutedEventArgs args)
     {
-        nearestOption.IsChecked = sender == nearestOption;
-        bilinearOption.IsChecked = sender == bilinearOption;
-        xbrzOption.IsChecked = sender == xbrzOption;
+        SetFilter(sender == nearestOption ? VideoFilter.Nearest :
+            sender == bilinearOption ? VideoFilter.Bilinear : VideoFilter.Xbrz3x);
+        SaveWindowSettings();
     }
+
+    private void SaveDisplayOptions(object sender, RoutedEventArgs args) => SaveWindowSettings();
 
     private void OnRendering(object? sender, EventArgs args)
     {
@@ -115,8 +127,7 @@ public partial class MainWindow : Window
         if (session.Pipeline is { } frames)
         {
             if (rendererShutdown.IsCompleted)
-                frames.Update(surface.Handle, xbrzOption.IsChecked ? VideoFilter.Xbrz3x :
-                    bilinearOption.IsChecked ? VideoFilter.Bilinear : VideoFilter.Nearest);
+                frames.Update(surface.Handle, selectedFilter);
             if (!frames.UseD3d)
                 PresentFrame(frames);
             if (frames.Presented && !session.IsOnline && !saveMenuItem.IsEnabled)
@@ -332,6 +343,10 @@ public partial class MainWindow : Window
             || !double.IsFinite(settings.Width) || !double.IsFinite(settings.Height))
             return;
 
+        if (Enum.TryParse<VideoFilter>(settings.Filter, out var filter) && Enum.IsDefined(filter))
+            SetFilter(filter);
+        d3dOption.IsChecked = settings.UseD3d;
+        statsOption.IsChecked = settings.ShowStats;
         Width = Math.Clamp(settings.Width, MinWidth, Math.Max(MinWidth, SystemParameters.WorkArea.Width));
         Height = Math.Clamp(settings.Height, MinHeight, Math.Max(MinHeight, SystemParameters.WorkArea.Height));
         if (settings.Maximized)
@@ -342,6 +357,11 @@ public partial class MainWindow : Window
     {
         var bounds = RestoreBounds;
         if (!bounds.IsEmpty && double.IsFinite(bounds.Width) && double.IsFinite(bounds.Height))
-            RewindData.SaveWindowSettings(new(bounds.Width, bounds.Height, WindowState == WindowState.Maximized));
+            RewindData.SaveWindowSettings(new(bounds.Width, bounds.Height, WindowState == WindowState.Maximized)
+            {
+                Filter = selectedFilter.ToString(),
+                UseD3d = d3dOption.IsChecked,
+                ShowStats = statsOption.IsChecked
+            });
     }
 }
