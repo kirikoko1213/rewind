@@ -71,6 +71,12 @@
                 <Button Style="{StaticResource Caption}" Content="&#xE922;" Click="ToggleWindow" ToolTip="最大化 / 还原"/>
                 <Button Style="{StaticResource Caption}" Content="&#xE8BB;" Click="CloseWindow" ToolTip="关闭"/>
             </StackPanel>
+            <Border DockPanel.Dock="Right" Width="28" Height="28" CornerRadius="14" Margin="4,0,10,0"
+                    Visibility="{Binding Visibility, ElementName=homeView}" ToolTip="{Binding Text, ElementName=accountText}"
+                    WindowChrome.IsHitTestVisibleInChrome="True" Background="#383D4D">
+                <Path Fill="#F4F2E5" HorizontalAlignment="Center" VerticalAlignment="Center"
+                      Data="M 0,5 H 2 V 0 H 5 V 2 H 7 V 4 H 11 V 2 H 13 V 0 H 16 V 5 H 18 V 12 H 16 V 14 H 2 V 12 H 0 Z M 4,7 H 6 V 10 H 4 Z M 12,7 H 14 V 10 H 12 Z M 8,10 H 10 V 12 H 8 Z"/>
+            </Border>
             <StackPanel Orientation="Horizontal" Visibility="{Binding Visibility, ElementName=homeView}" WindowChrome.IsHitTestVisibleInChrome="True">
                 <Button x:Name="tabLibraryButton" Style="{StaticResource Tab}" Content="游戏库" Click="ShowLibrary"/>
                 <Button x:Name="tabMyGamesButton" Style="{StaticResource Tab}" Content="我的游戏" Click="ShowMyGames"/>
@@ -90,7 +96,7 @@
                     <MenuItem x:Name="loadMenuItem" Header="恢复临时存档" InputGestureText="F8"
                               Click="RestoreState" IsEnabled="False" />
                 </MenuItem>
-                <MenuItem Header="⚙  设置(_O)" Padding="6,8">
+                <MenuItem Header="设置(_O)" Padding="6,8">
                     <MenuItem Header="画面滤镜">
                         <MenuItem x:Name="nearestOption" Header="原始像素" IsCheckable="True" Click="ChooseFilter" />
                         <MenuItem x:Name="bilinearOption" Header="双线性平滑（Bilinear）" IsCheckable="True" Click="ChooseFilter" />
@@ -120,10 +126,12 @@
                 </MenuItem>
             </Menu>
             <Grid Visibility="{Binding Visibility, ElementName=homeView}">
-                <Grid x:Name="libraryHeader" MaxWidth="310" Margin="12,0" VerticalAlignment="Center"
+                <Grid x:Name="libraryHeader" MaxWidth="310" Margin="6,0" VerticalAlignment="Center"
                       Visibility="{Binding Visibility, ElementName=libraryPage}" WindowChrome.IsHitTestVisibleInChrome="True">
-                    <TextBox x:Name="librarySearchBox" Padding="12,6,38,6" MinHeight="34" TextChanged="OnLibrarySearchChanged"/>
-                    <TextBlock x:Name="librarySearchHint" Text="搜索游戏" Margin="12,0" Foreground="{StaticResource TextSecondaryBrush}"
+                    <TextBox x:Name="librarySearchBox" Padding="32,6,24,6" MinHeight="34" TextChanged="OnLibrarySearchChanged"/>
+                    <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" Margin="10,0" IsHitTestVisible="False"
+                               VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                    <TextBlock x:Name="librarySearchHint" Text="搜索游戏" Margin="32,0,0,0" Foreground="{StaticResource TextSecondaryBrush}"
                                VerticalAlignment="Center" IsHitTestVisible="False"/>
                     <Button x:Name="clearLibrarySearchButton" Style="{StaticResource LinkButtonStyle}" HorizontalAlignment="Right"
                             Visibility="Collapsed" Click="ClearLibrarySearch" Content="×" ToolTip="清除"/>

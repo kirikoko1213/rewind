@@ -868,6 +868,7 @@ public partial class MainWindow
                 FontSize = 12,
                 Margin = new Thickness(0, 4, 0, 0),
             });
+            info.Children.Add(Label($"{entry?.PlatformName ?? local?.PlatformName ?? "联机"}   ·   {(room.CheatSummary.Length > 0 ? "娱乐模式" : "原版模式")}", 12, MutedText));
             if (room.CheatSummary.Length > 0)
             {
                 info.Children.Add(new TextBlock

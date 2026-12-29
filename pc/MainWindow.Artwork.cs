@@ -137,6 +137,17 @@ public partial class MainWindow
         var small = compact && !local;
         var body = new DockPanel();
         var art = Artwork(id, hash, small ? "" : title);
+        Border? overlay = null;
+        if (!local && !small)
+        {
+            overlay = new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(224, 15, 16, 20)),
+                VerticalAlignment = VerticalAlignment.Bottom,
+                Padding = new Thickness(6), Opacity = 0, Child = Label(action, 14, Lime)
+            };
+            art.Children.Add(overlay);
+        }
         var frame = new Border
         {
             BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(2), Padding = new Thickness(2),
@@ -181,6 +192,7 @@ public partial class MainWindow
         void Highlight()
         {
             var hot = button.IsMouseOver || button.IsKeyboardFocused;
+            if (overlay != null) overlay.Opacity = hot ? 1 : 0;
             frame.BorderBrush = hot || selectionFrame == frame ? Lime : Brushes.Transparent;
             if (!SystemParameters.ClientAreaAnimation) return;
             var scale = new DoubleAnimation(hot ? 1.025 : 1, TimeSpan.FromMilliseconds(140));
@@ -249,6 +261,7 @@ public partial class MainWindow
         info.Children.Add(Label($"{game.PlatformName}   ·   {FormatSize(game.Size)}", 13, MutedText));
         info.Children.Add(Label(played, 13, MutedText));
         var play = ActionButton("▶    单机游玩", () => _ = PlayGame(game), true);
+        play.FontSize = 16;
         play.Margin = new Thickness(0, 12, 0, 8);
         info.Children.Add(play);
         info.Children.Add(ActionButton("联机房间", () => StartHostLobby(game)));
