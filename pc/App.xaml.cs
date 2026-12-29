@@ -7,7 +7,15 @@ namespace Rewind.Pc;
 
 public partial class App : Application
 {
-    private static readonly string FontDirectory = Path.Combine(RewindData.DirectoryPath, "Fonts", "PingFangSC");
+    private static readonly string FontDirectory = ResolveFontDirectory();
+
+    private static string ResolveFontDirectory()
+    {
+        var bundled = Path.Combine(AppContext.BaseDirectory, "Fonts", "PingFangSC");
+        return File.Exists(Path.Combine(bundled, "PingFangSC-Regular.ttf"))
+            ? bundled
+            : Path.Combine(RewindData.DirectoryPath, "Fonts", "PingFangSC");
+    }
 
     public static FontFamily UiFont { get; } = Directory.Exists(FontDirectory)
         ? new FontFamily(new Uri(FontDirectory + Path.DirectorySeparatorChar),

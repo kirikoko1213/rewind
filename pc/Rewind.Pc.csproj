@@ -15,6 +15,8 @@
     <ApplicationDefinition Remove="App.xaml" />
     <Page Include="App.xaml" />
     <None Update="native\xbrz\License.txt;native\xbrz\README.md" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="Fonts\PingFangSC\PingFangSC-Regular.ttf;Fonts\PingFangSC\PingFangSC-Medium.ttf;Fonts\PingFangSC\PingFangSC-Semibold.ttf;Fonts\PingFangSC\LICENSE"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Velopack" Version="1.2.161" />
     <AssemblyMetadata Include="RewindUpdateUrl" Value="$(RewindUpdateUrl)" Condition="'$(RewindUpdateUrl)' != ''" />
     <AssemblyMetadata Include="RewindUpdatePublicKey" Value="$(RewindUpdatePublicKey)" Condition="'$(RewindUpdatePublicKey)' != ''" />
