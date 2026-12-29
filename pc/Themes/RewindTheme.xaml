@@ -281,6 +281,15 @@
                                 <TextBlock Grid.Column="1" Text="{TemplateBinding InputGestureText}"
                                            Foreground="{StaticResource TextTertiaryBrush}" VerticalAlignment="Center"
                                            Margin="26,0,0,0" />
+                                <Border x:Name="CheckBox" Grid.Column="2" Width="16" Height="16"
+                                        Margin="12,0,0,0" VerticalAlignment="Center" CornerRadius="4"
+                                        BorderBrush="{StaticResource TextTertiaryBrush}" BorderThickness="1"
+                                        Background="{StaticResource InputFillBrush}" Visibility="Collapsed">
+                                    <Path x:Name="CheckMark" Data="M 0 4 L 3 7 L 9 0" Stroke="White"
+                                          StrokeThickness="2" StrokeLineJoin="Round" StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round" HorizontalAlignment="Center"
+                                          VerticalAlignment="Center" Visibility="Hidden" />
+                                </Border>
                                 <Path x:Name="Arrow" Grid.Column="2" Data="M 0 0 L 4 4.5 L 0 9"
                                       Stroke="{StaticResource TextSecondaryBrush}" StrokeThickness="1.4"
                                       StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
@@ -302,6 +311,15 @@
                         <Trigger Property="Role" Value="SubmenuHeader">
                             <Setter TargetName="PART_Popup" Property="Placement" Value="Right" />
                             <Setter TargetName="Arrow" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsCheckable" Value="True">
+                            <Setter TargetName="CheckBox" Property="Visibility" Value="Visible" />
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Root" Property="Background" Value="{StaticResource AccentSoftBrush}" />
+                            <Setter TargetName="CheckBox" Property="Background" Value="{StaticResource AccentBrush}" />
+                            <Setter TargetName="CheckBox" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                            <Setter TargetName="CheckMark" Property="Visibility" Value="Visible" />
                         </Trigger>
                         <Trigger Property="IsHighlighted" Value="True">
                             <Setter TargetName="Root" Property="Background" Value="#2A354A" />
