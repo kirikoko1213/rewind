@@ -27,6 +27,18 @@ PC 构建和发布时会将 [refinec/PingFangSC](https://github.com/refinec/Ping
 F5 保存临时即时档，F8 恢复。支持两个 SDL 识别的手柄，Back / Select 投币，Start 开始。
 窗口失焦时释放两个玩家的按键。
 
+## 用户名或搜索框无法输入中文
+
+如果记事本能输入中文，但 Rewind 的用户名或游戏库搜索框在中文模式下连数字也打不出来，切换到英文后又能输入，请先检查程序文件的完整性级别。密码框默认禁用输入法，能输入数字也不能排除这个问题。
+
+在 UU 远程连接、被控电脑使用豆包输入法的环境下，我们复现过这个现象。构建目录里的 `Rewind.exe` 继承了低完整性标签，启动后的进程也处于低完整性级别。同一版本复制到普通用户程序目录后，进程以中等完整性运行，拼音选字和数字输入均恢复正常。关键在于[文件和进程的完整性级别](https://learn.microsoft.com/zh-cn/windows/win32/secauthz/mandatory-integrity-control)，盘符本身没有特殊要求。
+
+1. 在 `Rewind.exe` 所在目录打开 PowerShell，执行 `icacls.exe .\Rewind.exe`。如果输出包含 `Low Mandatory Level`（低强制级别）或 `S-1-16-4096`，说明该文件带有低完整性标签。
+2. 对于自己构建或来源可信的便携版，退出 Rewind，在资源管理器地址栏输入 `%LOCALAPPDATA%\Programs`，新建 `Rewind` 文件夹。将原程序目录中的完整程序文件和子目录**复制**到新文件夹，保留 DLL 和 `Fonts` 等资源。不要只复制 EXE，也不要直接剪切原目录。
+3. 运行 `%LOCALAPPDATA%\Programs\Rewind\Rewind.exe`，在用户名或搜索框用中文输入法输入 `123`，再输入 `nihao` 并按空格选字。确认正常后，将原有快捷方式指向新位置。
+
+此方法无需管理员权限，也无需修改原目录的安全设置。若原文件没有低完整性标签，或复制后仍有问题，请记录 Windows 版本、输入法名称及本地和远程输入的差异，便于进一步排查。
+
 ## 自定义键位
 
 游戏画面获得焦点时，Windows 客户端通过 Raw Input 按物理扫描码读取键盘，每个模拟帧采样一次。
@@ -132,7 +144,7 @@ Neo Geo 仍从第 720 个模拟帧后开始写入，和单机相同。该模式�
 .\pc\build.ps1 -SdlDirectory 'D:\tools\SDL3'
 ```
 
-构建输出在 `pc/build/rewind-win-x64/`，运行其中的 `Rewind.exe`。
+构建输出在 `pc/build/rewind-win-x64/`，运行其中的 `Rewind.exe`。若构建目录继承了低完整性标签，请参阅[用户名或搜索框无法输入中文](#用户名或搜索框无法输入中文)。
 后端地址在构建时通过 `-CloudUrl` 或环境变量 `REWIND_CLOUD_BASE_URL` 固定，默认使用本机
 `http://127.0.0.1:18766`，客户端运行时不需要也不提供后端地址输入框。
 SDL3 的运行库和许可证可从 [SDL 发布页](https://github.com/libsdl-org/SDL/releases) 获取。
