@@ -20,7 +20,7 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Surface" Background="{TemplateBinding Background}" CornerRadius="11"
+                        <Border x:Name="Surface" Background="{TemplateBinding Background}" CornerRadius="{StaticResource ButtonCornerRadius}"
                                 BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
                             <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="13,0">
                                 <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="19" Text="{TemplateBinding Tag}" VerticalAlignment="Center" Margin="0,0,12,0"/>
@@ -46,7 +46,7 @@
                 <Setter.Value>
                     <ControlTemplate TargetType="RadioButton">
                         <Grid Background="Transparent">
-                            <Border x:Name="selection" CornerRadius="9"/>
+                            <Border x:Name="selection" CornerRadius="{StaticResource ButtonCornerRadius}"/>
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Grid>
                         <ControlTemplate.Triggers>
@@ -279,7 +279,7 @@
                                 Foreground="{StaticResource AccentBrush}" Click="RefreshLobbyMenu"/>
                         <Button x:Name="sortButton" DockPanel.Dock="Right" Style="{StaticResource Filter}" Content="最近游玩  ﹀" Click="ToggleSort"/>
                         <Border x:Name="categorySidebar" DockPanel.Dock="Right" VerticalAlignment="Center"
-                                Background="#10003465" Padding="3" CornerRadius="12">
+                                Background="#10003465" Padding="3" CornerRadius="11">
                             <StackPanel Orientation="Horizontal">
                                 <RadioButton x:Name="categoryAllButton" Style="{StaticResource CategorySegment}" Content="全部" Click="ShowAllCategory"/>
                                 <RadioButton x:Name="categoryFcButton" Style="{StaticResource CategorySegment}" Content="FC" Click="ShowFcCategory"/>

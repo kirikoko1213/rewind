@@ -26,6 +26,7 @@
         <GradientStop Color="#F7F7FA" Offset="1" />
     </LinearGradientBrush>
 
+    <CornerRadius x:Key="ButtonCornerRadius">8</CornerRadius>
     <Style TargetType="{x:Type Button}">
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
         <Setter Property="Background" Value="{StaticResource ControlFillBrush}" />
@@ -44,8 +45,8 @@
                     <Grid x:Name="Root">
                         <Border x:Name="Chrome" Background="{TemplateBinding Background}"
                                 BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
-                                CornerRadius="22" SnapsToDevicePixels="True" />
-                        <Border x:Name="Highlight" Background="#15152A" CornerRadius="22" Opacity="0"
+                                CornerRadius="{StaticResource ButtonCornerRadius}" SnapsToDevicePixels="True" />
+                        <Border x:Name="Highlight" Background="#15152A" CornerRadius="{StaticResource ButtonCornerRadius}" Opacity="0"
                                 IsHitTestVisible="False" />
                         <ContentPresenter Margin="{TemplateBinding Padding}"
                                           HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
@@ -53,10 +54,6 @@
                                           RecognizesAccessKey="True" />
                     </Grid>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="Tag" Value="LibraryAction">
-                            <Setter TargetName="Chrome" Property="CornerRadius" Value="7"/>
-                            <Setter TargetName="Highlight" Property="CornerRadius" Value="7"/>
-                        </Trigger>
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="Highlight" Property="Opacity" Value="0.07" />
                         </Trigger>
@@ -210,7 +207,7 @@
                                 <ControlTemplate TargetType="{x:Type ToggleButton}">
                                     <Border x:Name="ToggleChrome" Background="{TemplateBinding Background}"
                                             BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
-                                            CornerRadius="11" SnapsToDevicePixels="True">
+                                            CornerRadius="{StaticResource ButtonCornerRadius}" SnapsToDevicePixels="True">
                                         <Path HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,15,0"
                                               Data="M 0 0 L 4.5 4.5 L 9 0" Stroke="{StaticResource TextSecondaryBrush}"
                                               StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"

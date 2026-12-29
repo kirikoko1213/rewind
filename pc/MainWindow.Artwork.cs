@@ -195,7 +195,6 @@ public partial class MainWindow
         button.ToolTip = title + "  " + action;
         if (!local)
         {
-            button.Tag = "LibraryAction";
             button.Background = new SolidColorBrush(Color.FromRgb(230, 241, 255));
             button.Foreground = Accent;
             button.FontWeight = FontWeights.Bold;
@@ -321,7 +320,6 @@ public partial class MainWindow
         start.FontSize = 16;
         start.FontWeight = FontWeights.Bold;
         start.Padding = new Thickness(23, 9, 23, 9);
-        start.Tag = "LibraryAction";
         start.Background = Brushes.White;
         start.Foreground = Accent;
         start.IsEnabled = downloadingId == null && pendingLobby == null;
