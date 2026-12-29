@@ -35,6 +35,45 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="CategorySegment" TargetType="RadioButton">
+            <Setter Property="Width" Value="62"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Foreground" Value="#525D70"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Grid Background="Transparent">
+                            <Border x:Name="selection" CornerRadius="9"/>
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="selection" Property="Background" Value="#70FFFFFF"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="selection" Property="Background" Value="White"/>
+                                <Setter Property="Foreground" Value="{StaticResource AccentBrush}"/>
+                                <Setter TargetName="selection" Property="Effect">
+                                    <Setter.Value>
+                                        <DropShadowEffect Color="#243655" BlurRadius="5" ShadowDepth="1" Direction="270" Opacity="0.18"/>
+                                    </Setter.Value>
+                                </Setter>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="selection" Property="Background" Value="#DCE8FA"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="selection" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
+                                <Setter TargetName="selection" Property="BorderThickness" Value="1"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="Filter" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="MinHeight" Value="34"/>
             <Setter Property="MinWidth" Value="60"/>
@@ -239,11 +278,14 @@
                         <Button x:Name="refreshRooms" DockPanel.Dock="Right" Content="↻   刷新" Style="{StaticResource Filter}"
                                 Foreground="{StaticResource AccentBrush}" Click="RefreshLobbyMenu"/>
                         <Button x:Name="sortButton" DockPanel.Dock="Right" Style="{StaticResource Filter}" Content="最近游玩  ﹀" Click="ToggleSort"/>
-                        <StackPanel x:Name="categorySidebar" Orientation="Horizontal" DockPanel.Dock="Right">
-                            <Button x:Name="categoryAllButton" Style="{StaticResource Filter}" Content="全部" Click="ShowAllCategory"/>
-                            <Button x:Name="categoryFcButton" Style="{StaticResource Filter}" Content="FC" Click="ShowFcCategory"/>
-                            <Button x:Name="categoryArcadeButton" Style="{StaticResource Filter}" Content="街机" Click="ShowArcadeCategory"/>
-                        </StackPanel>
+                        <Border x:Name="categorySidebar" DockPanel.Dock="Right" VerticalAlignment="Center"
+                                Background="#10003465" Padding="3" CornerRadius="12">
+                            <StackPanel Orientation="Horizontal">
+                                <RadioButton x:Name="categoryAllButton" Style="{StaticResource CategorySegment}" Content="全部" Click="ShowAllCategory"/>
+                                <RadioButton x:Name="categoryFcButton" Style="{StaticResource CategorySegment}" Content="FC" Click="ShowFcCategory"/>
+                                <RadioButton x:Name="categoryArcadeButton" Style="{StaticResource CategorySegment}" Content="街机" Click="ShowArcadeCategory"/>
+                            </StackPanel>
+                        </Border>
                         <TextBlock x:Name="pageTitle" Text="游戏库" FontSize="41" FontWeight="{StaticResource TitleWeight}" VerticalAlignment="Center"/>
                     </DockPanel>
                     <Grid>

@@ -260,12 +260,6 @@ public partial class MainWindow
         button.FontWeight = active ? FontWeights.Bold : FontWeights.Medium;
     }
 
-    private static void StyleFilter(Button button, bool active)
-    {
-        button.Background = active ? Brushes.Black : CardBackground;
-        button.Foreground = active ? Brushes.White : Ink;
-    }
-
     private void ShowAllCategory(object sender, RoutedEventArgs args) => SelectCategory("all");
 
     private void ShowFcCategory(object sender, RoutedEventArgs args) => SelectCategory("fc");
@@ -327,9 +321,9 @@ public partial class MainWindow
             : catalog.Select(g => g.Platform)).ToList();
         categoryFcButton.ToolTip = $"FC   {platforms.Count(p => p == "fc")}";
         categoryArcadeButton.ToolTip = $"街机   {platforms.Count(p => p == "arcade")}";
-        StyleFilter(categoryAllButton, searching || selectedCategory == "all");
-        StyleFilter(categoryFcButton, !searching && selectedCategory == "fc");
-        StyleFilter(categoryArcadeButton, !searching && selectedCategory == "arcade");
+        categoryAllButton.IsChecked = searching || selectedCategory == "all";
+        categoryFcButton.IsChecked = !searching && selectedCategory == "fc";
+        categoryArcadeButton.IsChecked = !searching && selectedCategory == "arcade";
     }
 
     private void Logout(object sender, RoutedEventArgs args)
