@@ -130,7 +130,7 @@
             </Border.Background>
             <DockPanel Margin="10,0">
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Top" Margin="10,25,0,24">
-                    <Image Source="Rewind.ico" Width="34" Height="34" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <Image Source="Rewind.png" UseLayoutRounding="True" SnapsToDevicePixels="True" Width="34" Height="34" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
                     <TextBlock Text="Rewind" FontWeight="{StaticResource TitleWeight}" FontSize="24" VerticalAlignment="Center" Margin="7,0,0,0"/>
                 </StackPanel>
                 <Grid x:Name="libraryHeader" DockPanel.Dock="Top" Margin="2,0,2,18" VerticalAlignment="Center">
