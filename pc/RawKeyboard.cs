@@ -38,7 +38,8 @@ internal sealed class RawKeyboard : SafeHandleZeroOrMinusOneIsInvalid
         {
             foreach (var action in actions)
             {
-                var key = bindings.GetKey(platform, player, action);
+                var key = bindings.GetBinding(platform, player, action.Id).Key;
+                if (key == Key.None) continue;
                 keys[index] = (uint)KeyInterop.VirtualKeyFromKey(key);
                 masks[index++] = 1u << (player * 16 + action.Bit);
             }

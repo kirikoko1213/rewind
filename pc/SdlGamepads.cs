@@ -22,7 +22,7 @@ internal sealed unsafe partial class SdlGamepads : IDisposable
         var handle = ports[port].Handle;
         if (handle == 0) return null;
         var name = Marshal.PtrToStringUTF8(GetGamepadName(handle)) ?? "手柄";
-        return $"{port + 1}P  {name}";
+        return $"手柄{port + 1}  {name}";
     }
 
     public static SdlGamepads? TryOpen()

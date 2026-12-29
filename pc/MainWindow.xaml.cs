@@ -134,8 +134,8 @@ public partial class MainWindow : Window
         if (GameHasFocus)
         {
             var pads = gamepads?.Poll() ?? (0, 0);
-            session.SetInput(keyBindings.MapPad(activeProfile, pads.First),
-                keyBindings.MapPad(activeProfile, pads.Second));
+            session.SetInput(keyBindings.MapPad(activeProfile, 0, pads),
+                keyBindings.MapPad(activeProfile, 1, pads));
         }
         if (session.Pipeline is { } frames)
         {
@@ -235,7 +235,7 @@ public partial class MainWindow : Window
     {
         var profileName = Platforms.Get(activeProfile).Name;
         if (localPlayerLabel is not null)
-            controlsText.Text = $"当前键位：{profileName}    本机 {localPlayerLabel}  {keyBindings.Describe(activeProfile, 0)}，也可用手柄";
+            controlsText.Text = $"当前键位：{profileName}    本机 {localPlayerLabel}  {keyBindings.Describe(activeProfile, 0)}";
         else
             controlsText.Text = $"当前键位：{profileName}\n"
                 + $"1P  {keyBindings.Describe(activeProfile, 0)}\n"
