@@ -386,8 +386,8 @@ public partial class MainWindow : Window
     {
         var accent = Accents.FirstOrDefault(option => option.Id == id, Accents[0]);
         selectedAccent = accent.Id;
-        Application.Current.Resources["AccentColor"] = accent.Color;
-        Application.Current.Resources["AccentSoftColor"] = Mix(accent.Color, Colors.White, 0.86);
+        ((SolidColorBrush)Accent).Color = accent.Color;
+        ((SolidColorBrush)FindResource("AccentSoftBrush")).Color = Mix(accent.Color, Colors.White, 0.86);
         foreach (MenuItem item in accentMenu.Items)
             item.IsChecked = (string)item.Tag == selectedAccent;
     }
