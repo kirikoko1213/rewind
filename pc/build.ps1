@@ -47,8 +47,12 @@ if ($ReleaseVersion) {
     }
 }
 
+$cppArgs = @()
+if ($Compiler -match ';cc;') {
+    $cppArgs += "-DCMAKE_CXX_COMPILER=$($Compiler -replace ';cc;', ';c++;')"
+}
 & $CMake -S (Join-Path $PSScriptRoot "native") -B $nativeBuild -G Ninja `
-    "-DCMAKE_C_COMPILER=$Compiler" "-DCMAKE_MAKE_PROGRAM=$Ninja" "-DCMAKE_BUILD_TYPE=Release"
+    "-DCMAKE_C_COMPILER=$Compiler" @cppArgs "-DCMAKE_MAKE_PROGRAM=$Ninja" "-DCMAKE_BUILD_TYPE=Release"
 if ($LASTEXITCODE -ne 0) { throw "Native configuration failed." }
 & $CMake --build $nativeBuild
 if ($LASTEXITCODE -ne 0) { throw "Native build failed." }
@@ -82,7 +86,7 @@ try {
     if ($ReleaseVersion) {
         $packArgs = @('pack', '--packId', 'Rewind', '--packVersion', $ReleaseVersion, '--packDir', $publish,
             '--mainExe', 'Rewind.exe', '--runtime', 'win-x64', '--channel', 'win-x64', '--delta', 'None',
-            '--outputDir', $ReleaseDirectory)
+            '--icon', (Join-Path $PSScriptRoot 'Rewind.ico'), '--outputDir', $ReleaseDirectory)
         if ($ReleaseNotes) { $packArgs += @('--releaseNotes', $ReleaseNotes) }
         & $Vpk @packArgs
         if ($LASTEXITCODE -ne 0) { throw "Velopack packaging failed." }

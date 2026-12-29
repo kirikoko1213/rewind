@@ -2,6 +2,7 @@ using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -9,7 +10,7 @@ namespace Rewind.Pc;
 
 public partial class MainWindow : Window
 {
-    private readonly HashSet<Key> pressed = [];
+    private HwndSource? inputSource;
     private readonly bool enableAudio;
     private readonly SdlGamepads? gamepads;
     private readonly CancellationTokenSource lifetime = new();
@@ -17,21 +18,16 @@ public partial class MainWindow : Window
     private GamePlatform activeProfile;
     private string? currentGamePath;
     private string? localPlayerLabel;
-    private (ushort First, ushort Second) padButtons;
     private PlayerSession? session;
     private OnlineAccount? account;
     private WriteableBitmap? bitmap;
-    private int presentPending;
-    private DisplayRefreshRate? displayRefreshRate;
-    private bool matchRefreshRate;
+    private Task rendererShutdown = Task.CompletedTask;
     private readonly string idleStatus;
 
     public MainWindow()
     {
         InitializeComponent();
         idleStatus = statusText.Text;
-        matchRefreshRate = RewindData.ReadMatchRefreshRate();
-        matchRefreshMenuItem.IsChecked = matchRefreshRate;
         keyBindings = KeyBindings.Load();
         activeProfile = keyBindings.ResolveProfile(null);
         RefreshProfileMenu();
@@ -48,7 +44,9 @@ public partial class MainWindow : Window
             EnterHome();
         Loaded += (_, _) =>
         {
-            if (account is null)
+            if (session is not null)
+                gameView.Focus();
+            else if (account is null)
                 loginUsername.Focus();
         };
     }
@@ -67,19 +65,25 @@ public partial class MainWindow : Window
             if (pack is not null)
                 cheats = BuiltinCheats.Resolve(pack, selected);
         }
-        var running = new PlayerSession(game.FilePath, enableAudio, room, link, game.Title, cheats);
+        var running = new PlayerSession(game.FilePath, enableAudio, room, link, game.Title, cheats)
+        {
+            UseD3d = d3dOption.IsChecked
+        };
         session = running;
-        running.FrameAvailable += OnFrameAvailable;
         RefreshUpdateButton();
         stopMenuItem.IsEnabled = true;
         logoutMenuItem.IsEnabled = false;
         saveMenuItem.IsEnabled = loadMenuItem.IsEnabled = false;
         ShowGameView();
-        if (matchRefreshRate)
-            displayRefreshRate ??= DisplayRefreshRate.TryEnable(this);
-        Keyboard.Focus(this);
+        surface.Visibility = running.UseD3d ? Visibility.Visible : Visibility.Collapsed;
         try
         {
+            var hwnd = new WindowInteropHelper(this).EnsureHandle();
+            inputSource = HwndSource.FromHwnd(hwnd);
+            running.Keys = new RawKeyboard(hwnd);
+            running.Keys.Configure(keyBindings, activeProfile);
+            inputSource.AddHook(KeyboardMessage);
+            gameView.Focus();
             await running.Start();
         }
         catch (Exception error)
@@ -92,37 +96,60 @@ public partial class MainWindow : Window
         }
     }
 
+    private VideoFilter selectedFilter = VideoFilter.Xbrz3x;
+
+    private void SetFilter(VideoFilter filter)
+    {
+        selectedFilter = filter;
+        nearestOption.IsChecked = filter == VideoFilter.Nearest;
+        bilinearOption.IsChecked = filter == VideoFilter.Bilinear;
+        xbrzOption.IsChecked = filter == VideoFilter.Xbrz3x;
+    }
+
+    private void ChooseFilter(object sender, RoutedEventArgs args)
+    {
+        SetFilter(sender == nearestOption ? VideoFilter.Nearest :
+            sender == bilinearOption ? VideoFilter.Bilinear : VideoFilter.Xbrz3x);
+        SaveWindowSettings();
+    }
+
+    private void SaveDisplayOptions(object sender, RoutedEventArgs args) => SaveWindowSettings();
+
     private void OnRendering(object? sender, EventArgs args)
     {
         if (session is null)
+        {
+            if (gamepads != null && IsActive && homeView.IsVisible && !mainMenu.IsKeyboardFocusWithin)
+                NavigateHome(gamepads.Poll().First);
+            else
+                previousHomeButtons = 0;
             return;
-        if (IsActive)
-            padButtons = gamepads?.Poll() ?? (0, 0);
-        UpdateInput();
+        }
+        if (GameHasFocus)
+        {
+            var pads = gamepads?.Poll() ?? (0, 0);
+            session.SetInput(pads.First, pads.Second);
+        }
+        if (session.Pipeline is { } frames)
+        {
+            if (rendererShutdown.IsCompleted)
+                frames.Update(surface.Handle, selectedFilter);
+            if (!frames.UseD3d)
+                PresentFrame(frames);
+            if (frames.Presented && !session.IsOnline && !saveMenuItem.IsEnabled)
+                saveMenuItem.IsEnabled = loadMenuItem.IsEnabled = true;
+            renderStats.Visibility = statsOption.IsChecked ? Visibility.Visible : Visibility.Collapsed;
+            if (statsOption.IsChecked)
+                renderStats.Text = frames.Description;
+        }
         if (statusText.Text != session.Status)
             statusText.Text = session.Status;
     }
 
-    private void OnFrameAvailable()
+    private void PresentFrame(FramePipeline frames)
     {
-        if (windowClosed || Interlocked.Exchange(ref presentPending, 1) != 0)
-            return;
-        try
-        {
-            Dispatcher.BeginInvoke(PresentFrame);
-        }
-        catch (InvalidOperationException)
-        {
-            Interlocked.Exchange(ref presentPending, 0);
-        }
-    }
-
-    private void PresentFrame()
-    {
-        Interlocked.Exchange(ref presentPending, 0);
-        if (session is not { } current)
-            return;
-        if (current.Present(ref bitmap, out var aspectRatio, out var rotation) && bitmap is not null)
+        surface.Visibility = Visibility.Collapsed;
+        if (frames.PresentWpf(ref bitmap, out var aspectRatio, out var rotation) && bitmap is not null)
         {
             var width = bitmap.PixelHeight * aspectRatio;
             var height = bitmap.PixelHeight;
@@ -134,12 +161,10 @@ public partial class MainWindow : Window
                 screen.LayoutTransform = new RotateTransform(-90 * rotation);
             if (!ReferenceEquals(screen.Source, bitmap))
                 screen.Source = bitmap;
-            var localEnabled = !current.IsOnline;
+            var localEnabled = session is { IsOnline: false };
             if (saveMenuItem.IsEnabled != localEnabled)
                 saveMenuItem.IsEnabled = loadMenuItem.IsEnabled = localEnabled;
         }
-        if (statusText.Text != current.Status)
-            statusText.Text = current.Status;
     }
 
     private void CaptureState(object sender, RoutedEventArgs args) =>
@@ -158,7 +183,8 @@ public partial class MainWindow : Window
             RefreshProfileMenu();
             ApplyProfile();
         }
-        Keyboard.Focus(this);
+        if (session is null) Keyboard.Focus(this);
+        else gameView.Focus();
     }
 
     private void ChooseAutoProfile(object sender, RoutedEventArgs args) => SetFixedProfile(null);
@@ -176,7 +202,8 @@ public partial class MainWindow : Window
         keyBindings.Save();
         RefreshProfileMenu();
         ApplyProfile();
-        Keyboard.Focus(this);
+        if (session is null) Keyboard.Focus(this);
+        else gameView.Focus();
     }
 
     private void ApplyProfile()
@@ -184,8 +211,7 @@ public partial class MainWindow : Window
         var localPlatform = localGames.FirstOrDefault(game =>
             string.Equals(game.FilePath, currentGamePath, StringComparison.OrdinalIgnoreCase))?.Machine;
         activeProfile = keyBindings.ResolveProfile(currentGamePath, localPlatform);
-        pressed.Clear();
-        UpdateInput();
+        session?.Keys?.Configure(keyBindings, activeProfile);
         RefreshControlsText();
     }
 
@@ -209,46 +235,53 @@ public partial class MainWindow : Window
                 + $"2P  {keyBindings.Describe(activeProfile, 1)}";
     }
 
+    private bool GameHasFocus => IsActive && gameView.IsKeyboardFocusWithin;
+
+    private void OnMenuClosed(object sender, RoutedEventArgs args)
+    {
+        if (session is null || args.OriginalSource is not MenuItem { Parent: Menu }) return;
+        // Let WPF finish moving between top-level menus before restoring game focus.
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () =>
+        {
+            if (session is not null && IsActive && !mainMenu.Items.OfType<MenuItem>().Any(item => item.IsSubmenuOpen))
+                gameView.Focus();
+        });
+    }
+
+    private nint KeyboardMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+    {
+        const int deviceChange = 0xfe, rawInput = 0xff, languageChange = 0x51, killFocus = 0x08;
+        if (session?.Keys is { } keys)
+        {
+            if (message == rawInput && wParam == 0 && GameHasFocus)
+                keys.Input(lParam);
+            else if (message is deviceChange or languageChange or killFocus)
+                keys.Reset();
+        }
+        // Leave WM_INPUT unhandled so DefWindowProc can clean up the packet.
+        return 0;
+    }
+
     private void OnKeyDown(object sender, KeyEventArgs args)
     {
-        if (session is null)
+        if (session is null || !GameHasFocus)
             return;
         if (args.Key is Key.F5 or Key.F8)
         {
             if (!args.IsRepeat && !session.IsOnline)
                 session.Request(args.Key == Key.F5 ? PlayerSession.StateCommand.Capture : PlayerSession.StateCommand.Restore);
             args.Handled = true;
-            return;
         }
-        UpdateKey(args, down: true);
+        else if (keyBindings.IsBound(activeProfile, args.Key))
+        {
+            // Prevent WPF keyboard navigation. Only Raw Input drives game controls.
+            args.Handled = true;
+        }
     }
 
-    private void OnKeyUp(object sender, KeyEventArgs args) => UpdateKey(args, down: false);
-
-    private void UpdateKey(KeyEventArgs args, bool down)
+    private void ResetGameInput(object sender, EventArgs args)
     {
-        if (session is null || !keyBindings.IsBound(activeProfile, args.Key))
-            return;
-        if (down)
-            pressed.Add(args.Key);
-        else
-            pressed.Remove(args.Key);
-        UpdateInput();
-        args.Handled = true;
-    }
-
-    private void UpdateInput()
-    {
-        if (!IsActive || session is null)
-            return;
-        session.SetInput((ushort)(padButtons.First | keyBindings.BuildMask(activeProfile, 0, pressed)),
-            (ushort)(padButtons.Second | keyBindings.BuildMask(activeProfile, 1, pressed)));
-    }
-
-    private void OnDeactivated(object? sender, EventArgs args)
-    {
-        pressed.Clear();
-        padButtons = default;
+        session?.Keys?.Reset();
         session?.SetInput(0, 0);
     }
 
@@ -262,16 +295,17 @@ public partial class MainWindow : Window
 
     private void CloseGame()
     {
-        displayRefreshRate?.Dispose();
-        displayRefreshRate = null;
         var previous = session;
         session = null;
-        previous?.FrameAvailable -= OnFrameAvailable;
-        Interlocked.Exchange(ref presentPending, 0);
         RefreshUpdateButton();
+        if (inputSource is { IsDisposed: false })
+            inputSource.RemoveHook(KeyboardMessage);
+        inputSource = null;
         previous?.Dispose();
-        pressed.Clear();
-        padButtons = default;
+        if (previous?.Pipeline is { Started: true })
+            rendererShutdown = previous.Shutdown;
+        surface.Visibility = Visibility.Collapsed;
+        renderStats.Visibility = Visibility.Collapsed;
         currentGamePath = null;
         localPlayerLabel = null;
         bitmap = null;
@@ -281,21 +315,6 @@ public partial class MainWindow : Window
         ApplyProfile();
         if (!windowClosed)
             ShowHome();
-    }
-
-    private void ToggleRefreshMatch(object sender, RoutedEventArgs args)
-    {
-        matchRefreshRate = matchRefreshMenuItem.IsChecked;
-        RewindData.SaveMatchRefreshRate(matchRefreshRate);
-        if (!matchRefreshRate)
-        {
-            displayRefreshRate?.Dispose();
-            displayRefreshRate = null;
-        }
-        else if (session is not null)
-        {
-            displayRefreshRate ??= DisplayRefreshRate.TryEnable(this);
-        }
     }
 
     protected override void OnClosing(CancelEventArgs args)
@@ -312,6 +331,8 @@ public partial class MainWindow : Window
         lifetime.Cancel();
         CancelLobbyConnection();
         StopLobbyTimer();
+        updateToastTimer?.Stop();
+        updateToastTimer = null;
         updateCancellation.Cancel();
         updateCancellation.Dispose();
         CloseGame();
@@ -328,6 +349,10 @@ public partial class MainWindow : Window
             || !double.IsFinite(settings.Width) || !double.IsFinite(settings.Height))
             return;
 
+        if (Enum.TryParse<VideoFilter>(settings.Filter, out var filter) && Enum.IsDefined(filter))
+            SetFilter(filter);
+        d3dOption.IsChecked = settings.UseD3d;
+        statsOption.IsChecked = settings.ShowStats;
         Width = Math.Clamp(settings.Width, MinWidth, Math.Max(MinWidth, SystemParameters.WorkArea.Width));
         Height = Math.Clamp(settings.Height, MinHeight, Math.Max(MinHeight, SystemParameters.WorkArea.Height));
         if (settings.Maximized)
@@ -338,6 +363,11 @@ public partial class MainWindow : Window
     {
         var bounds = RestoreBounds;
         if (!bounds.IsEmpty && double.IsFinite(bounds.Width) && double.IsFinite(bounds.Height))
-            RewindData.SaveWindowSettings(new(bounds.Width, bounds.Height, WindowState == WindowState.Maximized));
+            RewindData.SaveWindowSettings(new(bounds.Width, bounds.Height, WindowState == WindowState.Maximized)
+            {
+                Filter = selectedFilter.ToString(),
+                UseD3d = d3dOption.IsChecked,
+                ShowStats = statsOption.IsChecked
+            });
     }
 }

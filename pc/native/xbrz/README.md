@@ -1,0 +1,1 @@
+xBRZ 1.8 by Zenju, GPL v3 with the linking exception described in the source headers. Vendored from https://github.com/atheros/xbrzscale/tree/a2d8dce723e8fab548bf8460b46eeebfc64abca6/xbrz for the Windows video filter.

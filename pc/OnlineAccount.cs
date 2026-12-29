@@ -258,7 +258,12 @@ internal sealed class OnlineAccount
     public Task<byte[]> DownloadRom(CatalogGame game, CancellationToken token) =>
         DownloadAsset($"v1/games/{game.Id}/rom", game.Size, game.Id, "游戏", "下载游戏", token);
 
-    private async Task<byte[]> DownloadAsset(string path, int size, string digest, string kind, string action, CancellationToken token)
+    public const int MaxCoverBytes = 5 * 1024 * 1024;
+
+    public Task<byte[]> DownloadCover(string id, string digest, CancellationToken token) =>
+        DownloadAsset($"v1/games/{id}/cover", null, digest, "封面", "下载封面", token);
+
+    private async Task<byte[]> DownloadAsset(string path, int? size, string digest, string kind, string action, CancellationToken token)
     {
         using var response = await Api.SendAsync(Request(HttpMethod.Get, path),
             HttpCompletionOption.ResponseHeadersRead, token);
@@ -307,21 +312,21 @@ internal sealed class OnlineAccount
         return await Asset.SendAsync(httpsRequest, HttpCompletionOption.ResponseHeadersRead, token);
     }
 
-    private static async Task<byte[]> ReadVerifiedAsset(HttpResponseMessage response, int size, string digest, string kind, CancellationToken token)
+    private static async Task<byte[]> ReadVerifiedAsset(HttpResponseMessage response, int? size, string digest, string kind, CancellationToken token)
     {
         await using var stream = await response.Content.ReadAsStreamAsync(token);
-        using var memory = new MemoryStream(size);
+        using var memory = new MemoryStream(size ?? 0);
         var buffer = new byte[64 * 1024];
         while (true)
         {
             var count = await stream.ReadAsync(buffer, token);
             if (count == 0)
                 break;
-            if (memory.Length + count > size)
+            if (memory.Length + count > (size ?? MaxCoverBytes))
                 throw new InvalidDataException($"下载的{kind}大小与游戏库不一致。");
             memory.Write(buffer, 0, count);
         }
-        if (memory.Length != size)
+        if (size.HasValue && memory.Length != size)
             throw new InvalidDataException($"下载的{kind}大小与游戏库不一致。");
         var data = memory.ToArray();
         var actual = Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant();

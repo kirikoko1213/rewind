@@ -47,7 +47,6 @@ internal static class RewindData
     private static string SettingsPath => Path.Combine(DirectoryPath, "window.json");
     private static string KeyBindingsPath => Path.Combine(DirectoryPath, "keybindings.json");
     private static string SessionPath => Path.Combine(DirectoryPath, "session.json");
-    private static string DisplaySettingsPath => Path.Combine(DirectoryPath, "display.json");
     private static string UserCore => Path.Combine(DirectoryPath, "cores", "fbneo_libretro.dll");
     private static string LegacyCore => Path.Combine(AppContext.BaseDirectory, "cores", "fbneo_libretro.dll");
     public static string ArcadeLibrary => File.Exists(UserCore) || !File.Exists(LegacyCore) ? UserCore : LegacyCore;
@@ -144,32 +143,7 @@ internal static class RewindData
         }
     }
 
-    public static bool ReadMatchRefreshRate()
-    {
-        try
-        {
-            return !File.Exists(DisplaySettingsPath)
-                || JsonSerializer.Deserialize<bool>(File.ReadAllText(DisplaySettingsPath));
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException)
-        {
-            return true;
-        }
-    }
-
-    public static void SaveMatchRefreshRate(bool value)
-    {
-        try
-        {
-            WriteAtomically(DisplaySettingsPath, temporary => File.WriteAllText(temporary, JsonSerializer.Serialize(value)), overwrite: true);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            System.Diagnostics.Trace.TraceWarning("Unable to save Rewind display settings: {0}", error);
-        }
-    }
-
-    private static void WriteAtomically(string destination, Action<string> write, bool overwrite)
+    internal static void WriteAtomically(string destination, Action<string> write, bool overwrite)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
         var temporary = destination + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -188,5 +162,10 @@ internal static class RewindData
         }
     }
 
-    internal sealed record WindowSettings(double Width, double Height, bool Maximized);
+    internal sealed record WindowSettings(double Width, double Height, bool Maximized)
+    {
+        public string? Filter { get; init; }
+        public bool UseD3d { get; init; } = true;
+        public bool ShowStats { get; init; }
+    }
 }

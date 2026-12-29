@@ -1225,6 +1225,8 @@ void FCEUPPU_Power(void) {
 	memset(PALRAM, 0x00, 0x20);
 	memset(UPALRAM, 0x00, 0x03);
 	memset(SPRAM, 0x00, 0x100);
+	/* A new cartridge must not inherit the previous game's fine X scroll. */
+	XOffset = 0;
 	spr_lines_dirty = 1;
 	FCEUPPU_Reset();
 	for (x = 0x2000; x < 0x4000; x += 8) {

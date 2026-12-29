@@ -323,17 +323,6 @@ internal sealed class KeyBindings
         return false;
     }
 
-    public ushort BuildMask(GamePlatform platform, int player, HashSet<Key> pressed)
-    {
-        ushort mask = 0;
-        foreach (var action in Platforms.Get(platform).Actions)
-        {
-            if (pressed.Contains(GetKey(platform, player, action)))
-                mask |= (ushort)(1 << action.Bit);
-        }
-        return mask;
-    }
-
     public string Describe(GamePlatform platform, int player)
     {
         var definition = Platforms.Get(platform);

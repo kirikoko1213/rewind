@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <ApplicationIcon>Rewind.ico</ApplicationIcon>
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
@@ -12,8 +13,12 @@
     <DefaultItemExcludes>$(DefaultItemExcludes);build/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
+    <Resource Include="Rewind.ico" />
     <ApplicationDefinition Remove="App.xaml" />
     <Page Include="App.xaml" />
+    <None Update="native\xbrz\License.txt;native\xbrz\README.md" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="Fonts\PingFangSC\PingFangSC-Regular.ttf;Fonts\PingFangSC\PingFangSC-Medium.ttf;Fonts\PingFangSC\PingFangSC-Semibold.ttf;Fonts\PingFangSC\LICENSE"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="Velopack" Version="1.2.161" />
     <AssemblyMetadata Include="RewindUpdateUrl" Value="$(RewindUpdateUrl)" Condition="'$(RewindUpdateUrl)' != ''" />
     <AssemblyMetadata Include="RewindUpdatePublicKey" Value="$(RewindUpdatePublicKey)" Condition="'$(RewindUpdatePublicKey)' != ''" />

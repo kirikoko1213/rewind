@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Windows;
+using System.Windows.Threading;
 using Velopack;
 
 namespace Rewind.Pc;
@@ -13,6 +14,7 @@ public partial class MainWindow
     private bool updateBusy;
     private bool downloadedUpdate;
     private bool windowClosed;
+    private DispatcherTimer? updateToastTimer;
 
     private async void OnFirstRender(object? sender, EventArgs args)
     {
@@ -31,43 +33,76 @@ public partial class MainWindow
         checkUpdateMenuItem.IsEnabled = false;
         RefreshUpdateButton();
         var installed = "更新";
+        UpdateInfo? release = null;
+        string? notice = null;
         try
         {
             updateManager ??= RewindUpdateManager.Create();
             if (!updateManager.IsInstalled)
             {
-                updateText.Text = "请从 Rewind 安装包或可更新便携包启动。";
-                return;
+                notice = "请从 Rewind 安装包或可更新便携包启动。";
+                updateText.Text = notice;
             }
-
-            installed = $"当前版本 {updateManager.CurrentVersion}";
-            updateText.Text = $"{installed} · 正在检查更新…";
-            var release = await updateManager.CheckForUpdatesAsync();
-            if (windowClosed)
-                return;
-            if (availableUpdate?.TargetFullRelease.Version != release?.TargetFullRelease.Version)
-                downloadedUpdate = false;
-            availableUpdate = release;
-            updateText.Text = release is null ? $"{installed} · 已是最新版本"
-                : $"{installed} · 发现新版 {release.TargetFullRelease.Version}";
+            else
+            {
+                installed = $"当前版本 {updateManager.CurrentVersion}";
+                updateText.Text = $"{installed} · 正在检查更新…";
+                release = await updateManager.CheckForUpdatesAsync();
+                if (windowClosed)
+                    return;
+                if (availableUpdate?.TargetFullRelease.Version != release?.TargetFullRelease.Version)
+                    downloadedUpdate = false;
+                availableUpdate = release;
+                updateText.Text = release is null ? $"{installed} · 已是最新版本"
+                    : $"{installed} · 发现新版 {release.TargetFullRelease.Version}";
+            }
         }
         catch (Exception error)
         {
             Trace.TraceWarning("Unable to check for Rewind updates: {0}", error);
             if (!windowClosed)
-                updateText.Text = error is CryptographicException ? $"{installed} · 更新索引签名校验失败"
+            {
+                notice = error is CryptographicException ? $"{installed} · 更新索引签名校验失败"
                     : manual ? $"{installed} · 检查失败，请确认更新源可以访问。" : installed;
+                updateText.Text = notice;
+            }
         }
         finally
         {
             FinishUpdateOperation();
         }
+
+        if (!manual || windowClosed)
+            return;
+        if (notice is not null)
+        {
+            ShowUpdateToast(notice);
+            return;
+        }
+        if (release is null)
+        {
+            ShowUpdateToast($"{installed} · 已是最新版本");
+            return;
+        }
+
+        var canInstallNow = session is null && lobbyConnection is null;
+        var accepted = UpdateAvailableWindow.Ask(this, $"{updateManager!.CurrentVersion}",
+            $"{release.TargetFullRelease.Version}", canInstallNow);
+        if (!accepted || !canInstallNow || windowClosed || session is not null || lobbyConnection is not null)
+            return;
+        await InstallUpdateAsync(release);
     }
 
     private async void InstallUpdate(object sender, RoutedEventArgs args)
     {
-        if (updateManager is null || availableUpdate is not { } update || session is not null
-            || lobbyConnection is not null || updateBusy)
+        if (availableUpdate is not { } update)
+            return;
+        await InstallUpdateAsync(update);
+    }
+
+    private async Task InstallUpdateAsync(UpdateInfo update)
+    {
+        if (updateManager is null || session is not null || lobbyConnection is not null || updateBusy)
             return;
 
         updateBusy = true;
@@ -148,6 +183,30 @@ public partial class MainWindow
         installUpdateMenuItem.IsEnabled = !updateBusy && session is null && lobbyConnection is null;
         installUpdateMenuItem.ToolTip = session is null && lobbyConnection is null
             ? availableUpdate?.TargetFullRelease.NotesMarkdown : "退出游戏或取消联机房间后可以更新。";
+    }
+
+    private void ShowUpdateToast(string message)
+    {
+        if (windowClosed)
+            return;
+
+        updateToastText.Text = message;
+        updateToast.Visibility = Visibility.Visible;
+        updateToastTimer?.Stop();
+        var timer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher)
+        {
+            Interval = TimeSpan.FromSeconds(2.6),
+        };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            if (!ReferenceEquals(updateToastTimer, timer))
+                return;
+            updateToast.Visibility = Visibility.Collapsed;
+            updateToastTimer = null;
+        };
+        updateToastTimer = timer;
+        timer.Start();
     }
 
     private static bool HasOtherPlayerInstance()

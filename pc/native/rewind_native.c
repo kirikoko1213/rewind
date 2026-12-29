@@ -1,5 +1,6 @@
 #include "fc_host.h"
 #include "arcade_host.h"
+#include "video_bridge.h"
 
 #define EXPORT __declspec(dllexport)
 
@@ -13,14 +14,13 @@ typedef struct {
     double aspect_ratio;
 } rewind_video_info;
 
-typedef struct {
-    uint32_t width;
-    uint32_t height;
-    uint32_t rotation;
-    uint32_t shutdown_requested;
-} rewind_frame_info;
-
 static enum { CORE_NONE, CORE_FC, CORE_ARCADE } active_core;
+
+uint32_t rewind_pixel_capacity(void) {
+    if (active_core == CORE_FC) return FC_WIDTH * FC_HEIGHT;
+    if (active_core == CORE_ARCADE) return ARCADE_MAX_SIDE * ARCADE_MAX_SIDE;
+    return 0;
+}
 
 EXPORT int rewind_open(const void *rom, size_t size, rewind_video_info *info) {
     struct retro_system_av_info av;
@@ -28,7 +28,7 @@ EXPORT int rewind_open(const void *rom, size_t size, rewind_video_info *info) {
     retro_set_controller_port_device(1, RETRO_DEVICE_JOYPAD);
     active_core = CORE_FC;
     *info = (rewind_video_info){
-        FC_WIDTH, FC_HEIGHT, FC_AUDIO_CAPACITY, FC_WIDTH * FC_HEIGHT,
+        FC_WIDTH, FC_HEIGHT, FC_AUDIO_CAPACITY, rewind_pixel_capacity(),
         av.timing.fps, av.timing.sample_rate, av.geometry.aspect_ratio,
     };
     return 1;
@@ -48,7 +48,7 @@ EXPORT int rewind_open_arcade(const wchar_t *library, const char *rom, const cha
     active_core = CORE_ARCADE;
     *info = (rewind_video_info){
         av.geometry.base_width, av.geometry.base_height, ARCADE_AUDIO_CAPACITY,
-        ARCADE_MAX_SIDE * ARCADE_MAX_SIDE,
+        rewind_pixel_capacity(),
         av.timing.fps, av.timing.sample_rate, av.geometry.aspect_ratio,
     };
     return 1;

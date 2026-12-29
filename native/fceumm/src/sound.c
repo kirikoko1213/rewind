@@ -1237,6 +1237,13 @@ void FCEUSND_Power(void) {
 	FCEUSS_SetHostChunk(FCEUSS_CHUNK_SOUND, &neofilter_state_chunk);
 	SetNESSoundMap();
 	memset(PSG, 0x00, sizeof(PSG));
+	/* Restore cold-start channel phases on power-on, including when the
+	 * frontend reuses this core for another netplay session. */
+	memset(SweepCount, 0, sizeof(SweepCount));
+	memset(RectDutyCount, 0, sizeof(RectDutyCount));
+	lq_triacc = lq_noiseacc = 0;
+	lq_tcout = 0;
+	DMCDMABuf = 0;
 	FCEUSND_Reset();
 
 	memset(Wave, 0, sizeof(Wave));
@@ -1440,6 +1447,9 @@ SFORMAT FCEUSND_STATEINFO[] = {
 	{ &DMCShift, 1, "5SHF" },
 
 	{ &DMCHaveDMA, 1, "5VDM" },
+	/* A rollback must restore the prefetched byte along with its ready flag.
+	 * Otherwise the next shift loads a byte from the discarded future. */
+	{ &DMCDMABuf, 1, "5BUF" },
 	{ &DMCHaveSample, 1, "5VSP" },
 
 	{ &DMCSizeLatch, 1, "5SZL" },
