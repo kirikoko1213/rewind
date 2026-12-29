@@ -55,7 +55,7 @@ internal class ControlLayout private constructor(
 
     fun configureCombo(key: TouchKey, mask: Int): ControlLayout {
         require(key in ComboSlots && validCombo(mask))
-        val placement = keys[key] ?: KeyPlacement(65f - ComboSlots.indexOf(key) * 10f, 59f, 52f)
+        val placement = keys[key] ?: KeyPlacement(69f - ComboSlots.indexOf(key) * 10f, 59f, 52f)
         return ControlLayout(keys + (key to placement), combos + (key to mask))
     }
 
@@ -84,15 +84,15 @@ internal class ControlLayout private constructor(
 
     companion object {
         val Default = ControlLayout(mapOf(
-            TouchKey.Direction to KeyPlacement(14f, 78f, 116f),
-            TouchKey.BB to KeyPlacement(77f, 59f, 60f),
-            TouchKey.AA to KeyPlacement(88f, 59f, 60f),
-            TouchKey.B to KeyPlacement(77f, 82f, 60f),
-            TouchKey.A to KeyPlacement(88f, 82f, 60f),
+            TouchKey.Direction to KeyPlacement(14f, 71f, 140f),
+            TouchKey.BB to KeyPlacement(81f, 54f, 64f),
+            TouchKey.AA to KeyPlacement(92f, 49f, 64f),
+            TouchKey.B to KeyPlacement(81f, 76f, 64f),
+            TouchKey.A to KeyPlacement(92f, 71f, 64f),
             TouchKey.Select to KeyPlacement(44f, 87f, 65f),
             TouchKey.Start to KeyPlacement(56f, 87f, 65f),
-            TouchKey.Rewind to KeyPlacement(82.5f, 35f, PlaybackKeySize),
-            TouchKey.FastForward to KeyPlacement(14f, 47f, PlaybackKeySize),
+            TouchKey.Rewind to KeyPlacement(6f, 12f, PlaybackKeySize),
+            TouchKey.FastForward to KeyPlacement(16f, 12f, PlaybackKeySize),
         ))
 
         fun decode(json: String): ControlLayout {

@@ -4,6 +4,10 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -43,9 +47,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import kotlin.math.roundToInt
 
-private val KeyFill = Color.Black.copy(alpha = .48f)
-private val KeyOutline = Color.White.copy(alpha = .46f)
-private val KeyLabel = Color(0xfff4eee2)
+// Keep the native video surface independent of the touch overlay.
+private val KeyFill = Color(0x80101838)
+private val KeyHighlight = Brush.linearGradient(listOf(Color(0x33ffffff), Color(0x05000022)))
+private val KeyOutline = Brush.verticalGradient(listOf(Color(0x99ffffff), Color(0x38ffffff)))
+private fun Modifier.glassKey(fill: Color = KeyFill) = background(fill, CircleShape)
+    .background(KeyHighlight, CircleShape).border(1.dp, KeyOutline, CircleShape)
+
 private val SettingsRailWidth = 64.dp
 
 internal enum class PlayerSettings { Menu, Display, Region, FastForward, Turbo }
@@ -90,6 +98,7 @@ internal fun LandscapePlayer(
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
         GameSurface(emulator, displayMode)
+        if (editing) Box(Modifier.matchParentSize().background(Color(0x34081230)))
         BoxWithConstraints(
             Modifier.fillMaxSize().windowInsetsPadding(
                 WindowInsets.displayCutout.union(WindowInsets.mandatorySystemGestures),
@@ -184,22 +193,17 @@ private fun GameSettingsMenu(
     }
 
     Box {
-        FilledTonalIconButton(
-            onClick = { showSettings(PlayerSettings.Menu) },
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = if (expanded) colors.primary else colors.surface,
-                contentColor = if (expanded) colors.onPrimary else colors.primary,
-            ),
-        ) {
-            Icon(painterResource(R.drawable.ic_player_settings), contentDescription = "游戏设置")
+        IconButton(onClick = { showSettings(PlayerSettings.Menu) },
+            modifier = Modifier.size(46.dp).glassKey(if (expanded) colors.primary else KeyFill)) {
+            Icon(painterResource(R.drawable.ic_player_settings), contentDescription = "游戏设置", tint = Color.White)
         }
         DropdownMenu(
             expanded = expanded,
             onDismissRequest = { showSettings(null) },
             modifier = Modifier.width(224.dp),
             offset = DpOffset(0.dp, 4.dp),
-            shape = RoundedCornerShape(16.dp),
-            containerColor = colors.surface,
+            shape = RoundedCornerShape(24.dp),
+            containerColor = colors.surface.copy(alpha = .96f),
             border = BorderStroke(1.dp, colors.outlineVariant),
         ) {
             Text(
@@ -329,20 +333,10 @@ private fun HoldButton(input: FastForwardInput, modifier: Modifier, rewind: Bool
 @Composable
 private fun PlaybackFace(pressed: Boolean, modifier: Modifier, rewind: Boolean) {
     val colors = MaterialTheme.colorScheme
-    val color by animateColorAsState(
-        if (pressed) colors.onPrimary else colors.primary,
-        label = "快进图标",
-    )
-    val background by animateColorAsState(
-        if (pressed) colors.primary else colors.surface.copy(alpha = .88f),
-        label = "快进底色",
-    )
-    Box(
-        modifier.background(background, CircleShape),
-        contentAlignment = Alignment.Center,
-    ) {
+    val background by animateColorAsState(if (pressed) colors.primary else KeyFill, label = "播放键")
+    Box(modifier.glassKey(background), contentAlignment = Alignment.Center) {
         Icon(painterResource(if (rewind) R.drawable.ic_rewind else R.drawable.ic_fast_forward), contentDescription = null,
-            modifier = Modifier.fillMaxSize(.48f), tint = color)
+            modifier = Modifier.fillMaxSize(.48f), tint = Color.White)
     }
 }
 
@@ -456,15 +450,14 @@ private fun DirectGameKey(key: TouchKey, current: Int, modifier: Modifier, chang
 }
 
 @Composable
-private fun KeyFace(key: TouchKey, pressed: Int, modifier: Modifier) {
+private fun KeyFace(key: TouchKey, pressed: Int, modifier: Modifier, selected: Boolean = false) {
     val accent = MaterialTheme.colorScheme.primary
     if (key == TouchKey.Direction) {
-        DirectionFace(pressed, accent, modifier)
+        DirectionFace(pressed, accent, modifier.glassKey(if (selected) accent else KeyFill))
     } else {
-        val fill by animateColorAsState(if (pressed != 0) accent else KeyFill, label = "按键底色")
-        Box(modifier.background(fill, CircleShape)
-            .border(1.dp, if (pressed != 0) accent else KeyOutline, CircleShape), contentAlignment = Alignment.Center) {
-            Text(key.label, color = if (pressed != 0) Color.Black else KeyLabel, fontWeight = FontWeight.SemiBold,
+        val fill by animateColorAsState(if (pressed != 0 || selected) accent else KeyFill, label = "按键底色")
+        Box(modifier.glassKey(fill), contentAlignment = Alignment.Center) {
+            Text(key.label, color = Color.White, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, softWrap = false, style = if (key.heightRatio < 1f) {
                     MaterialTheme.typography.labelSmall
                 } else {
@@ -476,20 +469,22 @@ private fun KeyFace(key: TouchKey, pressed: Int, modifier: Modifier) {
 
 @Composable
 private fun DirectionFace(pressed: Int, accent: Color, modifier: Modifier) {
-    val shape = RoundedCornerShape(13.dp)
-    BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
-        val size = maxWidth
-        Box(Modifier.size(size * .96f, size * .36f).background(KeyFill, shape).border(1.dp, KeyOutline, shape))
-        Box(Modifier.size(size * .36f, size * .96f).background(KeyFill, shape).border(1.dp, KeyOutline, shape))
-        Box(Modifier.size(size * .32f).background(KeyFill, RoundedCornerShape(5.dp)))
-        Text("▲", Modifier.align(Alignment.TopCenter).padding(top = size * .08f),
-            color = if (pressed and Buttons.UP != 0) accent else KeyLabel)
-        Text("▼", Modifier.align(Alignment.BottomCenter).padding(bottom = size * .08f),
-            color = if (pressed and Buttons.DOWN != 0) accent else KeyLabel)
-        Text("◀", Modifier.align(Alignment.CenterStart).padding(start = size * .1f),
-            color = if (pressed and Buttons.LEFT != 0) accent else KeyLabel)
-        Text("▶", Modifier.align(Alignment.CenterEnd).padding(end = size * .1f),
-            color = if (pressed and Buttons.RIGHT != 0) accent else KeyLabel)
+    Canvas(modifier) {
+        val radius = size.minDimension / 2
+        drawCircle(Color.White.copy(alpha = .16f), radius * .32f)
+        fun arrow(angle: Float, mask: Int) = rotate(angle) {
+            val tip = center.copy(y = radius * .21f)
+            val active = pressed and mask != 0
+            if (active) drawCircle(accent, radius * .22f, tip.copy(y = radius * .27f))
+            for (side in -1..1 step 2) {
+                drawLine(Color.White, tip, tip + Offset(side * radius * .09f, radius * .1f),
+                    radius * .045f, StrokeCap.Round)
+            }
+        }
+        arrow(0f, Buttons.UP)
+        arrow(90f, Buttons.RIGHT)
+        arrow(180f, Buttons.DOWN)
+        arrow(270f, Buttons.LEFT)
     }
 }
 
@@ -517,40 +512,47 @@ private fun ControlEditor(
                     .semantics { contentDescription = "移动 ${key.label}" }
                     .clickable { selected = key }
                     .pointerInput(key, viewport) {
-                        detectDragGestures(onDragStart = { selected = key }) { change, delta ->
+                        // A separate handle would expand to a 48 dp touch target over the key's center.
+                        var resize = false
+                        detectDragGestures(
+                            onDragStart = { down, _, _ ->
+                                val corner = minOf(22.dp.toPx(), minOf(size.width, size.height) * .45f)
+                                resize = selected == key && key.fixedSize == null &&
+                                    down.position.x >= size.width - corner && down.position.y >= size.height - corner
+                                selected = key
+                            },
+                            orientationLock = null, onDragEnd = {}, onDragCancel = {}, shouldAwaitTouchSlop = { true },
+                        ) { change, delta ->
                             change.consume()
                             val dx = delta.x / density
                             val dy = delta.y / density
-                            moveKey(key) { viewport.move(key, it, dx, dy) }
+                            moveKey(key) {
+                                if (resize) it.copy(size = it.size + dx + dy) else viewport.move(key, it, dx, dy)
+                            }
                         }
                     }) {
                     if (key == TouchKey.FastForward || key == TouchKey.Rewind) {
-                        PlaybackFace(false, Modifier.fillMaxSize(), rewind = key == TouchKey.Rewind)
+                        PlaybackFace(isSelected, Modifier.fillMaxSize(), rewind = key == TouchKey.Rewind)
                     } else {
-                        KeyFace(key, 0, Modifier.fillMaxSize())
+                        KeyFace(key, 0, Modifier.fillMaxSize(), isSelected)
                     }
                     if (isSelected) {
-                        Box(Modifier.matchParentSize().border(1.dp, accent, RoundedCornerShape(8.dp)))
+                        Box(Modifier.matchParentSize().border(2.dp, Color.White, CircleShape))
                     }
                     if (isSelected && key.fixedSize == null) {
-                        Box(Modifier.align(Alignment.BottomEnd).size(26.dp).background(accent, CircleShape)
-                            .semantics { contentDescription = "缩放 ${key.label}" }
-                            .pointerInput(key) {
-                                detectDragGestures { change, delta ->
-                                    change.consume()
-                                    val amount = (delta.x + delta.y) / density
-                                    moveKey(key) { it.copy(size = it.size + amount) }
-                                }
-                            }, contentAlignment = Alignment.Center) {
-                            Text("↘", color = Color.Black)
+                        Box(Modifier.align(Alignment.BottomEnd).offset(6.dp, 6.dp).size(26.dp)
+                            .background(Color.White, CircleShape)
+                            .semantics { contentDescription = "缩放 ${key.label}" }, contentAlignment = Alignment.Center) {
+                            Text("↘", color = accent, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
             }
         }
+        if (comboDialog) return@Box
         val toolbarAlign = if (layout[selected].y < 30f) Alignment.BottomCenter else Alignment.TopCenter
-        Surface(Modifier.align(toolbarAlign).padding(6.dp).zIndex(2f), shape = RoundedCornerShape(12.dp),
-            color = MaterialTheme.colorScheme.surface.copy(alpha = .94f)) {
+        Surface(Modifier.align(toolbarAlign).padding(6.dp).zIndex(2f), shape = CircleShape, shadowElevation = 5.dp,
+            color = MaterialTheme.colorScheme.surface.copy(alpha = .96f)) {
             Row(horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                 TextButton(onClick = discard) { Text("取消") }
                 Box {
@@ -565,7 +567,8 @@ private fun ControlEditor(
                 TextButton(onClick = { comboDialog = true }) {
                     Text("组合键 ${layout.combos.size}/${ComboSlots.size}")
                 }
-                TextButton(onClick = save) { Text("保存") }
+                Button(onClick = save, modifier = Modifier.padding(end = 5.dp).height(38.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp)) { Text("保存") }
             }
         }
     }

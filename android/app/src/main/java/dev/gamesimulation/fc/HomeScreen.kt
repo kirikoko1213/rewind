@@ -5,11 +5,16 @@ import android.text.format.Formatter
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -36,7 +41,7 @@ import kotlinx.coroutines.withContext
 
 internal enum class HomeTab(val label: String, val icon: Int) {
     Library("游戏库", R.drawable.ic_library),
-    Downloaded("我的游戏", R.drawable.ic_downloaded),
+    Downloaded("我的游戏", R.drawable.ic_game_controller),
     Settings("设置", R.drawable.ic_player_settings),
 }
 
@@ -62,19 +67,21 @@ internal fun HomeScreen(
     val colors = MaterialTheme.colorScheme
     val busy = loading || downloading != null
     var deleting by remember { mutableStateOf<Game?>(null) }
-    Column(Modifier.fillMaxSize().background(colors.background)
+    Box(Modifier.fillMaxSize().background(colors.background)
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
-        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 840.dp).fillMaxSize()) {
                 Row(
                     Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 4.dp)
                         .heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(tab.label, Modifier.weight(1f), style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.SemiBold)
+                    Text(tab.label, Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge,
+                        fontWeight = FontWeight.Bold)
                     if (tab == HomeTab.Library) {
-                        IconButton(onClick = refresh, enabled = !busy && !catalogLoading) {
+                        FilledIconButton(onClick = refresh, enabled = !busy && !catalogLoading,
+                            colors = IconButtonDefaults.filledIconButtonColors(
+                                containerColor = colors.surface, contentColor = colors.primary)) {
                             Icon(painterResource(R.drawable.ic_refresh), contentDescription = "刷新游戏库")
                         }
                     }
@@ -84,7 +91,6 @@ internal fun HomeScreen(
                 }
                 when (tab) {
                     HomeTab.Library -> {
-                        PlatformFilters()
                         val entries = remember(games, catalog) {
                             val cached = games.associateBy { it.id }
                             catalog.map { HomeGame(it, cached[it.id]) }
@@ -102,7 +108,11 @@ internal fun HomeScreen(
                                         Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                                         color = colors.error, style = MaterialTheme.typography.bodySmall)
                                 }
-                                GameList(entries, libraryScroll, profile, store, busy, play, download)
+                                GameList(entries, libraryScroll, profile, store, busy, play, download,
+                                    featured = remember(entries) {
+                                        entries.maxByOrNull { it.game?.lastPlayed ?: -1L }?.takeIf { it.game != null }
+                                            ?: entries.firstOrNull { it.coverHash.isNotEmpty() } ?: entries.first()
+                                    })
                             }
                         }
                     }
@@ -125,31 +135,34 @@ internal fun HomeScreen(
                 }
             }
         }
-        NavigationBar(
-            modifier = Modifier.navigationBarsPadding().height(64.dp),
-            containerColor = colors.surface,
-            windowInsets = WindowInsets(0, 0, 0, 0),
+        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, colors.background, colors.background)))
+            .navigationBarsPadding().height(100.dp))
+        Surface(
+            modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding()
+                .padding(horizontal = 22.dp, vertical = 10.dp).widthIn(max = 420.dp).fillMaxWidth(),
+            shape = CircleShape, color = colors.surface.copy(alpha = .96f), shadowElevation = 9.dp,
         ) {
-            HomeTab.entries.forEach { destination ->
-                val hasUpdate = destination == HomeTab.Settings && updateVersion != null
-                NavigationBarItem(
-                    selected = tab == destination,
-                    onClick = { changeTab(destination) },
-                    modifier = if (hasUpdate) Modifier.semantics { stateDescription = "有更新" } else Modifier,
-                    icon = {
-                        BadgedBox(badge = {
-                            if (hasUpdate) Badge(modifier = Modifier.size(6.dp), containerColor = colors.primary)
-                        }) {
-                            Icon(painterResource(destination.icon), contentDescription = null)
+            Row(Modifier.padding(5.dp)) {
+                HomeTab.entries.forEach { destination ->
+                    val selected = tab == destination
+                    val hasUpdate = destination == HomeTab.Settings && updateVersion != null
+                    val fill by animateColorAsState(if (selected) colors.primaryContainer else Color.Transparent)
+                    val tint by animateColorAsState(if (selected) colors.primary else colors.onSurface)
+                    Column(
+                        Modifier.weight(1f).clip(CircleShape).background(fill)
+                            .selectable(selected, role = Role.Tab) { changeTab(destination) }
+                            .semantics { if (hasUpdate) stateDescription = "有更新" }
+                            .heightIn(min = 52.dp).padding(vertical = 5.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        BadgedBox(badge = { if (hasUpdate) Badge() }) {
+                            Icon(painterResource(destination.icon), null, Modifier.size(23.dp), tint = tint)
                         }
-                    },
-                    label = { Text(destination.label) },
-                    colors = NavigationBarItemDefaults.colors(
-                        indicatorColor = colors.primary.copy(alpha = .16f),
-                        selectedIconColor = colors.primary, selectedTextColor = colors.primary,
-                        unselectedIconColor = colors.onSurfaceVariant, unselectedTextColor = colors.onSurfaceVariant,
-                    ),
-                )
+                        Text(destination.label, color = tint, style = MaterialTheme.typography.labelSmall)
+                    }
+                }
             }
         }
     }
@@ -171,23 +184,45 @@ internal fun HomeScreen(
 
 @Composable
 private fun PlatformFilters() {
-    Row(
-        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 2.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
+    val colors = MaterialTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(vertical = 12.dp).background(colors.surfaceVariant, CircleShape)
+        .padding(3.dp)) {
         listOf("FC", "MD", "SFC", "GB", "GBA").forEach { platform ->
             val supported = platform == "FC"
-            FilterChip(
-                selected = supported,
-                enabled = supported,
-                onClick = {},
-                label = { Text(platform) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = .16f),
-                    selectedLabelColor = MaterialTheme.colorScheme.primary,
-                ),
-            )
+            Surface(Modifier.weight(1f), shape = CircleShape, shadowElevation = if (supported) 1.dp else 0.dp,
+                color = if (supported) colors.surface else Color.Transparent) {
+                Text(platform, Modifier.padding(vertical = 5.dp), textAlign = TextAlign.Center,
+                    color = if (supported) colors.onSurface else colors.onSurfaceVariant.copy(alpha = .7f),
+                    style = MaterialTheme.typography.labelLarge)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeaturedGame(item: HomeGame, profile: CloudProfile, store: GameStore, busy: Boolean, launch: () -> Unit) {
+    val shape = RoundedCornerShape(24.dp)
+    Box(Modifier.fillMaxWidth().height(164.dp).clip(shape)
+        .background(Brush.linearGradient(listOf(Color(0xff627fff), Color(0xff422873))))
+        .clickable(enabled = !busy, role = Role.Button, onClick = launch)) {
+        GameCover(item.coverHash, item.entry, item.game, profile, store, Modifier.fillMaxSize())
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+            listOf(Color.Transparent, Color(0x22000020), Color(0xd9090b28)))))
+        Row(Modifier.align(Alignment.BottomStart).padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text(when {
+                    item.game == null -> "获取游戏"
+                    item.game.lastPlayed > 0 -> "继续游戏"
+                    else -> "开始游戏"
+                }, color = Color.White, style = MaterialTheme.typography.labelMedium)
+                Text(item.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 23.sp,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Box(Modifier.size(46.dp).background(Color.White, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(painterResource(if (item.game == null) R.drawable.ic_cloud_download else R.drawable.ic_play),
+                    null, tint = Color(0xff171832))
+            }
         }
     }
 }
@@ -197,14 +232,28 @@ private fun GameList(
     entries: List<HomeGame>, scroll: LazyListState, profile: CloudProfile, store: GameStore,
     busy: Boolean, play: (CatalogGame?, Game) -> Unit,
     download: (CatalogGame) -> Unit, cloudSaves: ((Game) -> Unit)? = null,
-    deleteLocalGame: ((Game) -> Unit)? = null,
+    deleteLocalGame: ((Game) -> Unit)? = null, featured: HomeGame? = null,
 ) {
     LazyColumn(
-        state = scroll,
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 10.dp),
+        modifier = Modifier.navigationBarsPadding(), state = scroll,
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 94.dp),
     ) {
-        items(entries, key = { it.id }) { item ->
-            GameRow(item, profile, store, busy, play, download, cloudSaves, deleteLocalGame)
+        if (featured != null) {
+            item(key = "featured") {
+                FeaturedGame(featured, profile, store, busy) {
+                    if (featured.game != null) play(featured.entry, featured.game) else featured.entry?.let(download)
+                }
+                PlatformFilters()
+            }
+        }
+        itemsIndexed(entries, key = { _, item -> item.id }) { index, item ->
+            val top = if (index == 0) 22.dp else 0.dp
+            val bottom = if (index == entries.lastIndex) 22.dp else 0.dp
+            Column(Modifier.background(MaterialTheme.colorScheme.surface,
+                RoundedCornerShape(top, top, bottom, bottom)).padding(horizontal = 12.dp)) {
+                if (index > 0) HorizontalDivider(Modifier.padding(start = 60.dp), thickness = .5.dp)
+                GameRow(item, profile, store, busy, play, download, cloudSaves, deleteLocalGame)
+            }
         }
     }
 }
@@ -230,23 +279,21 @@ private fun GameRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(item.title, style = MaterialTheme.typography.titleMedium,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(sizeLabel, color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            Text("FC  ·  $sizeLabel", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
         FilledTonalButton(
-            modifier = Modifier.widthIn(min = 72.dp),
+            modifier = Modifier.widthIn(min = 62.dp).height(34.dp),
             enabled = !busy,
             onClick = { if (game != null) play(entry, game) else entry?.let(download) },
             colors = ButtonDefaults.filledTonalButtonColors(
-                containerColor = if (game == null) colors.surface else colors.primary,
-                contentColor = if (game == null) colors.primary else colors.onPrimary,
+                containerColor = colors.primaryContainer,
+                contentColor = colors.primary,
             ),
             contentPadding = PaddingValues(horizontal = 12.dp),
         ) {
-            Text(when {
-                game == null -> "获取"
-                game.lastPlayed > 0L -> "继续"
-                else -> "启动"
-            }, maxLines = 1)
+            if (game == null) {
+                Icon(painterResource(R.drawable.ic_cloud_download), "获取${item.title}", Modifier.size(22.dp))
+            } else Text(if (game.lastPlayed > 0L) "继续" else "开始", maxLines = 1)
         }
         if (game != null && (cloudSaves != null || deleteLocalGame != null)) {
             Box {
@@ -273,7 +320,9 @@ private fun GameRow(
 }
 
 @Composable
-private fun GameCover(hash: String, entry: CatalogGame?, game: Game?, profile: CloudProfile, store: GameStore) {
+private fun GameCover(hash: String, entry: CatalogGame?, game: Game?, profile: CloudProfile, store: GameStore,
+    modifier: Modifier = Modifier.size(50.dp).clip(RoundedCornerShape(12.dp)),
+) {
     val context = LocalContext.current
     val cover by produceState<ImageBitmap?>(null, hash, entry?.id, game?.id, profile) {
         value = null
@@ -292,7 +341,6 @@ private fun GameCover(hash: String, entry: CatalogGame?, game: Game?, profile: C
             }.getOrNull()
         }
     }
-    val modifier = Modifier.size(54.dp).clip(RoundedCornerShape(8.dp))
     val image = cover
     if (image != null) {
         Image(image, contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
@@ -336,7 +384,8 @@ private fun HomeSettings(
 ) {
     val colors = MaterialTheme.colorScheme
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxSize().navigationBarsPadding().verticalScroll(rememberScrollState())
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Card(colors = CardDefaults.cardColors(containerColor = colors.surface), shape = RoundedCornerShape(16.dp)) {

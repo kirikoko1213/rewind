@@ -47,10 +47,17 @@ import kotlinx.coroutines.withContext
 import java.text.DateFormat
 import java.util.Date
 
-private val Cream = Color(0xfff4eee2)
-private val Amber = Color(0xffffb44a)
-private val Ink = Color(0xff161719)
-private val Panel = Color(0xff25262a)
+private val RewindColors = lightColorScheme(
+    primary = Color(0xff0072ee), onPrimary = Color.White,
+    primaryContainer = Color(0xffe5efff), onPrimaryContainer = Color(0xff0058b8),
+    secondary = Color(0xff006add), secondaryContainer = Color(0xffe5efff),
+    onSecondaryContainer = Color(0xff0058b8),
+    background = Color(0xfff4f4f9), onBackground = Color(0xff17171b),
+    surface = Color.White, onSurface = Color(0xff17171b),
+    surfaceContainer = Color(0xfff5f5fa), surfaceContainerHigh = Color(0xfffafaff),
+    surfaceVariant = Color(0xffe8e8ef), onSurfaceVariant = Color(0xff63636e),
+    outlineVariant = Color(0xffe5e5ec), error = Color(0xffd92726),
+)
 private const val NoticeDurationMillis = 1800L
 private class StatusNotice(val text: String)
 
@@ -62,16 +69,13 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
+            statusBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.BLACK),
+            navigationBarStyle = SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.BLACK),
         )
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(
-                primary = Amber, onPrimary = Ink, background = Ink, onBackground = Cream,
-                surface = Panel, onSurface = Cream, onSurfaceVariant = Color(0xffc7c0b4),
-            )) {
-                Surface(color = Ink, modifier = Modifier.fillMaxSize()) { SessionContent() }
+            MaterialTheme(colorScheme = RewindColors) {
+                Surface(color = RewindColors.background, modifier = Modifier.fillMaxSize()) { SessionContent() }
             }
         }
     }
