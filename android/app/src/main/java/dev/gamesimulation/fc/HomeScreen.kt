@@ -6,6 +6,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.graphics.Brush
@@ -25,6 +27,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -143,14 +150,28 @@ internal fun HomeScreen(
                 .padding(horizontal = 22.dp, vertical = 10.dp).widthIn(max = 420.dp).fillMaxWidth(),
             shape = CircleShape, color = colors.surface.copy(alpha = .96f), shadowElevation = 9.dp,
         ) {
-            Row(Modifier.padding(5.dp)) {
+            val position by animateFloatAsState(
+                targetValue = tab.ordinal.toFloat(),
+                animationSpec = spring(stiffness = 550f),
+                label = "底部导航选中位置",
+            )
+            Row(Modifier.padding(5.dp).drawBehind {
+                val width = size.width / HomeTab.entries.size
+                val x = if (layoutDirection == LayoutDirection.Ltr) position * width
+                    else size.width - (position + 1f) * width
+                drawRoundRect(
+                    color = colors.primaryContainer,
+                    topLeft = Offset(x, 0f),
+                    size = Size(width, size.height),
+                    cornerRadius = CornerRadius(size.height / 2f),
+                )
+            }) {
                 HomeTab.entries.forEach { destination ->
                     val selected = tab == destination
                     val hasUpdate = destination == HomeTab.Settings && updateVersion != null
-                    val fill by animateColorAsState(if (selected) colors.primaryContainer else Color.Transparent)
                     val tint by animateColorAsState(if (selected) colors.primary else colors.onSurface)
                     Column(
-                        Modifier.weight(1f).clip(CircleShape).background(fill)
+                        Modifier.weight(1f).clip(CircleShape)
                             .selectable(selected, role = Role.Tab) { changeTab(destination) }
                             .semantics { if (hasUpdate) stateDescription = "有更新" }
                             .heightIn(min = 52.dp).padding(vertical = 5.dp),
