@@ -10,6 +10,7 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
 
     private readonly CancellationTokenSource stop = new();
     private readonly ConcurrentQueue<StateCommand> stateCommands = new();
+    private readonly ConcurrentQueue<(CheatWrite[] Writes, TaskCompletionSource<bool> Result)> cheatChanges = new();
     private volatile FramePipeline? pipeline;
     public FramePipeline? Pipeline => pipeline;
     public bool UseD3d { get; init; }
@@ -39,6 +40,26 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
             stateCommands.Enqueue(command);
     }
 
+    public Task<bool> ChangeCheatsAsync(CheatWrite[] writes)
+    {
+        if (IsOnline || execution is not { IsCompleted: false } || stop.IsCancellationRequested)
+            return Task.FromResult(false);
+        var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        cheatChanges.Enqueue((writes, result));
+        return result.Task;
+    }
+
+    // Called only by the simulation thread, between frames.
+    private static bool ConfigureCheats(EmulatorCore core, bool cartridge, IReadOnlyList<CheatWrite> writes,
+        ref IReadOnlyList<CheatWrite>? arcadeCheats)
+    {
+        if (writes.Any(write => write.IsFc != cartridge)) return false;
+        if (cartridge)
+            return core.SetFcCheats(writes.Select(write => (write.Address << 8) | write.Value).ToArray());
+        arcadeCheats = writes;
+        return true;
+    }
+
     private void Run()
     {
         if (room is not null)
@@ -50,27 +71,12 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
         if (room is not null && ownedLink is not null)
             ownedLink.MatchContent(room.Host, game!.Fingerprint);
         var cartridge = string.Equals(Path.GetExtension(path), ".nes", StringComparison.OrdinalIgnoreCase);
-        CheatWrite[]? sharedCheats = null;
-        if (link is not null && room is RelayRoom { CheatSummary.Length: > 0 } relay)
-            sharedCheats = link.ExchangeSharedCheats(room.Host, cartridge, relay.SharedCheats);
         EmulatorCore.SetNetplay(link is not null);
         using var core = EmulatorCore.Load(game?.ContentPath ?? path, game?.CoreDataDirectory);
-        IReadOnlyList<CheatWrite>? activeCheats = room is null ? cheats : sharedCheats;
-        var fcCheats = cartridge ? activeCheats : null;
-        if (fcCheats is { Count: > 0 })
-        {
-            var packed = new int[fcCheats.Count];
-            for (var index = 0; index < fcCheats.Count; index++)
-            {
-                var write = fcCheats[index];
-                if (!write.IsFc)
-                    throw new InvalidDataException("该金手指不适用于 FC 游戏。");
-                packed[index] = (write.Address << 8) | write.Value;
-            }
-            if (!core.SetFcCheats(packed))
-                throw new InvalidDataException("金手指包含无效的 FC 内存地址。");
-        }
-        var arcadeCheats = cartridge ? null : activeCheats;
+        var activeCheats = IsOnline ? null : cheats;
+        IReadOnlyList<CheatWrite>? arcadeCheats = null;
+        if (activeCheats is { Count: > 0 } && !ConfigureCheats(core, cartridge, activeCheats, ref arcadeCheats))
+            throw new InvalidDataException("金手指与当前游戏不匹配。");
         var video = core.Info;
         var frames = new FramePipeline(video, UseD3d, IsOnline);
         pipeline = frames;
@@ -86,7 +92,7 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
         {
             activity = "正在校验游戏状态…";
             rollback = new RollbackSession(core, link, room.Host,
-                (frame, first, second, sound, present) => Step(core, frame, first, second, sound, present, arcadeCheats), audio,
+                (_, first, second, sound, present) => frames.Step(first, second, sound, present), audio,
                 (frame, restored) =>
                 {
                     if (!restored)
@@ -118,6 +124,12 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
             {
                 rollback.Advance(first);
                 continue;
+            }
+
+            while (cheatChanges.TryDequeue(out var change))
+            {
+                bool applied = ConfigureCheats(core, cartridge, change.Writes, ref arcadeCheats);
+                change.Result.TrySetResult(applied);
             }
 
             var held = (Shortcut)input & Shortcut.All;
@@ -194,7 +206,7 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
         }
     }
 
-    // Neo Geo BIOS 自检结束前不写工作 RAM；按模拟帧号判断，回滚重放时也会得到相同结果。
+    // Neo Geo BIOS 自检结束前不写工作 RAM。
     private const uint ArcadeCheatWarmupFrames = 720;
 
     private int Step(EmulatorCore core, uint frameIndex, ushort first, ushort second, short[] samples, bool present,
@@ -257,6 +269,8 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
     public void Dispose()
     {
         stop.Cancel();
+        while (cheatChanges.TryDequeue(out var change))
+            change.Result.TrySetResult(false);
         if (execution is null)
             preopenedLink?.Dispose();
         try

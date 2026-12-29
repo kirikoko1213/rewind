@@ -8,10 +8,10 @@ namespace Rewind.Pc;
 internal abstract partial class GameLink
 {
     // RWC1 control envelope supported by existing HTTP/WebSocket relays.
-    // Subtype 1 at byte 7 distinguishes snapshots from cheat configuration (0).
+    protected const int SnapshotPacketSize = 32 * 1024;
     private static ReadOnlySpan<byte> SnapshotTag => "RWC1SYN\u0001"u8;
     private const int HeaderSize = 56;
-    private const int PayloadSize = SharedCheatProtocol.PacketSize - HeaderSize;
+    private const int PayloadSize = SnapshotPacketSize - HeaderSize;
     private const int MaxSnapshot = 64 * 1024 * 1024;
 
     // Both peers vote, including when the guest rejected a snapshot. A negative
@@ -42,7 +42,7 @@ internal abstract partial class GameLink
                 payload = compressed.AsSpan(0, size);
         }
 
-        var packet = new byte[SharedCheatProtocol.PacketSize];
+        var packet = new byte[SnapshotPacketSize];
         SnapshotTag.CopyTo(packet);
         BinaryPrimitives.WriteUInt32LittleEndian(packet.AsSpan(8), frame);
         BinaryPrimitives.WriteInt32LittleEndian(packet.AsSpan(12), state.Length);
@@ -61,7 +61,7 @@ internal abstract partial class GameLink
     public byte[]? ReceiveSnapshot(uint frame, int expectedSize)
     {
         ValidateSize(expectedSize);
-        var packet = new byte[SharedCheatProtocol.PacketSize];
+        var packet = new byte[SnapshotPacketSize];
         Read(packet);
         int length = BinaryPrimitives.ReadInt32LittleEndian(packet.AsSpan(16));
         if (BinaryPrimitives.ReadInt32LittleEndian(packet.AsSpan(12)) != expectedSize ||

@@ -16,7 +16,7 @@ public partial class MainWindow : Window
     private readonly CancellationTokenSource lifetime = new();
     private KeyBindings keyBindings;
     private GamePlatform activeProfile;
-    private string? currentGamePath;
+    private LocalGame? currentGame;
     private PlayerSession? session;
     private OnlineAccount? account;
     private WriteableBitmap? bitmap;
@@ -86,7 +86,7 @@ public partial class MainWindow : Window
     {
         CloseGame();
         gameStore?.MarkPlayed(game.Id);
-        currentGamePath = game.FilePath;
+        currentGame = game;
         ApplyProfile();
         IReadOnlyList<CheatWrite>? cheats = null;
         if (room is null && cheatSelections.TryGetValue(game.Id, out var selected))
@@ -100,6 +100,7 @@ public partial class MainWindow : Window
             UseD3d = d3dOption.IsChecked
         };
         session = running;
+        cheatMenuItem.Visibility = !running.IsOnline && HasCheats(game) ? Visibility.Visible : Visibility.Collapsed;
         RefreshUpdateButton();
         stopMenuItem.IsEnabled = true;
         logoutMenuItem.IsEnabled = false;
@@ -250,9 +251,7 @@ public partial class MainWindow : Window
 
     private void ApplyProfile()
     {
-        var localPlatform = localGames.FirstOrDefault(game =>
-            string.Equals(game.FilePath, currentGamePath, StringComparison.OrdinalIgnoreCase))?.Machine;
-        activeProfile = keyBindings.ResolveProfile(currentGamePath, localPlatform);
+        activeProfile = keyBindings.ResolveProfile(currentGame?.FilePath, currentGame?.Machine);
         session?.Keys?.Configure(keyBindings, activeProfile);
         RefreshShortcutLabels();
     }
@@ -337,7 +336,8 @@ public partial class MainWindow : Window
             rendererShutdown = previous.Shutdown;
         surface.Visibility = Visibility.Collapsed;
         renderStats.Visibility = Visibility.Collapsed;
-        currentGamePath = null;
+        currentGame = null;
+        cheatMenuItem.Visibility = Visibility.Collapsed;
         bitmap = null;
         screen.Source = null;
         stopMenuItem.IsEnabled = false;

@@ -12,7 +12,7 @@ public partial class MainWindow
 {
     private enum HomeTab { Library, MyGames, Lobby }
 
-    private sealed record LobbyPending(bool Host, LocalGame Game, string? RoomId, string? TargetHost, string CheatSummary = "");
+    private sealed record LobbyPending(bool Host, LocalGame Game, string? RoomId, string? TargetHost);
 
     private static readonly Brush Ink = new SolidColorBrush(Color.FromRgb(20, 20, 24));
     private static readonly Brush CardBackground = new SolidColorBrush(Color.FromRgb(245, 245, 248));
@@ -641,9 +641,29 @@ public partial class MainWindow
         });
     }
 
-    private async Task OpenCheatsAsync(LocalGame game)
+    private bool HasCheats(LocalGame game) => BuiltinCheats.ForFile(game.FilePath) is not null
+        || catalog.Any(entry => entry.Id == game.Id && entry.CheatRevision.Length > 0);
+
+    private async void OpenRunningCheats(object sender, RoutedEventArgs args)
     {
-        if (session is not null || downloadingId is not null)
+        if (session is not { IsOnline: false } running || currentGame is not { } game) return;
+        cheatMenuItem.IsEnabled = false;
+        try
+        {
+            await OpenCheatsAsync(game, running);
+        }
+        finally
+        {
+            cheatMenuItem.IsEnabled = true;
+            if (session == running && IsActive) gameView.Focus();
+        }
+    }
+
+    private async Task OpenCheatsAsync(LocalGame game, PlayerSession? running = null)
+    {
+        bool CanEdit() => !windowClosed && session == running && running?.IsOnline != true
+            && (running is null || currentGame == game);
+        if (!CanEdit() || downloadingId is not null)
             return;
         var builtin = BuiltinCheats.ForFile(game.FilePath);
         var entry = catalog.FirstOrDefault(item => item.Id == game.Id && item.CheatRevision.Length > 0);
@@ -660,17 +680,16 @@ public partial class MainWindow
                     try
                     {
                         var remote = await current.DownloadCheats(entry, lifetime.Token);
-                        if (windowClosed || account != current || session is not null)
+                        if (!CanEdit() || account != current)
                             return;
                         pack = BuiltinCheats.FromRemote(remote.Revision, remote, isFc: !game.IsArcade);
                         remoteCheats[game.Id] = (remote.Revision, pack);
                     }
                     catch (Exception error) when (IsCloudError(error))
                     {
-                        if (HandleCloudError(error))
+                        if (!CanEdit() || account != current || (running is null && HandleCloudError(error)))
                             return;
-                        if (!windowClosed && account == current && session is null)
-                            ShowStatus(error is OperationCanceledException ? "读取金手指超时，请重试。" : $"读取金手指失败：{error.Message}");
+                        ShowStatus(error is OperationCanceledException ? "读取金手指超时，请重试。" : $"读取金手指失败：{error.Message}");
                         if (builtin is null)
                             return;
                         remoteCheats.Remove(game.Id);
@@ -690,8 +709,18 @@ public partial class MainWindow
         }
         cheatSelections.TryGetValue(game.Id, out var selected);
         var dialog = new CheatWindow(game.Title, pack, selected) { Owner = this };
-        if (dialog.ShowDialog() != true)
+        if (dialog.ShowDialog() != true || !CanEdit())
             return;
+        if (running is not null)
+        {
+            var applied = await running.ChangeCheatsAsync(BuiltinCheats.Resolve(pack, dialog.Result));
+            if (!CanEdit()) return;
+            if (!applied)
+            {
+                ShowStatus("金手指与当前游戏不匹配");
+                return;
+            }
+        }
         if (dialog.Result.Count == 0)
         {
             cheatSelections.Remove(game.Id);
@@ -702,14 +731,6 @@ public partial class MainWindow
             cheatSelections[game.Id] = dialog.Result.ToDictionary(item => item.Key, item => item.Value);
             ShowStatus($"「{game.Title}」已启用 {dialog.Result.Count} 项金手指");
         }
-    }
-
-    private SharedCheatPlan? SelectedCheatPlan(LocalGame game)
-    {
-        if (!cheatSelections.TryGetValue(game.Id, out var selected))
-            return null;
-        var pack = ActiveCheatPack(game);
-        return pack is null ? null : BuiltinCheats.SharedPlan(pack, selected);
     }
 
     private CheatPack? ActiveCheatPack(LocalGame game)
@@ -824,13 +845,11 @@ public partial class MainWindow
             {
                 lobbyCurrentText.Text = pending.RoomId is null
                     ? $"正在创建房间：{pending.Game.Title}…"
-                    : $"{pending.Game.Title} · 等待玩家加入…" +
-                      (pending.CheatSummary.Length > 0 ? $"\n金手指：{pending.CheatSummary}" : "");
+                    : $"{pending.Game.Title} · 等待玩家加入…";
             }
             else
             {
-                lobbyCurrentText.Text = $"正在加入 {pending.TargetHost} 的房间：{pending.Game.Title}…" +
-                    (pending.CheatSummary.Length > 0 ? $"\n娱乐模式金手指：{pending.CheatSummary}" : "");
+                lobbyCurrentText.Text = $"正在加入 {pending.TargetHost} 的房间：{pending.Game.Title}…";
             }
         }
         else
@@ -888,21 +907,14 @@ public partial class MainWindow
     {
         if (account is not { } current || session is not null || downloadingId is not null)
             return;
-        var shared = SelectedCheatPlan(game);
-        if (shared is { Writes.Length: > SharedCheatProtocol.MaxWrites })
-        {
-            ShowStatus("启用的金手指过多，无法创建联机房间，请减少效果后重试。");
-            return;
-        }
-        var cheatSummary = shared?.Summary ?? "";
         CancelLobbyConnection();
         var cts = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         lobbyConnection = cts;
-        pendingLobby = new LobbyPending(true, game, null, null, cheatSummary);
+        pendingLobby = new LobbyPending(true, game, null, null);
         SelectTab(HomeTab.Lobby);
         RebuildLobby();
         UpdateHomeMenuState();
-        var room = new RelayRoom(true, current, null, game.Id, game.Title, cheatSummary, shared?.Writes);
+        var room = new RelayRoom(true, current, null, game.Id, game.Title);
         _ = Task.Run(() => OpenLobbySocket(room, game, cts, true, null));
     }
 
@@ -918,11 +930,11 @@ public partial class MainWindow
         CancelLobbyConnection();
         var cts = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         lobbyConnection = cts;
-        pendingLobby = new LobbyPending(false, local, roomInfo.Id, roomInfo.Host, roomInfo.CheatSummary);
+        pendingLobby = new LobbyPending(false, local, roomInfo.Id, roomInfo.Host);
         SelectTab(HomeTab.Lobby);
         RebuildLobby();
         UpdateHomeMenuState();
-        var room = new RelayRoom(false, current, roomInfo.Id, roomInfo.GameId, roomInfo.GameTitle, roomInfo.CheatSummary);
+        var room = new RelayRoom(false, current, roomInfo.Id, roomInfo.GameId, roomInfo.GameTitle);
         _ = Task.Run(() => OpenLobbySocket(room, local, cts, false, roomInfo.Host));
     }
 

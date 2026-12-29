@@ -178,6 +178,7 @@
                 <MenuItem x:Name="refreshLibraryMenuItem" Header="刷新游戏库" Click="RefreshLibraryMenu" />
                 <MenuItem x:Name="refreshLobbyMenuItem" Header="刷新联机大厅" Click="RefreshLobbyMenu" />
                 <Separator />
+                <MenuItem x:Name="cheatMenuItem" Header="金手指…" Click="OpenRunningCheats" Visibility="Collapsed" />
                 <MenuItem x:Name="stopMenuItem" Header="退出游戏" Click="StopGame" IsEnabled="False" />
             </MenuItem>
             <MenuItem Header="存档(_S)" Visibility="{Binding Visibility, ElementName=gameView}">
