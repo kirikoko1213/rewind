@@ -172,7 +172,10 @@ internal fun HomeScreen(
                     val tint by animateColorAsState(if (selected) colors.primary else colors.onSurface)
                     Column(
                         Modifier.weight(1f).clip(CircleShape)
-                            .selectable(selected, role = Role.Tab) { changeTab(destination) }
+                            .selectable(
+                                selected = selected, role = Role.Tab,
+                                interactionSource = null, indication = null,
+                            ) { changeTab(destination) }
                             .semantics { if (hasUpdate) stateDescription = "有更新" }
                             .heightIn(min = 52.dp).padding(vertical = 5.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
