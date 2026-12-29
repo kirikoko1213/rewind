@@ -198,7 +198,7 @@ class MainActivity : ComponentActivity() {
         }
 
         fun prepareGame(entry: CatalogGame, cached: Game?, onReady: (Game) -> Unit) {
-            if (loading || downloading != null) return
+            if (!entry.playable || loading || downloading != null) return
             downloading = entry.id
             scope.launch {
                 val prepared = withContext(Dispatchers.IO) {
@@ -261,7 +261,7 @@ class MainActivity : ComponentActivity() {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val list = CloudApi(this@MainActivity, cloudProfile).games()
-                    store.refreshCatalog(list)
+                    store.refreshCatalog(list.filter { it.playable })
                     list
                 }
             }

@@ -52,11 +52,6 @@ internal data class CloudProfile(
     }
 }
 
-internal data class CatalogGame(
-    val id: String, val title: String, val size: Int,
-    val gameId: String = "", val coverSha256: String = "", val cheatRevision: String = "",
-)
-
 internal data class CloudCheats(val revision: String, val entries: List<Cheat>)
 
 internal const val MaxCoverBytes = 5 * 1024 * 1024
@@ -78,23 +73,8 @@ internal class CloudApi(private val context: Context, private val profile: Cloud
 
     fun logout() { request("/v1/auth/logout", method = "POST", limit = 8192) }
 
-    fun games(): List<CatalogGame> {
-        val list = JSONObject(request("/v1/games").toString(Charsets.UTF_8)).getJSONArray("games")
-        return (0 until list.length()).map { index ->
-            val item = list.getJSONObject(index)
-            val id = item.getString("id")
-            val size = item.getInt("size")
-            require(id.matches(Regex("[0-9a-f]{64}")) && size in 16..MaxRomBytes) { "云端游戏目录无效" }
-            val gameId = item.optString("gameId")
-            val cover = item.optString("coverSha256")
-            val cheats = item.optString("cheatRevision")
-            require(gameId.isEmpty() || gameId.matches(Regex("[0-9a-f]{32}"))) { "云端游戏 ID 无效" }
-            require(listOf(cover, cheats).all { it.isEmpty() || it.matches(Regex("[0-9a-f]{64}")) }) {
-                "云端游戏资源版本无效"
-            }
-            CatalogGame(id, item.getString("title"), size, gameId, cover, cheats)
-        }.distinctBy { it.id }
-    }
+    fun games(): List<CatalogGame> =
+        decodeCatalog(request("/v1/games?platform=fc&platform=arcade&platform=neogeo").toString(Charsets.UTF_8))
 
     fun rom(game: CatalogGame): ByteArray =
         request("/v1/games/${game.id}/rom", limit = game.size, accept = "application/octet-stream", asset = true)

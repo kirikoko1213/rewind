@@ -2,6 +2,14 @@ package dev.gamesimulation.fc
 
 import android.graphics.BitmapFactory
 import android.text.format.Formatter
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -69,6 +77,12 @@ internal fun HomeScreen(
     fastForwardFrames: Int, turbo: Int, showRate: (PlayerSettings) -> Unit,
     checkForUpdates: (() -> Unit)?, updateVersion: String?, logout: () -> Unit,
 ) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val focus = LocalFocusManager.current
+    BackHandler(tab == HomeTab.Library && query.isNotEmpty()) {
+        query = ""
+        focus.clearFocus()
+    }
     val libraryScroll = rememberLazyListState()
     val downloadedScroll = rememberLazyListState()
     val colors = MaterialTheme.colorScheme
@@ -77,15 +91,16 @@ internal fun HomeScreen(
     Box(Modifier.fillMaxSize().background(colors.background)
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 840.dp).fillMaxSize()) {
+            Column(Modifier.widthIn(max = 840.dp).fillMaxSize().imePadding()) {
                 Row(
                     Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 4.dp)
                         .heightIn(min = 48.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(tab.label, Modifier.weight(1f), style = MaterialTheme.typography.headlineLarge,
-                        fontWeight = FontWeight.Bold)
+                    Text(tab.label, if (tab == HomeTab.Library) Modifier else Modifier.weight(1f),
+                        style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
                     if (tab == HomeTab.Library) {
+                        LibrarySearch(query, { query = it }, Modifier.weight(1f).padding(start = 12.dp, end = 4.dp))
                         FilledIconButton(onClick = refresh, enabled = !busy && !catalogLoading,
                             colors = IconButtonDefaults.filledIconButtonColors(
                                 containerColor = colors.surface, contentColor = colors.primary)) {
@@ -98,25 +113,36 @@ internal fun HomeScreen(
                 }
                 when (tab) {
                     HomeTab.Library -> {
-                        val entries = remember(games, catalog) {
-                            val cached = games.associateBy { it.id }
-                            catalog.map { HomeGame(it, cached[it.id]) }
+                        val searching = query.isNotBlank()
+                        val cached = remember(games) { games.associateBy { it.id } }
+                        val entries = remember(cached, catalog, query) {
+                            catalog.searchCatalog(query).map { HomeGame(it, cached[it.id]) }
                         }
                         when {
                             entries.isEmpty() && catalogLoading -> Unit
-                            entries.isEmpty() && catalogError != null -> EmptyCollection(
+                            catalog.isEmpty() && catalogError != null -> EmptyCollection(
                                 R.drawable.ic_library, "游戏库加载失败", catalogError,
                                 action = { TextButton(onClick = refresh, enabled = !busy) { Text("重试") } },
                             )
-                            entries.isEmpty() -> EmptyCollection(R.drawable.ic_library, "云端暂无游戏")
+                            entries.isEmpty() && searching -> EmptyCollection(
+                                R.drawable.ic_search, "没有找到匹配的游戏", "试试其他游戏名或分类",
+                            )
+                            entries.isEmpty() -> EmptyCollection(R.drawable.ic_library,
+                                if (catalog.isEmpty()) "云端暂无游戏" else "暂无可在安卓端游玩的游戏")
                             else -> {
                                 if (catalogError != null) {
                                     Text("刷新失败 · $catalogError",
                                         Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                                         color = colors.error, style = MaterialTheme.typography.bodySmall)
                                 }
-                                GameList(entries, libraryScroll, profile, store, busy, play, download,
-                                    featured = remember(entries) {
+                                if (searching) {
+                                    Text("全部分类 · ${entries.size} 款游戏",
+                                        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                        style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+                                }
+                                val scroll = if (searching) key(query) { rememberLazyListState() } else libraryScroll
+                                GameList(entries, scroll, profile, store, busy, play, download,
+                                    featured = if (searching) null else remember(entries) {
                                         entries.maxByOrNull { it.game?.lastPlayed ?: -1L }?.takeIf { it.game != null }
                                             ?: entries.firstOrNull { it.coverHash.isNotEmpty() } ?: entries.first()
                                     })
@@ -125,7 +151,7 @@ internal fun HomeScreen(
                     }
                     HomeTab.Downloaded -> {
                         val entries = remember(games, catalog) {
-                            val remote = catalog.associateBy { it.id }
+                            val remote = catalog.filter { it.playable }.associateBy { it.id }
                             games.map { HomeGame(remote[it.id], it) }
                         }
                         if (entries.isEmpty()) {
@@ -204,6 +230,34 @@ internal fun HomeScreen(
             dismissButton = { TextButton(onClick = { deleting = null }) { Text("取消") } },
         )
     }
+}
+
+@Composable
+private fun LibrarySearch(query: String, change: (String) -> Unit, modifier: Modifier) {
+    val colors = MaterialTheme.colorScheme
+    val focus = LocalFocusManager.current
+    BasicTextField(
+        value = query, onValueChange = change, singleLine = true,
+        modifier = modifier.height(44.dp).background(colors.surface, CircleShape),
+        textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSurface),
+        cursorBrush = SolidColor(colors.primary),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focus.clearFocus() }),
+        decorationBox = { field ->
+            Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.ic_search), "搜索全部分类", Modifier.size(19.dp),
+                    tint = colors.onSurfaceVariant)
+                Box(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                    if (query.isEmpty()) Text("搜索全部分类", color = colors.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    field()
+                }
+                if (query.isNotEmpty()) IconButton(onClick = { change("") }, modifier = Modifier.size(44.dp)) {
+                    Icon(painterResource(R.drawable.ic_clear), "清空搜索", Modifier.size(18.dp))
+                }
+            }
+        },
+    )
 }
 
 @Composable
@@ -303,9 +357,11 @@ private fun GameRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(item.title, style = MaterialTheme.typography.titleMedium,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("FC  ·  $sizeLabel", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+            Text("${entry?.platformLabel ?: "FC"}  ·  $sizeLabel", color = colors.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
-        FilledTonalButton(
+        if (entry != null && !entry.playable) {
+            Text("暂不支持", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+        } else FilledTonalButton(
             modifier = Modifier.widthIn(min = 62.dp).height(34.dp),
             enabled = !busy,
             onClick = { if (game != null) play(entry, game) else entry?.let(download) },
