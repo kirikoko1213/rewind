@@ -7,30 +7,47 @@
         FontFamily="{StaticResource AppFontFamily}" WindowStartupLocation="CenterScreen"
         SizeChanged="ResizeHome" PreviewKeyDown="OnKeyDown" Deactivated="ResetGameInput">
     <WindowChrome.WindowChrome>
-        <WindowChrome CaptionHeight="48" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
+        <WindowChrome CaptionHeight="30" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
     </WindowChrome.WindowChrome>
     <Window.Resources>
-        <Style x:Key="Tab" TargetType="Button">
+        <Style x:Key="Nav" TargetType="Button">
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
             <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}"/>
             <Setter Property="BorderBrush" Value="Transparent"/>
-            <Setter Property="FontSize" Value="15"/>
-            <Setter Property="Margin" Value="8,0"/>
-            <Setter Property="Padding" Value="4,3,4,0"/>
+            <Setter Property="FontSize" Value="16"/>
+            <Setter Property="Height" Value="44"/>
+            <Setter Property="Margin" Value="0,2"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border Background="{TemplateBinding Background}" BorderThickness="0,0,0,3"
-                                BorderBrush="{TemplateBinding BorderBrush}" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                        <Border x:Name="Surface" Background="{TemplateBinding Background}" CornerRadius="11"
+                                BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="13,0">
+                                <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="19" Text="{TemplateBinding Tag}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </StackPanel>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True"><Setter Property="Foreground" Value="{StaticResource AccentBrush}"/></Trigger>
-                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter Property="Background" Value="#383B41"/></Trigger>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="#26007AFF"/></Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource AccentBrush}"/></Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+        </Style>
+        <Style x:Key="Filter" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+            <Setter Property="MinHeight" Value="34"/>
+            <Setter Property="MinWidth" Value="60"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Padding" Value="14,5"/>
+            <Setter Property="Margin" Value="6,0,0,0"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="SectionTitle" TargetType="TextBlock">
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontSize" Value="24"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
         <Style x:Key="Caption" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
@@ -60,30 +77,62 @@
             </Setter>
         </Style>
     </Window.Resources>
-    <DockPanel>
-        <DockPanel DockPanel.Dock="Top" Height="58" Background="#101114" LastChildFill="True">
-            <StackPanel Orientation="Horizontal" Margin="18,0,16,0" VerticalAlignment="Center">
-                <Path Fill="{StaticResource AccentBrush}" Data="M0,9 L13,0 13,18 Z M14,9 L27,0 27,18 Z" VerticalAlignment="Center"/>
-                <TextBlock Text="Rewind" FontFamily="Segoe UI Black" FontStyle="Italic" FontSize="24" Margin="6,0,0,0"/>
-            </StackPanel>
-            <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" WindowChrome.IsHitTestVisibleInChrome="True">
-                <Button Style="{StaticResource Caption}" Content="&#xE921;" Click="MinimizeWindow" ToolTip="最小化"/>
-                <Button Style="{StaticResource Caption}" Content="&#xE922;" Click="ToggleWindow" ToolTip="最大化 / 还原"/>
-                <Button Style="{StaticResource Caption}" Content="&#xE8BB;" Click="CloseWindow" ToolTip="关闭"/>
-            </StackPanel>
-            <Border DockPanel.Dock="Right" Width="28" Height="28" CornerRadius="14" Margin="4,0,10,0"
-                    Visibility="{Binding Visibility, ElementName=homeView}" ToolTip="{Binding Text, ElementName=accountText}"
-                    WindowChrome.IsHitTestVisibleInChrome="True" Background="#383D4D">
-                <Path Fill="#F4F2E5" HorizontalAlignment="Center" VerticalAlignment="Center"
-                      Data="M 0,5 H 2 V 0 H 5 V 2 H 7 V 4 H 11 V 2 H 13 V 0 H 16 V 5 H 18 V 12 H 16 V 14 H 2 V 12 H 0 Z M 4,7 H 6 V 10 H 4 Z M 12,7 H 14 V 10 H 12 Z M 8,10 H 10 V 12 H 8 Z"/>
-            </Border>
-            <StackPanel Orientation="Horizontal" Visibility="{Binding Visibility, ElementName=homeView}" WindowChrome.IsHitTestVisibleInChrome="True">
-                <Button x:Name="tabLibraryButton" Style="{StaticResource Tab}" Content="游戏库" Click="ShowLibrary"/>
-                <Button x:Name="tabMyGamesButton" Style="{StaticResource Tab}" Content="我的游戏" Click="ShowMyGames"/>
-                <Button x:Name="tabLobbyButton" Style="{StaticResource Tab}" Content="联机大厅" Click="ShowLobby"/>
-            </StackPanel>
-            <Menu x:Name="mainMenu" DockPanel.Dock="Right" Padding="0" VerticalAlignment="Center"
-                  WindowChrome.IsHitTestVisibleInChrome="True" MenuItem.SubmenuClosed="OnMenuClosed">
+    <Grid>
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+        <Border x:Name="sidebar" Width="204" Visibility="{Binding Visibility, ElementName=homeView}">
+            <Border.Background>
+                <LinearGradientBrush StartPoint="0,0" EndPoint="0.6,1">
+                    <GradientStop Color="#F4EFF5" Offset="0"/>
+                    <GradientStop Color="#E7F0FF" Offset="0.25"/>
+                    <GradientStop Color="#FBF1F3" Offset="0.55"/>
+                    <GradientStop Color="#EBEBFB" Offset="0.78"/>
+                    <GradientStop Color="#E9F3FC" Offset="1"/>
+                </LinearGradientBrush>
+            </Border.Background>
+            <DockPanel Margin="10,0">
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Top" Margin="10,25,0,24">
+                    <Path Fill="{StaticResource AccentBrush}" Data="M0,9 L13,0 13,18 Z M14,9 L27,0 27,18 Z" VerticalAlignment="Center"/>
+                    <TextBlock Text="Rewind" FontFamily="Segoe UI Black" FontSize="24" Margin="7,0,0,0"/>
+                </StackPanel>
+                <Grid x:Name="libraryHeader" DockPanel.Dock="Top" Margin="2,0,2,18" VerticalAlignment="Center">
+                    <TextBox x:Name="librarySearchBox" Padding="32,5,24,5" Background="#10000000" BorderThickness="0" MinHeight="34" TextChanged="OnLibrarySearchChanged"/>
+                    <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" Margin="10,0" IsHitTestVisible="False"
+                               VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                    <TextBlock x:Name="librarySearchHint" Text="搜索游戏" Margin="32,0,0,0" Foreground="{StaticResource TextSecondaryBrush}"
+                               VerticalAlignment="Center" IsHitTestVisible="False"/>
+                    <Button x:Name="clearLibrarySearchButton" Style="{StaticResource LinkButtonStyle}" HorizontalAlignment="Right"
+                            Visibility="Collapsed" Click="ClearLibrarySearch" Content="×" ToolTip="清除"/>
+                </Grid>
+                <DockPanel DockPanel.Dock="Bottom" Margin="5,0,40,19">
+                    <Border Width="36" Height="36" CornerRadius="18" Background="#D1E3FF" Margin="0,0,9,0">
+                        <TextBlock Text="🐱" FontFamily="Segoe UI Emoji" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                    <TextBlock x:Name="accountText" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis"/>
+                </DockPanel>
+                <StackPanel>
+                    <Button x:Name="tabLibraryButton" Style="{StaticResource Nav}" Tag="&#xECA5;" Content="游戏库" Click="ShowLibrary"/>
+                    <Button x:Name="tabMyGamesButton" Style="{StaticResource Nav}" Tag="&#xE7FC;" Content="我的游戏" Click="ShowMyGames"/>
+                    <Button x:Name="tabLobbyButton" Style="{StaticResource Nav}" Tag="&#xE716;" Content="联机大厅" Click="ShowLobby"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <Menu x:Name="mainMenu" Padding="0" Panel.ZIndex="5"
+              WindowChrome.IsHitTestVisibleInChrome="True" MenuItem.SubmenuClosed="OnMenuClosed">
+            <Menu.Style>
+                <Style TargetType="Menu" BasedOn="{StaticResource {x:Type Menu}}">
+                    <Setter Property="VerticalAlignment" Value="Bottom"/>
+                    <Setter Property="HorizontalAlignment" Value="Right"/>
+                    <Setter Property="Margin" Value="0,0,9,18"/>
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding Visibility, ElementName=gameView}" Value="Visible">
+                            <Setter Property="Grid.Column" Value="1"/>
+                            <Setter Property="VerticalAlignment" Value="Top"/>
+                            <Setter Property="HorizontalAlignment" Value="Left"/>
+                            <Setter Property="Margin" Value="10,0,0,0"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Menu.Style>
                 <MenuItem Header="游戏(_G)" Visibility="{Binding Visibility, ElementName=gameView}">
                     <MenuItem x:Name="refreshLibraryMenuItem" Header="刷新游戏库" Click="RefreshLibraryMenu" />
                     <MenuItem x:Name="refreshLobbyMenuItem" Header="刷新联机大厅" Click="RefreshLobbyMenu" />
@@ -96,7 +145,10 @@
                     <MenuItem x:Name="loadMenuItem" Header="恢复临时存档" InputGestureText="F8"
                               Click="RestoreState" IsEnabled="False" />
                 </MenuItem>
-                <MenuItem Header="设置(_O)" Padding="6,8">
+                <MenuItem ToolTip="设置" Padding="7,9">
+                    <MenuItem.Header>
+                        <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="18" Text="&#xE713;"/>
+                    </MenuItem.Header>
                     <MenuItem Header="画面滤镜">
                         <MenuItem x:Name="nearestOption" Header="原始像素" IsCheckable="True" Click="ChooseFilter" />
                         <MenuItem x:Name="bilinearOption" Header="双线性平滑（Bilinear）" IsCheckable="True" Click="ChooseFilter" />
@@ -124,155 +176,154 @@
                     <Separator />
                     <MenuItem x:Name="logoutMenuItem" Header="退出登录" Click="Logout" IsEnabled="False" />
                 </MenuItem>
-            </Menu>
-            <Grid Visibility="{Binding Visibility, ElementName=homeView}">
-                <Grid x:Name="libraryHeader" MaxWidth="310" Margin="6,0" VerticalAlignment="Center"
-                      Visibility="{Binding Visibility, ElementName=libraryPage}" WindowChrome.IsHitTestVisibleInChrome="True">
-                    <TextBox x:Name="librarySearchBox" Padding="32,6,24,6" MinHeight="34" TextChanged="OnLibrarySearchChanged"/>
-                    <TextBlock Text="&#xE721;" FontFamily="Segoe MDL2 Assets" Margin="10,0" IsHitTestVisible="False"
-                               VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
-                    <TextBlock x:Name="librarySearchHint" Text="搜索游戏" Margin="32,0,0,0" Foreground="{StaticResource TextSecondaryBrush}"
-                               VerticalAlignment="Center" IsHitTestVisible="False"/>
-                    <Button x:Name="clearLibrarySearchButton" Style="{StaticResource LinkButtonStyle}" HorizontalAlignment="Right"
-                            Visibility="Collapsed" Click="ClearLibrarySearch" Content="×" ToolTip="清除"/>
+        </Menu>
+        <DockPanel Grid.Column="1">
+            <StackPanel Orientation="Horizontal" DockPanel.Dock="Top" HorizontalAlignment="Right" Height="38" WindowChrome.IsHitTestVisibleInChrome="True">
+                <Button Style="{StaticResource Caption}" Content="&#xE921;" Click="MinimizeWindow" ToolTip="最小化"/>
+                <Button Style="{StaticResource Caption}" Content="&#xE922;" Click="ToggleWindow" ToolTip="最大化 / 还原"/>
+                <Button Style="{StaticResource Caption}" Content="&#xE8BB;" Click="CloseWindow" ToolTip="关闭"/>
+            </StackPanel>
+            <Border x:Name="statusBar" DockPanel.Dock="Bottom" Margin="24,4,24,12" Background="Transparent"
+                    BorderThickness="0" Padding="0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="renderStats" Grid.Row="2" Grid.ColumnSpan="2" Visibility="Collapsed"
+                               FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
+                    <TextBlock x:Name="updateText" Grid.Row="0" Grid.Column="0" Margin="0,0,14,0"
+                               Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" TextTrimming="CharacterEllipsis"
+                               VerticalAlignment="Center" />
+                    <TextBlock x:Name="statusText" Grid.Column="1" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"
+                               Text="就绪" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="controlsText" Grid.Row="1" Grid.ColumnSpan="2" Margin="3,6,0,0"
+                               FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" />
                 </Grid>
+            </Border>
+            <Grid>
+                <Grid x:Name="loginView" Background="Transparent">
+                    <Border Width="450" Padding="36,34,36,32" Background="{StaticResource SurfaceGradientBrush}"
+                            BorderBrush="{StaticResource SurfaceBorderBrush}" BorderThickness="1" CornerRadius="28"
+                            HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="48" ShadowDepth="18" Opacity="0.38" Color="#000000" />
+                        </Border.Effect>
+                        <StackPanel>
+                            <TextBlock Text="Rewind" FontSize="36" FontWeight="Bold" />
+                            <TextBlock x:Name="loginTitle" Text="登录账号" FontSize="16" Margin="0,8,0,26"
+                                       Foreground="{StaticResource TextSecondaryBrush}" />
+                            <TextBlock Text="用户名" Foreground="{StaticResource TextSecondaryBrush}" Margin="3,0,0,6" />
+                            <TextBox x:Name="loginUsername" MaxLength="32" Margin="0,0,0,15" />
+                            <TextBlock Text="密码" Foreground="{StaticResource TextSecondaryBrush}" Margin="3,0,0,6" />
+                            <PasswordBox x:Name="loginPassword" MaxLength="128" Margin="0,0,0,15" />
+                            <StackPanel x:Name="loginConfirmPanel" Visibility="Collapsed">
+                                <TextBlock Text="确认密码" Foreground="{StaticResource TextSecondaryBrush}" Margin="3,0,0,6" />
+                                <PasswordBox x:Name="loginConfirm" MaxLength="128" Margin="0,0,0,15" />
+                            </StackPanel>
+                            <TextBlock x:Name="loginError" Foreground="{StaticResource ErrorBrush}" TextWrapping="Wrap" Margin="2,0,0,8" />
+                            <Button x:Name="loginButton" Content="登录" Click="SubmitLogin" IsDefault="True"
+                                    Style="{StaticResource PrimaryButtonStyle}" FontSize="14" Margin="0,8,0,0" />
+                            <Button x:Name="loginSwitchButton" Content="创建账号" Click="ToggleRegister"
+                                    Style="{StaticResource LinkButtonStyle}" Margin="0,10,0,0" HorizontalAlignment="Center" />
+                        </StackPanel>
+                    </Border>
+                </Grid>
+                <DockPanel x:Name="homeView" Margin="15,0,15,0" Visibility="Collapsed">
+                    <DockPanel DockPanel.Dock="Top" Margin="8,0,8,14">
+                        <Button x:Name="refreshRooms" DockPanel.Dock="Right" Content="↻   刷新" Style="{StaticResource Filter}"
+                                Foreground="{StaticResource AccentBrush}" Click="RefreshLobbyMenu"/>
+                        <Button x:Name="sortButton" DockPanel.Dock="Right" Style="{StaticResource Filter}" Content="最近游玩  ﹀" Click="ToggleSort"/>
+                        <StackPanel x:Name="categorySidebar" Orientation="Horizontal" DockPanel.Dock="Right">
+                            <Button x:Name="categoryAllButton" Style="{StaticResource Filter}" Content="全部" Click="ShowAllCategory"/>
+                            <Button x:Name="categoryFcButton" Style="{StaticResource Filter}" Content="FC" Click="ShowFcCategory"/>
+                            <Button x:Name="categoryArcadeButton" Style="{StaticResource Filter}" Content="街机" Click="ShowArcadeCategory"/>
+                        </StackPanel>
+                        <TextBlock x:Name="pageTitle" Text="游戏库" FontSize="41" FontWeight="Bold" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <Grid>
+                        <DockPanel x:Name="libraryPage">
+                            <ContentControl x:Name="hero" DockPanel.Dock="Top" Margin="6,0,6,14"
+                                            HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+                            <DockPanel DockPanel.Dock="Top" Margin="8,0,7,8">
+                                <Button x:Name="refreshButton" DockPanel.Dock="Right" Style="{StaticResource Caption}" Content="&#xE72C;"
+                                        ToolTip="刷新游戏库" Click="RefreshLibraryMenu" Focusable="True" Foreground="{StaticResource AccentBrush}" FontSize="17"/>
+                                <Button x:Name="viewButton" DockPanel.Dock="Right" Style="{StaticResource LinkButtonStyle}" Content="列表视图" Click="ToggleLayout"/>
+                                <TextBlock x:Name="librarySearchSummary" Style="{StaticResource SectionTitle}" TextTrimming="CharacterEllipsis"/>
+                            </DockPanel>
+                            <StackPanel x:Name="libraryList" DockPanel.Dock="Top"/>
+                            <local:GameShelf x:Name="libraryShelf"/>
+                        </DockPanel>
+                        <Grid x:Name="myGamesPage" Visibility="Collapsed">
+                            <DockPanel>
+                                <Grid x:Name="details" DockPanel.Dock="Top" Margin="6,0,6,14"/>
+                                <DockPanel DockPanel.Dock="Top" Margin="8,0,8,8">
+                                    <TextBlock Text="已下载" Style="{StaticResource SectionTitle}"/>
+                                    <TextBlock x:Name="localCount" FontSize="21" Foreground="{StaticResource TextSecondaryBrush}" Margin="9,0" VerticalAlignment="Center"/>
+                                </DockPanel>
+                                <StackPanel x:Name="myGamesList" DockPanel.Dock="Top"/>
+                                <local:GameShelf x:Name="myShelf"/>
+                            </DockPanel>
+                        </Grid>
+                        <DockPanel x:Name="lobbyPage" Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal" DockPanel.Dock="Top" Margin="10,2,0,12">
+                                <Ellipse Fill="#28C840" Height="13" Width="13" Margin="0,0,9,0"/>
+                                <TextBlock Text="等待加入" Style="{StaticResource SectionTitle}"/>
+                                <TextBlock x:Name="roomCount" Foreground="{StaticResource TextSecondaryBrush}" FontSize="21" VerticalAlignment="Center" Margin="10,0"/>
+                            </StackPanel>
+                            <Border x:Name="lobbyCurrentPanel" Background="{StaticResource SurfaceGradientBrush}"
+                                    BorderBrush="{StaticResource AccentSoftBrush}" BorderThickness="1"
+                                    CornerRadius="18" Padding="18,14" Margin="0,0,0,12" Visibility="Collapsed">
+                                <DockPanel>
+                                    <Button Content="取消" Click="CancelLobby" DockPanel.Dock="Right" Padding="14,7"
+                                            VerticalAlignment="Center" Margin="12,0,0,0" />
+                                    <TextBlock x:Name="lobbyCurrentText" TextWrapping="Wrap" VerticalAlignment="Center" />
+                                </DockPanel>
+                            </Border>
+                            <TextBlock x:Name="lobbyErrorText" Foreground="{StaticResource ErrorBrush}" TextWrapping="Wrap" Margin="2,0,0,10" />
+                            <StackPanel x:Name="lobbyList" DockPanel.Dock="Top"/>
+                            <local:GameShelf x:Name="roomShelf"/>
+                        </DockPanel>
+                    </Grid>
+                </DockPanel>
+                <DockPanel x:Name="gameView" Focusable="True" InputMethod.IsInputMethodEnabled="False"
+                           LostKeyboardFocus="ResetGameInput" Visibility="Collapsed" Margin="22,14,22,0">
+                    <Border Background="#05070D" BorderBrush="{StaticResource SurfaceBorderBrush}" BorderThickness="1" CornerRadius="22">
+                        <Grid>
+                            <local:GameSurface x:Name="surface" Focusable="False" Visibility="Collapsed" />
+                            <Viewbox StretchDirection="Both">
+                                <Image x:Name="screen" Stretch="Fill">
+                                    <Image.Style>
+                                        <Style TargetType="Image">
+                                            <Setter Property="RenderOptions.BitmapScalingMode" Value="Linear" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsChecked, ElementName=nearestOption}" Value="True">
+                                                    <Setter Property="RenderOptions.BitmapScalingMode" Value="NearestNeighbor" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Image.Style>
+                                </Image>
+                            </Viewbox>
+                        </Grid>
+                    </Border>
+                </DockPanel>
+                <Border x:Name="updateToast" Panel.ZIndex="20" HorizontalAlignment="Center" VerticalAlignment="Bottom"
+                        Margin="0,0,0,28" MaxWidth="560" Padding="20,12" CornerRadius="16"
+                        Background="{StaticResource ElevatedSurfaceBrush}" BorderBrush="{StaticResource AccentSoftBrush}"
+                        BorderThickness="1" Visibility="Collapsed" IsHitTestVisible="False">
+                    <Border.Effect>
+                        <DropShadowEffect BlurRadius="24" ShadowDepth="8" Opacity="0.4" Color="#000000" />
+                    </Border.Effect>
+                    <TextBlock x:Name="updateToastText" FontSize="13" Foreground="{StaticResource TextPrimaryBrush}"
+                               TextWrapping="Wrap" TextAlignment="Center" />
+                </Border>
             </Grid>
         </DockPanel>
-        <Border x:Name="statusBar" DockPanel.Dock="Bottom" Margin="24,4,24,12" Background="Transparent"
-                BorderThickness="0" Padding="0">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                </Grid.ColumnDefinitions>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
-                <TextBlock x:Name="renderStats" Grid.Row="2" Grid.ColumnSpan="2" Visibility="Collapsed"
-                           FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
-                <TextBlock x:Name="updateText" Grid.Row="0" Grid.Column="0" Margin="0,0,14,0"
-                           Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" TextTrimming="CharacterEllipsis"
-                           VerticalAlignment="Center" />
-                <DockPanel Grid.Column="1">
-                    <TextBlock x:Name="accountText" DockPanel.Dock="Right" Foreground="{StaticResource TextSecondaryBrush}" Margin="12,0,0,0" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="statusText"
-                           Text="打开 FC ROM 或 FBNeo 街机 ROM 集即可开始。" FontSize="12.5"
-                           TextWrapping="Wrap" VerticalAlignment="Center" />
-                </DockPanel>
-                <TextBlock x:Name="controlsText" Grid.Row="1" Grid.ColumnSpan="2" Margin="3,6,0,0"
-                           FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" />
-            </Grid>
-        </Border>
-        <Grid>
-            <Grid x:Name="loginView" Background="Transparent">
-                <Border Width="450" Padding="36,34,36,32" Background="{StaticResource SurfaceGradientBrush}"
-                        BorderBrush="{StaticResource SurfaceBorderBrush}" BorderThickness="1" CornerRadius="28"
-                        HorizontalAlignment="Center" VerticalAlignment="Center">
-                    <Border.Effect>
-                        <DropShadowEffect BlurRadius="48" ShadowDepth="18" Opacity="0.38" Color="#000000" />
-                    </Border.Effect>
-                    <StackPanel>
-                        <TextBlock Text="Rewind" FontSize="36" FontWeight="Bold" />
-                        <TextBlock x:Name="loginTitle" Text="登录账号" FontSize="16" Margin="0,8,0,26"
-                                   Foreground="{StaticResource TextSecondaryBrush}" />
-                        <TextBlock Text="用户名" Foreground="{StaticResource TextSecondaryBrush}" Margin="3,0,0,6" />
-                        <TextBox x:Name="loginUsername" MaxLength="32" Margin="0,0,0,15" />
-                        <TextBlock Text="密码" Foreground="{StaticResource TextSecondaryBrush}" Margin="3,0,0,6" />
-                        <PasswordBox x:Name="loginPassword" MaxLength="128" Margin="0,0,0,15" />
-                        <StackPanel x:Name="loginConfirmPanel" Visibility="Collapsed">
-                            <TextBlock Text="确认密码" Foreground="{StaticResource TextSecondaryBrush}" Margin="3,0,0,6" />
-                            <PasswordBox x:Name="loginConfirm" MaxLength="128" Margin="0,0,0,15" />
-                        </StackPanel>
-                        <TextBlock x:Name="loginError" Foreground="{StaticResource ErrorBrush}" TextWrapping="Wrap" Margin="2,0,0,8" />
-                        <Button x:Name="loginButton" Content="登录" Click="SubmitLogin" IsDefault="True"
-                                Style="{StaticResource PrimaryButtonStyle}" FontSize="14" Margin="0,8,0,0" />
-                        <Button x:Name="loginSwitchButton" Content="创建账号" Click="ToggleRegister"
-                                Style="{StaticResource LinkButtonStyle}" Margin="0,10,0,0" HorizontalAlignment="Center" />
-                    </StackPanel>
-                </Border>
-            </Grid>
-            <DockPanel x:Name="homeView" Visibility="Collapsed">
-                <ContentControl x:Name="hero" DockPanel.Dock="Top" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
-                <DockPanel x:Name="categorySidebar" Height="54" DockPanel.Dock="Top" Margin="14,0">
-                    <Button x:Name="categoryAllButton" Style="{StaticResource Tab}" Content="全部" Click="ShowAllCategory"/>
-                    <Button x:Name="categoryFcButton" Style="{StaticResource Tab}" Click="ShowFcCategory"/>
-                    <Button x:Name="categoryArcadeButton" Style="{StaticResource Tab}" Click="ShowArcadeCategory"/>
-                    <Button x:Name="refreshButton" DockPanel.Dock="Right" Content="刷新游戏库" Click="RefreshLibraryMenu" VerticalAlignment="Center"/>
-                    <Button x:Name="viewButton" DockPanel.Dock="Right" Style="{StaticResource LinkButtonStyle}" Content="列表视图" Click="ToggleLayout" Margin="0,0,10,0"/>
-                    <TextBlock x:Name="librarySearchSummary" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                </DockPanel>
-                <Grid Margin="14,0,14,0">
-                    <DockPanel x:Name="libraryPage">
-                        <StackPanel x:Name="libraryList" DockPanel.Dock="Top"/>
-                        <local:GameShelf x:Name="libraryShelf"/>
-                    </DockPanel>
-                    <Grid x:Name="myGamesPage" Visibility="Collapsed">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="5*"/><ColumnDefinition Width="3*"/></Grid.ColumnDefinitions>
-                        <DockPanel Margin="0,0,12,0">
-                            <DockPanel DockPanel.Dock="Top" Margin="8,6,8,18">
-                                <Button x:Name="sortButton" Content="最近游玩 ↓" DockPanel.Dock="Right" Click="ToggleSort"/>
-                                <TextBlock Text="我的游戏" FontSize="26" FontWeight="Bold"/>
-                            </DockPanel>
-                            <StackPanel x:Name="myGamesList" DockPanel.Dock="Top"/>
-                            <local:GameShelf x:Name="myShelf"/>
-                        </DockPanel>
-                        <Grid Grid.Column="1" x:Name="details" Margin="0,6,4,10"/>
-                    </Grid>
-                    <DockPanel x:Name="lobbyPage" Visibility="Collapsed" Margin="6,16,6,0">
-                        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,14">
-                            <Button DockPanel.Dock="Right" Content="刷新大厅" Click="RefreshLobbyMenu"/>
-                            <TextBlock Text="联机大厅" FontWeight="Bold" FontSize="28" FontStyle="Italic"/>
-                            <TextBlock x:Name="roomCount" Foreground="{StaticResource AccentBrush}" VerticalAlignment="Center" Margin="20,0"/>
-                        </DockPanel>
-                        <Border x:Name="lobbyCurrentPanel" Background="{StaticResource SurfaceGradientBrush}"
-                                BorderBrush="{StaticResource AccentSoftBrush}" BorderThickness="1"
-                                CornerRadius="18" Padding="18,14" Margin="0,0,0,12" Visibility="Collapsed">
-                            <DockPanel>
-                                <Button Content="取消" Click="CancelLobby" DockPanel.Dock="Right" Padding="14,7"
-                                        VerticalAlignment="Center" Margin="12,0,0,0" />
-                                <TextBlock x:Name="lobbyCurrentText" TextWrapping="Wrap" VerticalAlignment="Center" />
-                            </DockPanel>
-                        </Border>
-                        <TextBlock x:Name="lobbyErrorText" Foreground="{StaticResource ErrorBrush}" TextWrapping="Wrap" Margin="2,0,0,10" />
-                        <StackPanel x:Name="lobbyList" DockPanel.Dock="Top"/>
-                        <local:GameShelf x:Name="roomShelf"/>
-                    </DockPanel>
-                </Grid>
-            </DockPanel>
-            <DockPanel x:Name="gameView" Focusable="True" InputMethod.IsInputMethodEnabled="False"
-                       LostKeyboardFocus="ResetGameInput" Visibility="Collapsed" Margin="22,14,22,0">
-                <Border Background="#05070D" BorderBrush="{StaticResource SurfaceBorderBrush}" BorderThickness="1" CornerRadius="22">
-                    <Grid>
-                        <local:GameSurface x:Name="surface" Focusable="False" Visibility="Collapsed" />
-                        <Viewbox StretchDirection="Both">
-                            <Image x:Name="screen" Stretch="Fill">
-                                <Image.Style>
-                                    <Style TargetType="Image">
-                                        <Setter Property="RenderOptions.BitmapScalingMode" Value="Linear" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsChecked, ElementName=nearestOption}" Value="True">
-                                                <Setter Property="RenderOptions.BitmapScalingMode" Value="NearestNeighbor" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </Image.Style>
-                            </Image>
-                        </Viewbox>
-                    </Grid>
-                </Border>
-            </DockPanel>
-            <Border x:Name="updateToast" Panel.ZIndex="20" HorizontalAlignment="Center" VerticalAlignment="Bottom"
-                    Margin="0,0,0,28" MaxWidth="560" Padding="20,12" CornerRadius="16"
-                    Background="{StaticResource ElevatedSurfaceBrush}" BorderBrush="{StaticResource AccentSoftBrush}"
-                    BorderThickness="1" Visibility="Collapsed" IsHitTestVisible="False">
-                <Border.Effect>
-                    <DropShadowEffect BlurRadius="24" ShadowDepth="8" Opacity="0.4" Color="#000000" />
-                </Border.Effect>
-                <TextBlock x:Name="updateToastText" FontSize="13" Foreground="{StaticResource TextPrimaryBrush}"
-                           TextWrapping="Wrap" TextAlignment="Center" />
-            </Border>
-        </Grid>
-    </DockPanel>
+    </Grid>
 </Window>

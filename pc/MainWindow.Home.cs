@@ -14,10 +14,11 @@ public partial class MainWindow
 
     private sealed record LobbyPending(bool Host, LocalGame Game, string? RoomId, string? TargetHost, string CheatSummary = "");
 
-    private static readonly Brush CardBackground = new SolidColorBrush(Color.FromRgb(29, 30, 35));
-    private static readonly Brush CardBorder = new SolidColorBrush(Color.FromRgb(51, 52, 57));
-    private static readonly Brush MutedText = new SolidColorBrush(Color.FromRgb(178, 180, 189));
-    private static readonly Brush ErrorText = new SolidColorBrush(Color.FromRgb(255, 112, 119));
+    private static readonly Brush Ink = new SolidColorBrush(Color.FromRgb(20, 20, 24));
+    private static readonly Brush CardBackground = new SolidColorBrush(Color.FromRgb(245, 245, 248));
+    private static readonly Brush CardBorder = new SolidColorBrush(Color.FromRgb(234, 234, 239));
+    private static readonly Brush MutedText = new SolidColorBrush(Color.FromRgb(103, 103, 110));
+    private static readonly Brush ErrorText = new SolidColorBrush(Color.FromRgb(185, 34, 36));
     private static readonly string[] PlatformOrder = ["fc", "arcade"];
 
     private GameStore? gameStore;
@@ -149,7 +150,8 @@ public partial class MainWindow
         statusBar.Visibility = Visibility.Visible;
         mainMenu.Visibility = Visibility.Visible;
         controlsText.Visibility = Visibility.Collapsed;
-        accountText.Text = $"{current.Username} · {current.Server.Host}";
+        accountText.Text = current.Username;
+        accountText.ToolTip = $"{current.Username} · {current.Server.Host}";
         catalog = [];
         localGames = [];
         lobbyRooms = [];
@@ -236,8 +238,9 @@ public partial class MainWindow
         myGamesPage.Visibility = tab == HomeTab.MyGames ? Visibility.Visible : Visibility.Collapsed;
         lobbyPage.Visibility = tab == HomeTab.Lobby ? Visibility.Visible : Visibility.Collapsed;
         categorySidebar.Visibility = tab == HomeTab.Lobby ? Visibility.Collapsed : Visibility.Visible;
-        refreshButton.Visibility = viewButton.Visibility = tab == HomeTab.Library ? Visibility.Visible : Visibility.Collapsed;
-        hero.Visibility = librarySearchSummary.Visibility = Visibility.Collapsed;
+        pageTitle.Text = tab switch { HomeTab.Library => "游戏库", HomeTab.MyGames => "我的游戏", _ => "联机大厅" };
+        refreshRooms.Visibility = lobbyPage.Visibility;
+        sortButton.Visibility = myGamesPage.Visibility;
         StyleTab(tabLibraryButton, tab == HomeTab.Library);
         StyleTab(tabMyGamesButton, tab == HomeTab.MyGames);
         StyleTab(tabLobbyButton, tab == HomeTab.Lobby);
@@ -251,9 +254,15 @@ public partial class MainWindow
 
     private void StyleTab(Button button, bool active)
     {
-        button.Foreground = active ? Brushes.White : MutedText;
-        button.BorderBrush = active ? Lime : Brushes.Transparent;
-        button.FontWeight = active ? FontWeights.Bold : FontWeights.Normal;
+        button.Foreground = active ? Accent : Ink;
+        button.Background = active ? new SolidColorBrush(Color.FromArgb(36, 0, 122, 255)) : Brushes.Transparent;
+        button.FontWeight = active ? FontWeights.Bold : FontWeights.Medium;
+    }
+
+    private static void StyleFilter(Button button, bool active)
+    {
+        button.Background = active ? Brushes.Black : CardBackground;
+        button.Foreground = active ? Brushes.White : Ink;
     }
 
     private void ShowAllCategory(object sender, RoutedEventArgs args) => SelectCategory("all");
@@ -291,6 +300,8 @@ public partial class MainWindow
         clearLibrarySearchButton.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
         if (activeTab == HomeTab.Library)
             RebuildLibrary();
+        else if (!empty && homeView.IsVisible)
+            ShowLibrary(sender, args);
     }
 
     private void ClearLibrarySearch(object sender, RoutedEventArgs args)
@@ -313,11 +324,11 @@ public partial class MainWindow
         var searching = activeTab == HomeTab.Library && LibrarySearchTerms().Length > 0;
         var platforms = (activeTab == HomeTab.MyGames ? localGames.Select(g => g.Platform)
             : catalog.Select(g => g.Platform)).ToList();
-        categoryFcButton.Content = $"FC   {platforms.Count(p => p == "fc")}";
-        categoryArcadeButton.Content = $"街机   {platforms.Count(p => p == "arcade")}";
-        StyleTab(categoryAllButton, searching || selectedCategory == "all");
-        StyleTab(categoryFcButton, !searching && selectedCategory == "fc");
-        StyleTab(categoryArcadeButton, !searching && selectedCategory == "arcade");
+        categoryFcButton.ToolTip = $"FC   {platforms.Count(p => p == "fc")}";
+        categoryArcadeButton.ToolTip = $"街机   {platforms.Count(p => p == "arcade")}";
+        StyleFilter(categoryAllButton, searching || selectedCategory == "all");
+        StyleFilter(categoryFcButton, !searching && selectedCategory == "fc");
+        StyleFilter(categoryArcadeButton, !searching && selectedCategory == "arcade");
     }
 
     private void Logout(object sender, RoutedEventArgs args)
@@ -549,8 +560,8 @@ public partial class MainWindow
             ? catalog.Where(entry => terms.All(term => entry.Title.Contains(term, StringComparison.OrdinalIgnoreCase)))
             : catalog.Where(entry => selectedCategory == "all" || entry.Platform == selectedCategory);
         var entries = selected.OrderBy(entry => Array.IndexOf(PlatformOrder, entry.Platform)).ToList();
-        librarySearchSummary.Text = searching ? $"全库搜索「{string.Join(" ", terms)}」 · {entries.Count} 款" : "";
-        librarySearchSummary.Visibility = searching ? Visibility.Visible : Visibility.Collapsed;
+        var heading = searching ? "搜索结果" : selectedCategory switch { "fc" => "FC 游戏", "arcade" => "街机游戏", _ => "全部游戏" };
+        librarySearchSummary.Text = $"{heading}  {entries.Count}";
         UpdateCategories();
         if (catalogLoading)
         {
@@ -579,13 +590,14 @@ public partial class MainWindow
             var first = entries.FirstOrDefault(g => g.Id == featuredId)
                 ?? entries.FirstOrDefault(g => g.CoverSha256.Length > 0) ?? entries[0];
             hero.Visibility = Visibility.Visible;
+            featuredGames = entries;
             Feature(first, owned.GetValueOrDefault(first.Id));
         }
-        libraryShelf.Display(entries.Count, 165, compact ? 1 : 6, i =>
+        libraryShelf.Display(entries.Count, 156, compact ? 1 : 5, i =>
         {
             var entry = entries[i];
             var local = owned.GetValueOrDefault(entry.Id);
-            var action = local != null ? "▶ 游玩" : downloadingId == entry.Id ? "下载中…" : "↓ 下载";
+            var action = local != null ? "打开" : downloadingId == entry.Id ? "下载中" : "获取";
             var tile = Tile(entry.Id, entry.CoverSha256, entry.Title, $"{entry.PlatformName} · {FormatSize(entry.Size)}",
                 action, _ => Activate(entry, local));
             tile.IsEnabled = local != null || downloadingId == null;
@@ -615,6 +627,8 @@ public partial class MainWindow
         UpdateCategories();
         var games = localGames.Where(game => selectedCategory == "all" || game.Platform == selectedCategory).ToList();
         if (alphabetical) games = games.OrderBy(g => g.Title).ToList();
+        localCount.Text = games.Count.ToString();
+        details.Visibility = games.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         if (games.Count == 0)
         {
             myShelf.ClearRows();
@@ -625,14 +639,14 @@ public partial class MainWindow
         string Cover(LocalGame game) => versions.GetValueOrDefault(game.Id, game.CoverSha256);
         var selected = games.FirstOrDefault(g => g.Id == selectedGame) ?? games[0];
         Inspect(selected, Cover(selected));
-        myShelf.Display(games.Count, 164, 3, i =>
+        myShelf.Display(games.Count, 139, 6, i =>
         {
             var game = games[i];
             return Tile(game.Id, Cover(game), game.Title, game.PlatformName, "", frame =>
             {
                 if (selectionFrame != null) selectionFrame.BorderBrush = Brushes.Transparent;
                 selectionFrame = frame;
-                frame.BorderBrush = Lime;
+                frame.BorderBrush = Accent;
                 Inspect(game, Cover(game));
             }, local: true);
         });
@@ -837,7 +851,7 @@ public partial class MainWindow
         }
         lobbyErrorText.Text = lobbyError ?? "";
         lobbyList.Children.Clear();
-        roomCount.Text = $"等待加入   {lobbyRooms.Count}";
+        roomCount.Text = lobbyRooms.Count.ToString();
         roomShelf.ClearRows();
         if (lobbyRooms.Count == 0)
         {
@@ -845,41 +859,12 @@ public partial class MainWindow
             return;
         }
         var rooms = lobbyRooms;
-        roomShelf.Display(rooms.Count, 462, 2, i =>
+        roomShelf.Display(rooms.Count, 390, 2, i =>
         {
             var room = rooms[i];
             var local = localGames.FirstOrDefault(g => g.Id == room.GameId);
             var entry = catalog.FirstOrDefault(g => g.Id == room.GameId);
             var own = room.Host == account?.Username;
-            var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-            info.Children.Add(new TextBlock
-            {
-                Text = room.GameTitle,
-                Foreground = Brushes.White,
-                ToolTip = room.GameTitle,
-                FontSize = 15,
-                FontWeight = FontWeights.SemiBold,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-            });
-            info.Children.Add(new TextBlock
-            {
-                Text = $"房主 {room.Host}" + (local is null ? " · 本机尚未下载" : " · 本机已下载"),
-                Foreground = MutedText,
-                FontSize = 12,
-                Margin = new Thickness(0, 4, 0, 0),
-            });
-            info.Children.Add(Label($"{entry?.PlatformName ?? local?.PlatformName ?? "联机"}   ·   {(room.CheatSummary.Length > 0 ? "娱乐模式" : "原版模式")}", 12, MutedText));
-            if (room.CheatSummary.Length > 0)
-            {
-                info.Children.Add(new TextBlock
-                {
-                    Text = $"娱乐模式金手指：{room.CheatSummary}",
-                    Foreground = Lime,
-                    FontSize = 12,
-                    TextWrapping = TextWrapping.Wrap,
-                    Margin = new Thickness(0, 4, 0, 0),
-                });
-            }
             string buttonText;
             bool enabled;
             Action? action = null;
@@ -894,8 +879,8 @@ public partial class MainWindow
                 enabled = pendingLobby is null && downloadingId is null;
                 action = () =>
                 {
-                    librarySearchBox.Text = room.GameTitle;
                     ShowLibrary(this, new RoutedEventArgs());
+                    librarySearchBox.Text = room.GameTitle;
                     statusText.Text = $"请先在游戏库获取「{room.GameTitle}」并下载到「我的游戏」。";
                 };
             }
@@ -907,24 +892,7 @@ public partial class MainWindow
             }
             var button = ActionButton(buttonText, () => action?.Invoke(), enabled);
             button.IsEnabled = enabled;
-            var actions = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 12, 0) };
-            var players = Label("1 / 2", 14);
-            players.HorizontalAlignment = HorizontalAlignment.Right;
-            actions.Children.Add(players);
-            actions.Children.Add(button);
-            DockPanel.SetDock(actions, Dock.Right);
-            var hash = entry?.CoverSha256 ?? local?.CoverSha256 ?? "";
-            var panel = Artwork(room.GameId, hash, room.GameTitle, true);
-            var content = new DockPanel { Background = new SolidColorBrush(Color.FromArgb(188, 16, 17, 21)) };
-            var art = Artwork(room.GameId, hash, room.GameTitle);
-            art.Width = 104;
-            art.Height = 136;
-            art.Margin = new Thickness(0, 0, 14, 0);
-            content.Children.Add(art);
-            content.Children.Add(actions);
-            content.Children.Add(info);
-            panel.Children.Add(content);
-            return new Border { Child = panel, Margin = new Thickness(5, 5, 5, 10), BorderBrush = CardBorder, BorderThickness = new Thickness(1) };
+            return RoomCard(room, entry?.CoverSha256 ?? local?.CoverSha256 ?? "", button);
         });
     }
 
