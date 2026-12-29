@@ -195,7 +195,7 @@ public partial class MainWindow
         button.ToolTip = title + "  " + action;
         if (!local)
         {
-            button.Background = new SolidColorBrush(Color.FromRgb(230, 241, 255));
+            button.Background = (Brush)FindResource("AccentSoftBrush");
             button.Foreground = Accent;
             button.FontWeight = FontWeights.Bold;
             button.MinHeight = 28;

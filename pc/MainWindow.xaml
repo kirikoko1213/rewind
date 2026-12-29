@@ -28,7 +28,7 @@
                             </StackPanel>
                         </Border>
                         <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="#26007AFF"/></Trigger>
+                            <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Background" Value="{StaticResource AccentSoftBrush}"/></Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="Surface" Property="BorderBrush" Value="{StaticResource AccentBrush}"/></Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -63,7 +63,7 @@
                                 </Setter>
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="selection" Property="Background" Value="#DCE8FA"/>
+                                <Setter TargetName="selection" Property="Background" Value="{StaticResource AccentSoftBrush}"/>
                             </Trigger>
                             <Trigger Property="IsKeyboardFocused" Value="True">
                                 <Setter TargetName="selection" Property="BorderBrush" Value="{StaticResource AccentBrush}"/>
@@ -143,7 +143,7 @@
                             Visibility="Collapsed" Click="ClearLibrarySearch" Content="×" ToolTip="清除"/>
                 </Grid>
                 <DockPanel DockPanel.Dock="Bottom" Margin="5,0,40,19">
-                    <Border Width="36" Height="36" CornerRadius="18" Background="#D1E3FF" Margin="0,0,9,0">
+                    <Border Width="36" Height="36" CornerRadius="18" Background="{StaticResource AccentSoftBrush}" Margin="0,0,9,0">
                         <TextBlock Text="🐱" FontFamily="Segoe UI Emoji" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <TextBlock x:Name="accountText" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="15" TextTrimming="CharacterEllipsis"/>
@@ -188,6 +188,8 @@
                 <MenuItem.Header>
                     <TextBlock FontFamily="Segoe MDL2 Assets" FontSize="18" Text="&#xE713;"/>
                 </MenuItem.Header>
+                <MenuItem x:Name="accentMenu" Header="强调色" />
+                <Separator />
                 <MenuItem Header="画面滤镜">
                     <MenuItem x:Name="nearestOption" Header="原始像素" IsCheckable="True" Click="ChooseFilter" />
                     <MenuItem x:Name="bilinearOption" Header="双线性平滑（Bilinear）" IsCheckable="True" Click="ChooseFilter" />

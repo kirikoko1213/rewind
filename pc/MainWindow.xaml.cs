@@ -32,6 +32,7 @@ public partial class MainWindow : Window
         activeProfile = keyBindings.ResolveProfile(null);
         RefreshProfileMenu();
         RefreshControlsText();
+        BuildAccentMenu();
         RestoreWindowSettings();
         enableAudio = SdlAudio.TryInitialize();
         gamepads = SdlGamepads.TryOpen();
@@ -343,12 +344,61 @@ public partial class MainWindow : Window
         base.OnClosed(args);
     }
 
+    private static readonly (string Id, string Name, Color Color)[] Accents =
+    [
+        ("blue", "蓝色", Color.FromRgb(0, 111, 232)),
+        ("pink", "粉色", Color.FromRgb(211, 42, 117)),
+        ("purple", "紫色", Color.FromRgb(136, 67, 208)),
+        ("red", "红色", Color.FromRgb(205, 50, 55)),
+        ("orange", "橙色", Color.FromRgb(187, 83, 0)),
+        ("green", "绿色", Color.FromRgb(17, 130, 76)),
+        ("teal", "青色", Color.FromRgb(0, 123, 137))
+    ];
+    private string selectedAccent = Accents[0].Id;
+
+    private void BuildAccentMenu()
+    {
+        foreach (var accent in Accents)
+        {
+            var header = new StackPanel { Orientation = Orientation.Horizontal };
+            header.Children.Add(new System.Windows.Shapes.Ellipse
+            {
+                Width = 14, Height = 14, Fill = new SolidColorBrush(accent.Color),
+                Margin = new Thickness(0, 0, 10, 0)
+            });
+            header.Children.Add(new TextBlock { Text = accent.Name });
+            var item = new MenuItem
+            {
+                Header = header, Tag = accent.Id, IsCheckable = true,
+                IsChecked = accent.Id == selectedAccent, StaysOpenOnClick = true
+            };
+            System.Windows.Automation.AutomationProperties.SetName(item, accent.Name);
+            item.Click += (_, _) =>
+            {
+                ApplyAccent(accent.Id);
+                SaveWindowSettings();
+            };
+            accentMenu.Items.Add(item);
+        }
+    }
+
+    private void ApplyAccent(string? id)
+    {
+        var accent = Accents.FirstOrDefault(option => option.Id == id, Accents[0]);
+        selectedAccent = accent.Id;
+        Application.Current.Resources["AccentColor"] = accent.Color;
+        Application.Current.Resources["AccentSoftColor"] = Mix(accent.Color, Colors.White, 0.86);
+        foreach (MenuItem item in accentMenu.Items)
+            item.IsChecked = (string)item.Tag == selectedAccent;
+    }
+
     private void RestoreWindowSettings()
     {
         if (RewindData.ReadWindowSettings() is not { } settings
             || !double.IsFinite(settings.Width) || !double.IsFinite(settings.Height))
             return;
 
+        ApplyAccent(settings.Accent);
         if (Enum.TryParse<VideoFilter>(settings.Filter, out var filter) && Enum.IsDefined(filter))
             SetFilter(filter);
         d3dOption.IsChecked = settings.UseD3d;
@@ -365,6 +415,7 @@ public partial class MainWindow : Window
         if (!bounds.IsEmpty && double.IsFinite(bounds.Width) && double.IsFinite(bounds.Height))
             RewindData.SaveWindowSettings(new(bounds.Width, bounds.Height, WindowState == WindowState.Maximized)
             {
+                Accent = selectedAccent,
                 Filter = selectedFilter.ToString(),
                 UseD3d = d3dOption.IsChecked,
                 ShowStats = statsOption.IsChecked

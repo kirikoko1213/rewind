@@ -256,7 +256,7 @@ public partial class MainWindow
     private void StyleTab(Button button, bool active)
     {
         button.Foreground = active ? Accent : Ink;
-        button.Background = active ? new SolidColorBrush(Color.FromArgb(36, 0, 122, 255)) : Brushes.Transparent;
+        button.Background = active ? (Brush)FindResource("AccentSoftBrush") : Brushes.Transparent;
         button.FontWeight = active ? FontWeights.Bold : FontWeights.Medium;
     }
 

@@ -7,8 +7,10 @@
     <SolidColorBrush x:Key="TextPrimaryBrush" Color="#151518" />
     <SolidColorBrush x:Key="TextSecondaryBrush" Color="#69696F" />
     <SolidColorBrush x:Key="TextTertiaryBrush" Color="#83838A" />
-    <SolidColorBrush x:Key="AccentBrush" Color="#006FE8" />
-    <SolidColorBrush x:Key="AccentSoftBrush" Color="#D9EAFF" />
+    <Color x:Key="AccentColor">#006FE8</Color>
+    <Color x:Key="AccentSoftColor">#D9EAFF</Color>
+    <SolidColorBrush x:Key="AccentBrush" Color="{DynamicResource AccentColor}" />
+    <SolidColorBrush x:Key="AccentSoftBrush" Color="{DynamicResource AccentSoftColor}" />
     <SolidColorBrush x:Key="ErrorBrush" Color="#C02628" />
     <SolidColorBrush x:Key="ControlFillBrush" Color="#F1F1F5" />
     <SolidColorBrush x:Key="ControlBorderBrush" Color="#E6E6EB" />

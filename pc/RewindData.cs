@@ -164,6 +164,7 @@ internal static class RewindData
 
     internal sealed record WindowSettings(double Width, double Height, bool Maximized)
     {
+        public string? Accent { get; init; }
         public string? Filter { get; init; }
         public bool UseD3d { get; init; } = true;
         public bool ShowStats { get; init; }
