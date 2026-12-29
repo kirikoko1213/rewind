@@ -25,6 +25,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -32,6 +33,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogWindowProvider
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -56,7 +60,9 @@ private fun Modifier.glassKey(fill: Color = KeyFill) = background(fill, CircleSh
 
 private val SettingsRailWidth = 64.dp
 
-internal enum class PlayerSettings { Menu, Display, Region, FastForward, Turbo }
+internal const val MaxControlTransparency = 90
+
+internal enum class PlayerSettings { Menu, Transparency, Display, Region, FastForward, Turbo }
 
 private data class KeyBounds(val x: Float, val y: Float, val width: Float, val height: Float) {
     fun modifier() = Modifier.absoluteOffset(x.dp, y.dp).size(width.dp, height.dp)
@@ -89,6 +95,7 @@ private data class ControlViewport(val width: Float, val height: Float) {
 @Composable
 internal fun LandscapePlayer(
     emulator: Emulator, layout: ControlLayout, editing: Boolean,
+    transparency: Int, changeTransparency: (Int) -> Unit,
     region: VideoRegion, changeRegion: (VideoRegion) -> Unit,
     settings: PlayerSettings?, showSettings: (PlayerSettings?) -> Unit,
     videoFilter: VideoFilter, changeVideoFilter: (VideoFilter) -> Unit,
@@ -113,9 +120,11 @@ internal fun LandscapePlayer(
                 }
             }
             if (!editing) {
-                GameControls(emulator, viewport, layout) {
+                val buttonAlpha = 1f - transparency / 100f
+                GameControls(emulator, viewport, layout, buttonAlpha) {
                     Box(
-                        Modifier.align(AbsoluteAlignment.TopRight).width(SettingsRailWidth).padding(top = 8.dp),
+                        Modifier.align(AbsoluteAlignment.TopRight).width(SettingsRailWidth).padding(top = 8.dp)
+                            .alpha(buttonAlpha),
                         contentAlignment = Alignment.TopCenter,
                     ) {
                         GameSettingsMenu(
@@ -126,6 +135,9 @@ internal fun LandscapePlayer(
                 }
             }
         }
+    }
+    if (settings == PlayerSettings.Transparency) {
+        ControlTransparencyDialog(transparency, changeTransparency) { showSettings(null) }
     }
     if (settings == PlayerSettings.Region) {
         var choice by remember(region) { mutableStateOf(region) }
@@ -213,7 +225,13 @@ private fun GameSettingsMenu(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
-            DropdownMenuItem(text = { Text("自定义键位") }, onClick = { choose(edit) })
+            Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { choose(edit) }, modifier = Modifier.weight(1f)) { Text("自定义键位") }
+                VerticalDivider(Modifier.height(16.dp))
+                TextButton(onClick = { showSettings(PlayerSettings.Transparency) }, modifier = Modifier.weight(1f)) {
+                    Text("按键透明度")
+                }
+            }
             DropdownMenuItem(
                 text = { Text("画面与滤镜") },
                 trailingIcon = {
@@ -293,6 +311,29 @@ private fun <T : PictureOption> PictureOptions(options: List<T>, mode: T, change
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ControlTransparencyDialog(value: Int, change: (Int) -> Unit, close: () -> Unit) {
+    Dialog(onDismissRequest = close) {
+        // Keep the preview at in-game brightness while the slider is open.
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect { window?.setDimAmount(0f) }
+        Surface(Modifier.widthIn(max = 320.dp), shape = RoundedCornerShape(22.dp), shadowElevation = 6.dp) {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("按键透明度", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    Text("$value%", color = MaterialTheme.colorScheme.primary)
+                    TextButton(onClick = close) { Text("完成") }
+                }
+                Slider(
+                    value = value.toFloat(), onValueChange = { change(it.roundToInt()) },
+                    valueRange = 0f..MaxControlTransparency.toFloat(), steps = MaxControlTransparency / 5 - 1,
+                    modifier = Modifier.semantics { contentDescription = "按键透明度" },
+                )
             }
         }
     }
@@ -380,7 +421,8 @@ private fun GameSurface(emulator: Emulator, mode: DisplayMode, filter: VideoFilt
 
 @Composable
 private fun GameControls(
-    emulator: Emulator, viewport: ControlViewport, layout: ControlLayout, settings: @Composable BoxScope.() -> Unit,
+    emulator: Emulator, viewport: ControlViewport, layout: ControlLayout, buttonAlpha: Float,
+    settings: @Composable BoxScope.() -> Unit,
 ) {
     val bounds = remember(viewport, layout) { layout.visibleKeys.associateWith { viewport.bounds(it, layout[it]) } }
     val density = LocalDensity.current
@@ -426,7 +468,7 @@ private fun GameControls(
         }
     }) {
         for (key in layout.visibleKeys) {
-            val position = bounds.getValue(key).modifier()
+            val position = bounds.getValue(key).modifier().alpha(buttonAlpha)
             when (key) {
                 TouchKey.Rewind -> HoldButton(emulator.rewind, position, rewind = true)
                 TouchKey.FastForward -> HoldButton(emulator.fastForward, position)

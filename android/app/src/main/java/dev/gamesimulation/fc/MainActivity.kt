@@ -166,6 +166,9 @@ class MainActivity : ComponentActivity() {
         var updateDialog by remember { mutableStateOf<AppRelease?>(null) }
         var cloudGame by remember { mutableStateOf<Game?>(null) }
         val playerPreferences = remember { getSharedPreferences("player_${cloudProfile.scope}", MODE_PRIVATE) }
+        var transparency by remember {
+            mutableIntStateOf(playerPreferences.getInt("control_transparency", 0).coerceIn(0, MaxControlTransparency))
+        }
         var turbo by remember { mutableIntStateOf(playerPreferences.getInt("turbo", 12)) }
         var videoFilter by remember {
             mutableStateOf(VideoFilter.fromStorage(playerPreferences.getString(VideoFilterPreference, null)))
@@ -389,6 +392,13 @@ class MainActivity : ComponentActivity() {
                     editing = draft != null,
                     settings = playerSettings,
                     showSettings = { playerSettings = it },
+                    transparency = transparency,
+                    changeTransparency = {
+                        if (transparency != it) {
+                            transparency = it
+                            playerPreferences.edit().putInt("control_transparency", it).apply()
+                        }
+                    },
                     videoFilter = videoFilter,
                     changeVideoFilter = { videoFilter = it },
                     displayMode = displayMode,
