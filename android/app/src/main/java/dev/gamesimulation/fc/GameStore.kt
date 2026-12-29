@@ -120,7 +120,20 @@ internal data class SaveRecord(val info: SaveInfo, val bytes: ByteArray) {
     }
 }
 
+internal enum class VideoRegion(val label: String, val coreValue: Int) {
+    Auto("自动", 0), NTSC("NTSC", 1), PAL("PAL", 2)
+}
+
 internal class GameStore(private val context: Context, private val profile: CloudProfile) {
+    private val regions = context.getSharedPreferences("fc_regions_${profile.scope}", Context.MODE_PRIVATE)
+
+    fun region(game: Game): VideoRegion =
+        VideoRegion.entries.firstOrNull { it.name == regions.getString(game.id, null) } ?: VideoRegion.Auto
+
+    fun setRegion(game: Game, region: VideoRegion) {
+        regions.edit().putString(game.id, region.name).apply()
+    }
+
     private val usersDirectory = File(context.filesDir, "users")
     private val userDirectory = File(usersDirectory, profile.scope)
     private val root = File(userDirectory, "library").apply { mkdirs() }

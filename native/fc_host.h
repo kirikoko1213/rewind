@@ -16,6 +16,9 @@ enum {
 extern "C" {
 #endif
 
+#ifdef __ANDROID__
+void fc_set_region(int region);
+#endif
 bool fc_open(const void *rom, size_t size, struct retro_system_av_info *av);
 void fc_close(void);
 /* Each write packs the EmuCheat RAM offset in the upper bits and the byte in the low 8 bits. */

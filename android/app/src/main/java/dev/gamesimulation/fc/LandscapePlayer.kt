@@ -48,7 +48,7 @@ private val KeyOutline = Color.White.copy(alpha = .46f)
 private val KeyLabel = Color(0xfff4eee2)
 private val SettingsRailWidth = 64.dp
 
-internal enum class PlayerSettings { Menu, Display, FastForward, Turbo }
+internal enum class PlayerSettings { Menu, Display, Region, FastForward, Turbo }
 
 private data class KeyBounds(val x: Float, val y: Float, val width: Float, val height: Float) {
     fun modifier() = Modifier.absoluteOffset(x.dp, y.dp).size(width.dp, height.dp)
@@ -81,6 +81,7 @@ private data class ControlViewport(val width: Float, val height: Float) {
 @Composable
 internal fun LandscapePlayer(
     emulator: Emulator, layout: ControlLayout, editing: Boolean,
+    region: VideoRegion, changeRegion: (VideoRegion) -> Unit,
     settings: PlayerSettings?, showSettings: (PlayerSettings?) -> Unit,
     displayMode: DisplayMode, changeDisplayMode: (DisplayMode) -> Unit,
     fastForwardFrames: Int, turbo: Int,
@@ -108,13 +109,43 @@ internal fun LandscapePlayer(
                         contentAlignment = Alignment.TopCenter,
                     ) {
                         GameSettingsMenu(
-                            settings, showSettings, displayMode, fastForwardFrames, turbo,
+                            settings, showSettings, displayMode, region, fastForwardFrames, turbo,
                             edit, cheats, saves, restart, leave,
                         )
                     }
                 }
             }
         }
+    }
+    if (settings == PlayerSettings.Region) {
+        var choice by remember(region) { mutableStateOf(region) }
+        val close = { showSettings(null) }
+        AlertDialog(
+            onDismissRequest = close,
+            title = { Text("电视制式") },
+            text = {
+                Column {
+                    Text("切换会重新启动当前游戏，未保存的进度会丢失。", style = MaterialTheme.typography.bodySmall)
+                    VideoRegion.entries.forEach { option ->
+                        Row(
+                            Modifier.fillMaxWidth().selectable(
+                                selected = choice == option, role = Role.RadioButton, onClick = { choice = option },
+                            ).padding(vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            RadioButton(selected = choice == option, onClick = null)
+                            Text(option.label, Modifier.padding(start = 10.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = choice != region, onClick = { close(); changeRegion(choice) }) {
+                    Text("切换并重启")
+                }
+            },
+            dismissButton = { TextButton(onClick = close) { Text("取消") } },
+        )
     }
     if (settings == PlayerSettings.Display) {
         DisplayModeDialog(displayMode, changeDisplayMode, close = { showSettings(null) })
@@ -141,7 +172,7 @@ internal fun PlayerRateDialog(
 @Composable
 private fun GameSettingsMenu(
     settings: PlayerSettings?, showSettings: (PlayerSettings?) -> Unit,
-    displayMode: DisplayMode,
+    displayMode: DisplayMode, region: VideoRegion,
     fastForwardFrames: Int, turbo: Int, edit: () -> Unit, cheats: () -> Unit, saves: () -> Unit,
     restart: () -> Unit, leave: () -> Unit,
 ) {
@@ -182,6 +213,11 @@ private fun GameSettingsMenu(
                 text = { Text("画面显示") },
                 trailingIcon = { Text(displayMode.label, color = colors.primary) },
                 onClick = { showSettings(PlayerSettings.Display) },
+            )
+            DropdownMenuItem(
+                text = { Text("电视制式") },
+                trailingIcon = { Text(region.label, color = colors.primary) },
+                onClick = { showSettings(PlayerSettings.Region) },
             )
             DropdownMenuItem(
                 text = { Text("快进帧数") },
@@ -255,14 +291,12 @@ private fun RateDialog(
 }
 
 @Composable
-private fun FastForwardButton(input: FastForwardInput, modifier: Modifier) {
+private fun HoldButton(input: FastForwardInput, modifier: Modifier, rewind: Boolean = false) {
     var pressed by remember { mutableStateOf(false) }
-    FastForwardFace(
-        pressed,
-        modifier
+    val touch = modifier
             .semantics(mergeDescendants = true) {
                 role = Role.Button
-                contentDescription = TouchKey.FastForward.label
+                contentDescription = if (rewind) "倒带" else TouchKey.FastForward.label
                 onClick {
                     input.press()
                     input.release()
@@ -288,12 +322,12 @@ private fun FastForwardButton(input: FastForwardInput, modifier: Modifier) {
                     pressed = false
                     input.cancel()
                 }
-            },
-    )
+            }
+    PlaybackFace(pressed, touch, rewind)
 }
 
 @Composable
-private fun FastForwardFace(pressed: Boolean, modifier: Modifier) {
+private fun PlaybackFace(pressed: Boolean, modifier: Modifier, rewind: Boolean) {
     val colors = MaterialTheme.colorScheme
     val color by animateColorAsState(
         if (pressed) colors.onPrimary else colors.primary,
@@ -307,8 +341,8 @@ private fun FastForwardFace(pressed: Boolean, modifier: Modifier) {
         modifier.background(background, CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(painterResource(R.drawable.ic_fast_forward), contentDescription = null,
-            modifier = Modifier.size(22.dp), tint = color)
+        Icon(painterResource(if (rewind) R.drawable.ic_rewind else R.drawable.ic_fast_forward), contentDescription = null,
+            modifier = Modifier.fillMaxSize(.48f), tint = color)
     }
 }
 
@@ -372,7 +406,8 @@ private fun GameControls(
         for (key in TouchKey.entries) {
             val position = bounds.getValue(key).modifier()
             when (key) {
-                TouchKey.FastForward -> FastForwardButton(emulator.fastForward, position)
+                TouchKey.Rewind -> HoldButton(emulator.rewind, position, rewind = true)
+                TouchKey.FastForward -> HoldButton(emulator.fastForward, position)
                 TouchKey.Start, TouchKey.Select -> DirectGameKey(key, emulator, position)
                 else -> KeyFace(key, pressed and key.mask, position.semantics { contentDescription = key.label })
             }
@@ -472,8 +507,8 @@ private fun ControlEditor(
                             latestUpdate(key) { viewport.move(key, it, dx, dy) }
                         }
                     }) {
-                    if (key == TouchKey.FastForward) {
-                        FastForwardFace(false, Modifier.fillMaxSize())
+                    if (key == TouchKey.FastForward || key == TouchKey.Rewind) {
+                        PlaybackFace(false, Modifier.fillMaxSize(), rewind = key == TouchKey.Rewind)
                     } else {
                         KeyFace(key, 0, Modifier.fillMaxSize())
                     }

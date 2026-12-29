@@ -370,6 +370,11 @@ class MainActivity : ComponentActivity() {
                 val draft = draftLayout
                 LandscapePlayer(
                     emulator = emulator,
+                    region = store.region(game),
+                    changeRegion = { region ->
+                        store.setRegion(game, region)
+                        play(game, resume = false)
+                    },
                     layout = draft ?: savedLayout,
                     editing = draft != null,
                     settings = playerSettings,
