@@ -73,7 +73,9 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
         var cartridge = string.Equals(Path.GetExtension(path), ".nes", StringComparison.OrdinalIgnoreCase);
         EmulatorCore.SetNetplay(link is not null);
         using var core = EmulatorCore.Load(game?.ContentPath ?? path, game?.CoreDataDirectory);
-        var activeCheats = IsOnline ? null : cheats;
+        IReadOnlyList<CheatWrite>? activeCheats = IsOnline ? null : cheats;
+        if (room is RelayRoom { CheatSummary.Length: > 0 } relay)
+            activeCheats = link!.ExchangeSharedCheats(relay.Host, cartridge, relay.SharedCheats);
         IReadOnlyList<CheatWrite>? arcadeCheats = null;
         if (activeCheats is { Count: > 0 } && !ConfigureCheats(core, cartridge, activeCheats, ref arcadeCheats))
             throw new InvalidDataException("金手指与当前游戏不匹配。");
@@ -92,7 +94,7 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
         {
             activity = "正在校验游戏状态…";
             rollback = new RollbackSession(core, link, room.Host,
-                (_, first, second, sound, present) => frames.Step(first, second, sound, present), audio,
+                (frame, first, second, sound, present) => Step(core, frame, first, second, sound, present, arcadeCheats), audio,
                 (frame, restored) =>
                 {
                     if (!restored)

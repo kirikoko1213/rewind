@@ -353,7 +353,7 @@ public partial class MainWindow
             : $"{game.PlatformName}   ·   {FormatSize(game.Size)}";
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
         var play = ActionButton("▶   单机游玩", () => _ = PlayGame(game), true);
-        var online = ActionButton("联机房间", () => StartHostLobby(game));
+        var online = ActionButton("联机房间", () => _ = StartHostLobbyAsync(game));
         play.FontSize = online.FontSize = 15;
         play.Padding = online.Padding = new Thickness(18, 8, 18, 8);
         online.Background = Brushes.White;
@@ -365,12 +365,6 @@ public partial class MainWindow
             Content = "•••", ToolTip = "更多操作", Background = Brushes.White, Width = 42,
             Padding = new Thickness(0), ContextMenu = new ContextMenu { Background = Brushes.White }
         };
-        if (HasCheats(game))
-        {
-            var cheat = new MenuItem { Header = "金手指" };
-            cheat.Click += (_, _) => _ = OpenCheatsAsync(game);
-            more.ContextMenu.Items.Add(cheat);
-        }
         var delete = new MenuItem { Header = "删除游戏", Foreground = ErrorText };
         delete.Click += (_, _) => DeleteLocalGame(game);
         more.ContextMenu.Items.Add(delete);
@@ -419,6 +413,12 @@ public partial class MainWindow
         host.Children.Add(players);
         host.Children.Add(Label(room.Host, 14, MutedText));
         info.Children.Add(host);
+        if (room.CheatSummary.Length > 0)
+        {
+            var cheats = Label("金手指 · " + room.CheatSummary, 12, MutedText);
+            cheats.TextWrapping = TextWrapping.Wrap;
+            info.Children.Add(cheats);
+        }
         join.HorizontalAlignment = HorizontalAlignment.Left;
         join.MinHeight = 36;
         join.Padding = new Thickness(20, 6, 20, 6);

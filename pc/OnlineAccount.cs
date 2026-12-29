@@ -16,7 +16,7 @@ internal sealed record CatalogGame(string Id, string Title, int Size, string Gam
     public bool IsArcade => Platform == "arcade";
     public string PlatformName => Platforms.TryParseStorageKey(Platform, out var platform) ? Platforms.Get(platform).Name : Platform;
 }
-internal sealed record LobbyRoom(string Id, string GameId, string GameTitle, string Host, long CreatedAt);
+internal sealed record LobbyRoom(string Id, string GameId, string GameTitle, string Host, long CreatedAt, string CheatSummary = "");
 
 internal sealed record RemoteCheatEntry(string Group, string Title, int[] Writes);
 
@@ -356,9 +356,7 @@ internal sealed class OnlineAccount
                 || string.IsNullOrWhiteSpace(title) || title.Length > 160
                 || !UsernamePattern.IsMatch(host) || item.CreatedAt <= 0 || cheatSummary.Length > 160)
                 throw new InvalidDataException("联机大厅数据无效。");
-            // Older relays may still list rooms requiring shared cheat configuration.
-            if (cheatSummary.Length == 0)
-                rooms.Add(new LobbyRoom(id, gameId, title, host, item.CreatedAt));
+            rooms.Add(new LobbyRoom(id, gameId, title, host, item.CreatedAt, cheatSummary.Trim()));
         }
         return rooms.DistinctBy(room => room.Id).ToList();
     }
@@ -401,4 +399,5 @@ internal sealed class OnlineAccount
     }
 }
 
-internal sealed record RelayRoom(bool Host, OnlineAccount Account, string? Code, string GameId, string GameTitle) : GameRoom(Host);
+internal sealed record RelayRoom(bool Host, OnlineAccount Account, string? Code, string GameId, string GameTitle,
+    string CheatSummary = "", IReadOnlyList<CheatWrite>? SharedCheats = null) : GameRoom(Host);

@@ -35,15 +35,16 @@ func newRelayPeer(user userAccount) *relayPeer {
 }
 
 type relayRoom struct {
-	code      string
-	gameID    string
-	gameTitle string
-	createdAt int64
-	host      *relayPeer
-	guest     *relayPeer
-	ready     chan struct{}
-	done      chan struct{}
-	stop      sync.Once
+	code         string
+	gameID       string
+	gameTitle    string
+	cheatSummary string
+	createdAt    int64
+	host         *relayPeer
+	guest        *relayPeer
+	ready        chan struct{}
+	done         chan struct{}
+	stop         sync.Once
 }
 
 func (room *relayRoom) close() {
@@ -57,11 +58,12 @@ type relayRooms struct {
 }
 
 type relayRoomInfo struct {
-	ID        string `json:"id"`
-	GameID    string `json:"gameId"`
-	GameTitle string `json:"gameTitle"`
-	Host      string `json:"host"`
-	CreatedAt int64  `json:"createdAt"`
+	ID           string `json:"id"`
+	GameID       string `json:"gameId"`
+	GameTitle    string `json:"gameTitle"`
+	Host         string `json:"host"`
+	CreatedAt    int64  `json:"createdAt"`
+	CheatSummary string `json:"cheatSummary,omitempty"`
 }
 
 func (s service) registerRelayRoutes(mux *http.ServeMux) {
@@ -71,7 +73,7 @@ func (s service) registerRelayRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /v1/netplay/rooms/{code}", s.withSession(rooms.join))
 }
 
-func (rooms *relayRooms) create(user userAccount, gameID, gameTitle string) (*relayRoom, int) {
+func (rooms *relayRooms) create(user userAccount, gameID, gameTitle, cheatSummary string) (*relayRoom, int) {
 	rooms.mu.Lock()
 	defer rooms.mu.Unlock()
 	if rooms.users[user.ID] != nil {
@@ -84,7 +86,7 @@ func (rooms *relayRooms) create(user userAccount, gameID, gameTitle string) (*re
 	for rooms.codes[code] != nil {
 		code = hex.EncodeToString(newRandomBytes(8))
 	}
-	room := &relayRoom{code: code, gameID: gameID, gameTitle: gameTitle, createdAt: time.Now().UnixMilli(),
+	room := &relayRoom{code: code, gameID: gameID, gameTitle: gameTitle, cheatSummary: cheatSummary, createdAt: time.Now().UnixMilli(),
 		host: newRelayPeer(user), ready: make(chan struct{}), done: make(chan struct{})}
 	rooms.codes[code] = room
 	rooms.users[user.ID] = room
@@ -158,11 +160,12 @@ func (rooms *relayRooms) list() []relayRoomInfo {
 		default:
 		}
 		roomsList = append(roomsList, relayRoomInfo{
-			ID:        room.code,
-			GameID:    room.gameID,
-			GameTitle: room.gameTitle,
-			Host:      room.host.user.Username,
-			CreatedAt: room.createdAt,
+			ID:           room.code,
+			GameID:       room.gameID,
+			GameTitle:    room.gameTitle,
+			Host:         room.host.user.Username,
+			CreatedAt:    room.createdAt,
+			CheatSummary: room.cheatSummary,
 		})
 	}
 	sort.Slice(roomsList, func(i, j int) bool {
@@ -189,6 +192,22 @@ func splitRoomTitle(value string) (string, bool) {
 	return title, true
 }
 
+func splitRoomCheatSummary(value string) (string, bool) {
+	summary := strings.TrimSpace(value)
+	if summary == "" {
+		return "", true
+	}
+	if !utf8.ValidString(summary) || utf8.RuneCountInString(summary) > 160 {
+		return "", false
+	}
+	for _, character := range summary {
+		if character < 0x20 || character == 0x7f {
+			return "", false
+		}
+	}
+	return summary, true
+}
+
 func (rooms *relayRooms) host(w http.ResponseWriter, r *http.Request, user userAccount, _ [32]byte) {
 	if !websocket.IsWebSocketUpgrade(r) {
 		fail(w, http.StatusUpgradeRequired, "websocket upgrade required")
@@ -204,11 +223,12 @@ func (rooms *relayRooms) host(w http.ResponseWriter, r *http.Request, user userA
 		fail(w, http.StatusBadRequest, "invalid game title")
 		return
 	}
-	if r.URL.Query().Get("cheatSummary") != "" {
-		fail(w, http.StatusBadRequest, "cheats are only available in single-player games")
+	cheatSummary, ok := splitRoomCheatSummary(r.URL.Query().Get("cheatSummary"))
+	if !ok {
+		fail(w, http.StatusBadRequest, "invalid cheat summary")
 		return
 	}
-	room, status := rooms.create(user, gameID, gameTitle)
+	room, status := rooms.create(user, gameID, gameTitle, cheatSummary)
 	if room == nil {
 		fail(w, status, "unable to create relay room")
 		return
@@ -322,8 +342,10 @@ func relayRead(room *relayRoom, peer *relayPeer, conn *websocket.Conn) {
 		switch len(data) {
 		case 6, 32, 37: // RWL2 input, state digest, and initial handshake.
 		case relayReadMax:
-			// Only resynchronization snapshots may use the large control packet.
-			if string(data[:8]) != "RWC1SYN\x01" {
+			// All rooms support snapshots. Only rooms advertising cheats exchange settings.
+			snapshot := string(data[:8]) == "RWC1SYN\x01"
+			cheats := room.cheatSummary != "" && string(data[:4]) == "RWC1" && data[7] == 0
+			if !snapshot && !cheats {
 				return
 			}
 		default:

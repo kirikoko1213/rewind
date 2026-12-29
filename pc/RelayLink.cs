@@ -33,6 +33,8 @@ internal sealed class RelayLink : GameLink
         var path = room.Host
             ? $"v1/netplay/host?gameId={Uri.EscapeDataString(room.GameId)}&gameTitle={Uri.EscapeDataString(room.GameTitle)}"
             : $"v1/netplay/rooms/{room.Code}";
+        if (room.Host && room.CheatSummary.Length > 0)
+            path += $"&cheatSummary={Uri.EscapeDataString(room.CheatSummary)}";
         var http = new Uri(room.Account.Server, path);
         var endpoint = new UriBuilder(http) { Scheme = http.Scheme == "https" ? "wss" : "ws", Port = http.Port }.Uri;
         var socket = new ClientWebSocket();

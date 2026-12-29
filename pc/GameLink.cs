@@ -21,6 +21,24 @@ internal abstract partial class GameLink : IDisposable
             throw new InvalidDataException("双方的核心、ROM 集或 BIOS 文件不一致。请使用相同文件后重连。");
     }
 
+    public CheatWrite[] ExchangeSharedCheats(bool host, bool cartridge, IReadOnlyList<CheatWrite>? hostWrites)
+    {
+        var outgoing = SharedCheatProtocol.Encode(cartridge, host ? hostWrites : null);
+        var incoming = new byte[SharedCheatProtocol.PacketSize];
+        Write(outgoing);
+        Read(incoming);
+        var received = SharedCheatProtocol.Decode(incoming, cartridge);
+        if (host)
+        {
+            if (received.Length != 0)
+                throw new InvalidDataException("加入者不能修改房主选择的联机金手指。");
+            return [.. hostWrites ?? []];
+        }
+        if (received.Length == 0)
+            throw new InvalidDataException("房主未发送联机金手指配置。");
+        return received;
+    }
+
     public void SendInput(uint frame, ushort buttons)
     {
         Span<byte> packet = stackalloc byte[InputSize];

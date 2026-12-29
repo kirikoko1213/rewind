@@ -8,7 +8,7 @@ namespace Rewind.Pc;
 internal abstract partial class GameLink
 {
     // RWC1 control envelope supported by existing HTTP/WebSocket relays.
-    protected const int SnapshotPacketSize = 32 * 1024;
+    internal const int SnapshotPacketSize = 32 * 1024;
     private static ReadOnlySpan<byte> SnapshotTag => "RWC1SYN\u0001"u8;
     private const int HeaderSize = 56;
     private const int PayloadSize = SnapshotPacketSize - HeaderSize;
