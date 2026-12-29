@@ -85,7 +85,7 @@ public partial class MainWindow
     private static TextBlock Label(string text, double size, Brush? color = null) => new()
     {
         Text = text, ToolTip = text, FontSize = size, Foreground = color ?? Ink,
-        FontWeight = size >= 15 ? FontWeights.Bold : FontWeights.Normal,
+        FontWeight = size >= 20 ? App.TitleWeight : size >= 15 ? FontWeights.Bold : FontWeights.Normal,
         TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 3, 0, 3)
     };
 

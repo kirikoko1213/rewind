@@ -1,10 +1,23 @@
+using System.IO;
 using System.Windows;
+using System.Windows.Media;
 using Velopack;
 
 namespace Rewind.Pc;
 
 public partial class App : Application
 {
+    private static readonly string FontDirectory = Path.Combine(RewindData.DirectoryPath, "Fonts", "PingFangSC");
+
+    public static FontFamily UiFont { get; } = Directory.Exists(FontDirectory)
+        ? new FontFamily(new Uri(FontDirectory + Path.DirectorySeparatorChar),
+            "./#PingFang SC, PingFang SC, Microsoft YaHei UI, Segoe UI")
+        : new FontFamily("PingFang SC, Microsoft YaHei UI, Segoe UI");
+
+    // The refinec files expose Regular, Medium and Semibold as 400, 700 and 900 in WPF.
+    public static FontWeight TitleWeight { get; } =
+        File.Exists(Path.Combine(FontDirectory, "PingFangSC-Semibold.ttf")) ? FontWeights.Black : FontWeights.SemiBold;
+
     [STAThread]
     private static void Main()
     {

@@ -45,7 +45,7 @@
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
         <Style x:Key="SectionTitle" TargetType="TextBlock">
-            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="FontWeight" Value="{StaticResource TitleWeight}"/>
             <Setter Property="FontSize" Value="24"/>
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
@@ -92,7 +92,7 @@
             <DockPanel Margin="10,0">
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Top" Margin="10,25,0,24">
                     <Path Fill="{StaticResource AccentBrush}" Data="M0,9 L13,0 13,18 Z M14,9 L27,0 27,18 Z" VerticalAlignment="Center"/>
-                    <TextBlock Text="Rewind" FontFamily="Segoe UI Black" FontSize="24" Margin="7,0,0,0"/>
+                    <TextBlock Text="Rewind" FontWeight="{StaticResource TitleWeight}" FontSize="24" Margin="7,0,0,0"/>
                 </StackPanel>
                 <Grid x:Name="libraryHeader" DockPanel.Dock="Top" Margin="2,0,2,18" VerticalAlignment="Center">
                     <TextBox x:Name="librarySearchBox" Padding="32,5,24,5" Background="#10000000" BorderThickness="0" MinHeight="34" TextChanged="OnLibrarySearchChanged"/>
@@ -215,7 +215,7 @@
                             <DropShadowEffect BlurRadius="40" ShadowDepth="8" Opacity="0.12" Color="#000000" />
                         </Border.Effect>
                         <StackPanel>
-                            <TextBlock Text="Rewind" FontSize="36" FontWeight="Bold" />
+                            <TextBlock Text="Rewind" FontSize="36" FontWeight="{StaticResource TitleWeight}" />
                             <TextBlock x:Name="loginTitle" Text="登录账号" FontSize="16" Margin="0,8,0,26"
                                        Foreground="{StaticResource TextSecondaryBrush}" />
                             <TextBlock Text="用户名" Foreground="{StaticResource TextSecondaryBrush}" Margin="3,0,0,6" />
@@ -244,7 +244,7 @@
                             <Button x:Name="categoryFcButton" Style="{StaticResource Filter}" Content="FC" Click="ShowFcCategory"/>
                             <Button x:Name="categoryArcadeButton" Style="{StaticResource Filter}" Content="街机" Click="ShowArcadeCategory"/>
                         </StackPanel>
-                        <TextBlock x:Name="pageTitle" Text="游戏库" FontSize="41" FontWeight="Bold" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="pageTitle" Text="游戏库" FontSize="41" FontWeight="{StaticResource TitleWeight}" VerticalAlignment="Center"/>
                     </DockPanel>
                     <Grid>
                         <DockPanel x:Name="libraryPage">

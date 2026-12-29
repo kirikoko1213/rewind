@@ -4,6 +4,10 @@ Windows 播放器启动后必须先登录 Rewind 账号，可以使用安卓版�
 `%LOCALAPPDATA%\Rewind\session.json`，重新打开应用会继续使用该会话直到过期或退出登录。
 登录后可在左侧栏切换「游戏库」「我的游戏」「联机大厅」。左下角的齿轮提供键位设置、更新检查和退出登录。游戏中可从顶部菜单存档和退出游戏。
 
+界面优先加载数据目录 `Fonts\PingFangSC` 下的苹方字体，默认位于 `%LOCALAPPDATA%\Rewind\Fonts\PingFangSC`。
+本机可使用 [refinec/PingFangSC](https://github.com/refinec/PingFangSC/tree/main/ttf) 的 Regular、Medium、Semibold 三个 TTF 文件。
+应用不会联网下载或随包分发字体。未配置时依次使用系统中的 PingFang SC、Microsoft YaHei UI 和 Segoe UI。
+
 在「游戏库」点击封面下载，已下载的游戏会直接打开「我的游戏」详情。鼠标悬停或键盘聚焦可预览大图。
 主界面支持手柄方向键移动焦点，下方按键确认，右侧按键返回当前标签。
 游戏库可切换封面和列表视图。「全部」「FC」「街机」分别列出所有游戏、FC 游戏和 ARC 游戏。

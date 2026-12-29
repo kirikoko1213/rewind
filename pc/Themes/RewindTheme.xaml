@@ -1,6 +1,8 @@
-<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+<ResourceDictionary xmlns:local="clr-namespace:Rewind.Pc"
+                    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <FontFamily x:Key="AppFontFamily">Segoe UI Variable Text, Microsoft YaHei UI, Segoe UI</FontFamily>
+    <x:Static x:Key="AppFontFamily" Member="local:App.UiFont"/>
+    <x:Static x:Key="TitleWeight" Member="local:App.TitleWeight"/>
 
     <SolidColorBrush x:Key="TextPrimaryBrush" Color="#151518" />
     <SolidColorBrush x:Key="TextSecondaryBrush" Color="#69696F" />
@@ -249,7 +251,12 @@
         </Setter>
     </Style>
 
+    <Style TargetType="{x:Type ContextMenu}">
+        <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}"/>
+    </Style>
+
     <Style TargetType="{x:Type Menu}">
+        <Setter Property="FontFamily" Value="{StaticResource AppFontFamily}"/>
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}" />
         <Setter Property="BorderThickness" Value="0" />
