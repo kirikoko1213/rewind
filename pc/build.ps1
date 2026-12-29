@@ -86,7 +86,7 @@ try {
     if ($ReleaseVersion) {
         $packArgs = @('pack', '--packId', 'Rewind', '--packVersion', $ReleaseVersion, '--packDir', $publish,
             '--mainExe', 'Rewind.exe', '--runtime', 'win-x64', '--channel', 'win-x64', '--delta', 'None',
-            '--outputDir', $ReleaseDirectory)
+            '--icon', (Join-Path $PSScriptRoot 'Rewind.ico'), '--outputDir', $ReleaseDirectory)
         if ($ReleaseNotes) { $packArgs += @('--releaseNotes', $ReleaseNotes) }
         & $Vpk @packArgs
         if ($LASTEXITCODE -ne 0) { throw "Velopack packaging failed." }

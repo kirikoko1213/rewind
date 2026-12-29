@@ -91,8 +91,8 @@
             </Border.Background>
             <DockPanel Margin="10,0">
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Top" Margin="10,25,0,24">
-                    <Path Fill="{StaticResource AccentBrush}" Data="M0,9 L13,0 13,18 Z M14,9 L27,0 27,18 Z" VerticalAlignment="Center"/>
-                    <TextBlock Text="Rewind" FontWeight="{StaticResource TitleWeight}" FontSize="24" Margin="7,0,0,0"/>
+                    <Image Source="Rewind.ico" Width="34" Height="34" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <TextBlock Text="Rewind" FontWeight="{StaticResource TitleWeight}" FontSize="24" VerticalAlignment="Center" Margin="7,0,0,0"/>
                 </StackPanel>
                 <Grid x:Name="libraryHeader" DockPanel.Dock="Top" Margin="2,0,2,18" VerticalAlignment="Center">
                     <TextBox x:Name="librarySearchBox" Padding="32,5,24,5" Background="#10000000" BorderThickness="0" MinHeight="34" TextChanged="OnLibrarySearchChanged"/>
