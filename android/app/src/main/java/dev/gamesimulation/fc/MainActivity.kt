@@ -167,6 +167,9 @@ class MainActivity : ComponentActivity() {
         var cloudGame by remember { mutableStateOf<Game?>(null) }
         val playerPreferences = remember { getSharedPreferences("player_${cloudProfile.scope}", MODE_PRIVATE) }
         var turbo by remember { mutableIntStateOf(playerPreferences.getInt("turbo", 12)) }
+        var videoFilter by remember {
+            mutableStateOf(VideoFilter.fromStorage(playerPreferences.getString(VideoFilterPreference, null)))
+        }
         var displayMode by remember {
             mutableStateOf(DisplayMode.fromStorage(playerPreferences.getString(DisplayModePreference, null)))
         }
@@ -317,6 +320,9 @@ class MainActivity : ComponentActivity() {
             emulator.fastForwardFrames = fastForwardFrames
             playerPreferences.edit().putInt("fast_forward_frames", fastForwardFrames).apply()
         }
+        LaunchedEffect(videoFilter) {
+            playerPreferences.edit().putString(VideoFilterPreference, videoFilter.name).apply()
+        }
         LaunchedEffect(displayMode) {
             playerPreferences.edit().putString(DisplayModePreference, displayMode.name).apply()
         }
@@ -383,6 +389,8 @@ class MainActivity : ComponentActivity() {
                     editing = draft != null,
                     settings = playerSettings,
                     showSettings = { playerSettings = it },
+                    videoFilter = videoFilter,
+                    changeVideoFilter = { videoFilter = it },
                     displayMode = displayMode,
                     changeDisplayMode = { displayMode = it },
                     fastForwardFrames = fastForwardFrames,

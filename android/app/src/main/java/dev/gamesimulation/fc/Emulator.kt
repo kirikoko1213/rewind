@@ -13,6 +13,7 @@ internal object NativeCore {
     external fun open(rom: ByteArray, region: Int): DoubleArray?
     external fun close()
     external fun frame(buttons: Int, bitmap: Bitmap?, audio: ShortArray?): Int
+    external fun scale4x(pixels: IntArray, width: Int, height: Int, output: java.nio.ByteBuffer): Boolean
     external fun readSave(state: Boolean): ByteArray?
     external fun writeSave(state: Boolean, bytes: ByteArray): Boolean
     external fun setCheats(writes: IntArray): Boolean

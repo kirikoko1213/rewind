@@ -1,7 +1,7 @@
 package dev.gamesimulation.fc
 
-import android.view.SurfaceHolder
-import android.view.SurfaceView
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -91,13 +91,14 @@ internal fun LandscapePlayer(
     emulator: Emulator, layout: ControlLayout, editing: Boolean,
     region: VideoRegion, changeRegion: (VideoRegion) -> Unit,
     settings: PlayerSettings?, showSettings: (PlayerSettings?) -> Unit,
+    videoFilter: VideoFilter, changeVideoFilter: (VideoFilter) -> Unit,
     displayMode: DisplayMode, changeDisplayMode: (DisplayMode) -> Unit,
     fastForwardFrames: Int, turbo: Int,
     saves: () -> Unit, cheats: () -> Unit, restart: () -> Unit, leave: () -> Unit, edit: () -> Unit, discard: () -> Unit,
     update: ((ControlLayout) -> ControlLayout) -> Unit, saveLayout: () -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
-        GameSurface(emulator, displayMode)
+        GameSurface(emulator, displayMode, videoFilter)
         if (editing) Box(Modifier.matchParentSize().background(Color(0x34081230)))
         BoxWithConstraints(
             Modifier.fillMaxSize().windowInsetsPadding(
@@ -118,7 +119,7 @@ internal fun LandscapePlayer(
                         contentAlignment = Alignment.TopCenter,
                     ) {
                         GameSettingsMenu(
-                            settings, showSettings, displayMode, region, fastForwardFrames, turbo,
+                            settings, showSettings, displayMode, videoFilter, region, fastForwardFrames, turbo,
                             edit, cheats, saves, restart, leave,
                         )
                     }
@@ -157,7 +158,7 @@ internal fun LandscapePlayer(
         )
     }
     if (settings == PlayerSettings.Display) {
-        DisplayModeDialog(displayMode, changeDisplayMode, close = { showSettings(null) })
+        PictureDialog(displayMode, changeDisplayMode, videoFilter, changeVideoFilter) { showSettings(null) }
     }
 }
 
@@ -181,7 +182,7 @@ internal fun PlayerRateDialog(
 @Composable
 private fun GameSettingsMenu(
     settings: PlayerSettings?, showSettings: (PlayerSettings?) -> Unit,
-    displayMode: DisplayMode, region: VideoRegion,
+    displayMode: DisplayMode, videoFilter: VideoFilter, region: VideoRegion,
     fastForwardFrames: Int, turbo: Int, edit: () -> Unit, cheats: () -> Unit, saves: () -> Unit,
     restart: () -> Unit, leave: () -> Unit,
 ) {
@@ -214,8 +215,13 @@ private fun GameSettingsMenu(
             )
             DropdownMenuItem(text = { Text("自定义键位") }, onClick = { choose(edit) })
             DropdownMenuItem(
-                text = { Text("画面显示") },
-                trailingIcon = { Text(displayMode.label, color = colors.primary) },
+                text = { Text("画面与滤镜") },
+                trailingIcon = {
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(displayMode.label, color = colors.primary)
+                        Text(videoFilter.label, color = colors.primary)
+                    }
+                },
                 onClick = { showSettings(PlayerSettings.Display) },
             )
             DropdownMenuItem(
@@ -245,35 +251,51 @@ private fun GameSettingsMenu(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DisplayModeDialog(mode: DisplayMode, change: (DisplayMode) -> Unit, close: () -> Unit) {
+private fun PictureDialog(
+    mode: DisplayMode, changeMode: (DisplayMode) -> Unit,
+    filter: VideoFilter, changeFilter: (VideoFilter) -> Unit, close: () -> Unit,
+) {
+    var tab by remember { mutableIntStateOf(0) }
     AlertDialog(
         onDismissRequest = close,
-        title = { Text("画面显示") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                DisplayMode.entries.forEach { option ->
-                    Row(
-                        Modifier.fillMaxWidth()
-                            .selectable(selected = option == mode, role = Role.RadioButton, onClick = { change(option) })
-                            .padding(vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        RadioButton(selected = option == mode, onClick = null)
-                        Column(Modifier.padding(start = 10.dp)) {
-                            Text(option.label, style = MaterialTheme.typography.titleSmall)
-                            Text(
-                                option.description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
+        title = {
+            PrimaryTabRow(selectedTabIndex = tab) {
+                Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text("画面显示") })
+                Tab(selected = tab == 1, onClick = { tab = 1 }, text = { Text("画面滤镜") })
             }
+        },
+        text = {
+            if (tab == 0) PictureOptions(DisplayMode.entries, mode, changeMode)
+            else PictureOptions(VideoFilter.entries, filter, changeFilter)
         },
         confirmButton = { TextButton(onClick = close) { Text("完成") } },
     )
+}
+
+@Composable
+private fun <T : PictureOption> PictureOptions(options: List<T>, mode: T, change: (T) -> Unit) {
+    Column(Modifier.verticalScroll(rememberScrollState())) {
+        options.forEach { option ->
+            Row(
+                Modifier.fillMaxWidth()
+                    .selectable(selected = option == mode, role = Role.RadioButton, onClick = { change(option) })
+                    .padding(vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RadioButton(selected = option == mode, onClick = null)
+                Column(Modifier.padding(start = 10.dp)) {
+                    Text(option.label, style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        option.description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -341,22 +363,18 @@ private fun PlaybackFace(pressed: Boolean, modifier: Modifier, rewind: Boolean) 
 }
 
 @Composable
-private fun GameSurface(emulator: Emulator, mode: DisplayMode) {
+private fun GameSurface(emulator: Emulator, mode: DisplayMode, filter: VideoFilter) {
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
-        val size = gameSurfaceSize(maxWidth.value, maxHeight.value, emulator.videoAspectRatio.toFloat(), mode)
-        AndroidView(modifier = Modifier.requiredSize(size.width.dp, size.height.dp), factory = { context ->
-            SurfaceView(context).apply {
-                // Submit native-sized buffers and let the compositor scale them to the view.
-                holder.setFixedSize(FrameWidth, FrameHeight)
-                holder.addCallback(object : SurfaceHolder.Callback {
-                    override fun surfaceCreated(holder: SurfaceHolder) = emulator.video.attach(holder)
-                    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) =
-                        emulator.video.attach(holder)
-
-                    override fun surfaceDestroyed(holder: SurfaceHolder) = emulator.video.detach(holder)
-                })
-            }
-        })
+        // Integer scaling needs physical pixels, independent of the device density.
+        val size = gameSurfaceSize(
+            constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat(), emulator.videoAspectRatio.toFloat(), mode,
+        )
+        val modifier = with(LocalDensity.current) { Modifier.requiredSize(size.width.toDp(), size.height.toDp()) }
+        AndroidView(
+            modifier = modifier,
+            factory = { GameVideoView(it, emulator.video) },
+            update = { it.select(filter) },
+        )
     }
 }
 

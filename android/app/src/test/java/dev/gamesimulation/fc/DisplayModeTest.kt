@@ -56,4 +56,19 @@ class DisplayModeTest {
         assertEquals(expected, gameSurfaceSize(2000f, 1000f, 0f, DisplayMode.Adaptive))
         assertEquals(expected, gameSurfaceSize(2000f, 1000f, Float.NaN, DisplayMode.Adaptive))
     }
+
+    @Test
+    fun integerScaleUsesWholeSourcePixelsAndFitsSmallWindows() {
+        fun size(w: Float, h: Float) = gameSurfaceSize(w, h, fourByThree, DisplayMode.IntegerScale)
+        assertEquals(GameSurfaceSize(1024f, 960f), size(2340f, 1080f))
+        assertEquals(GameSurfaceSize(768f, 720f), size(1000f, 1080f))
+        assertEquals(GameSurfaceSize(128f, 120f), size(128f, 160f))
+    }
+
+    @Test
+    fun filtersRoundTripAndDefaultToOriginal() {
+        assertEquals(VideoFilter.Original, VideoFilter.fromStorage(null))
+        assertEquals(VideoFilter.Original, VideoFilter.fromStorage("unknown"))
+        VideoFilter.entries.forEach { assertEquals(it, VideoFilter.fromStorage(it.name)) }
+    }
 }
