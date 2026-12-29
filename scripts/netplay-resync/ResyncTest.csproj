@@ -10,7 +10,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(Pc)GameLink*.cs;$(Pc)LanLink.cs;$(Pc)LanGame.cs;$(Pc)RelayLink.cs;$(Pc)OnlineAccount.cs;$(Pc)RewindData.cs;$(Pc)BuiltinRuntime.cs;$(Pc)Cheats.cs;$(Pc)KeyBindings.cs;$(Pc)RollbackSession.cs;$(Pc)FramePipeline.cs;$(Pc)EmulatorCore.cs;$(Pc)SdlAudio.cs" />
-    <None Include="$(Pc)build/rewind-win-x64/rewind_native.dll" Link="rewind_native.dll" CopyToOutputDirectory="Always" />
+    <None Include="$(Pc)build/native/rewind_native.dll" Link="rewind_native.dll" CopyToOutputDirectory="Always" />
     <EmbeddedResource Include="$(Pc)runtime/neogeo.zip" LogicalName="Rewind.Pc.runtime.neogeo.zip" />
     <AssemblyMetadata Include="RewindCloudUrl" Value="http://127.0.0.1:$(TestPort)" Condition="'$(TestPort)' != ''" />
   </ItemGroup>

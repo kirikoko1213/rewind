@@ -39,7 +39,6 @@ $sdl = (Resolve-Path -LiteralPath $SdlDirectory).Path
 $sdlDll = (Resolve-Path -LiteralPath (Join-Path $sdl "SDL3.dll")).Path
 $sdlLicense = (Resolve-Path -LiteralPath (Join-Path $sdl "LICENSE.txt")).Path
 $nativeBuild = Join-Path $PSScriptRoot "build/native"
-$publish = Join-Path $PSScriptRoot "build/rewind-win-x64"
 if ($ReleaseVersion) {
     $null = Get-Command $Vpk -ErrorAction Stop
     if ($ReleaseNotes) {
@@ -60,6 +59,9 @@ if ($LASTEXITCODE -ne 0) { throw "Native build failed." }
 if ($ReleaseVersion) {
     $buildRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot 'build')).Path
     $publish = Join-Path $buildRoot ('publish-' + [Guid]::NewGuid().ToString('N'))
+} else {
+    # Keep local executables outside worktrees that may inherit a low integrity label.
+    $publish = Join-Path $env:LOCALAPPDATA 'Programs\Rewind'
 }
 
 try {

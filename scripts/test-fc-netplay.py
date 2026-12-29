@@ -20,7 +20,7 @@ def main():
     parser.add_argument("previous", type=Path, nargs="*")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
-    core = c.CDLL(str(root / "pc/build/rewind-win-x64/rewind_native.dll"))
+    core = c.CDLL(str(root / "pc/build/native/rewind_native.dll"))
     core.rewind_open.argtypes = [c.c_void_p, c.c_size_t, c.POINTER(Video)]
     core.rewind_frame.argtypes = [c.c_uint16, c.c_uint16, c.c_void_p, c.c_void_p, c.c_void_p]
     core.rewind_frame.restype = core.rewind_storage_size.restype = c.c_size_t

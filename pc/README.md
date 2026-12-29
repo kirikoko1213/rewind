@@ -144,7 +144,14 @@ Neo Geo 仍从第 720 个模拟帧后开始写入，和单机相同。该模式�
 .\pc\build.ps1 -SdlDirectory 'D:\tools\SDL3'
 ```
 
-构建输出在 `pc/build/rewind-win-x64/`，运行其中的 `Rewind.exe`。若构建目录继承了低完整性标签，请参阅[用户名或搜索框无法输入中文](#用户名或搜索框无法输入中文)。
+本地构建默认输出到 `%LOCALAPPDATA%\Programs\Rewind`，以避免程序继承项目目录的低完整性标签。
+重新构建前请退出该目录中正在运行的客户端。构建完成后，在 PowerShell 中执行以下命令启动新版。
+
+```powershell
+& "$env:LOCALAPPDATA\Programs\Rewind\Rewind.exe"
+```
+
+如果使用旧快捷方式，请将目标改为新目录中的 `Rewind.exe`。输入法问题请参阅[用户名或搜索框无法输入中文](#用户名或搜索框无法输入中文)。
 后端地址在构建时通过 `-CloudUrl` 或环境变量 `REWIND_CLOUD_BASE_URL` 固定，默认使用本机
 `http://127.0.0.1:18766`，客户端运行时不需要也不提供后端地址输入框。
 SDL3 的运行库和许可证可从 [SDL 发布页](https://github.com/libsdl-org/SDL/releases) 获取。
