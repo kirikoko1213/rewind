@@ -20,6 +20,14 @@ public partial class MainWindow
         await CheckForUpdates(manual: false);
     }
 
+    private void ShowAbout(object sender, RoutedEventArgs args)
+    {
+        var version = updateManager?.CurrentVersion?.ToString()
+            ?? typeof(App).Assembly.GetName().Version!.ToString(3);
+        new AboutWindow(version) { Owner = this }.ShowDialog();
+        if (session is not null) gameView.Focus();
+    }
+
     private async void CheckUpdate(object sender, RoutedEventArgs args) => await CheckForUpdates(manual: true);
 
     private async Task CheckForUpdates(bool manual)
