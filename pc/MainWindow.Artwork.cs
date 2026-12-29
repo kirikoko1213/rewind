@@ -15,6 +15,11 @@ public partial class MainWindow
     private Border? selectionFrame;
     private Brush Lime => (Brush)FindResource("AccentBrush");
 
+    private void ResizeHome(object sender, SizeChangedEventArgs args)
+    {
+        if (hero != null) hero.Height = Math.Clamp(ActualHeight * 0.30 - 10, 152, 310);
+    }
+
     private void MinimizeWindow(object sender, RoutedEventArgs args) => WindowState = WindowState.Minimized;
     private void ToggleWindow(object sender, RoutedEventArgs args) =>
         WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
@@ -67,18 +72,20 @@ public partial class MainWindow
         name.MaxHeight = 84;
         fallback.Children.Add(name);
         if (!backdrop) layer.Children.Add(fallback);
-        var crop = new Image { Stretch = Stretch.UniformToFill, Opacity = backdrop ? 0.72 : 0.24 };
-        var full = new Image { Stretch = Stretch.Uniform };
+        var crop = new Border { Opacity = backdrop ? 0.82 : 0.32 };
+        if (!backdrop) crop.Effect = new System.Windows.Media.Effects.BlurEffect { Radius = 18 };
+        var full = new Border();
         layer.Children.Add(crop);
         if (!backdrop) layer.Children.Add(full);
         if (covers is { } cache && !string.IsNullOrEmpty(hash))
         {
             layer.Loaded += async (_, _) =>
             {
-                if (crop.Source is not null || cache != covers || await cache.Get(id, hash) is not { } image)
+                if (crop.Background is not null || cache != covers || await cache.Get(id, hash) is not { } image)
                     return;
                 fallback.Visibility = Visibility.Collapsed;
-                crop.Source = full.Source = image;
+                crop.Background = new ImageBrush(image) { Stretch = Stretch.UniformToFill };
+                full.Background = new ImageBrush(image) { Stretch = Stretch.Uniform };
                 if (SystemParameters.ClientAreaAnimation)
                     layer.BeginAnimation(OpacityProperty, new DoubleAnimation(0.3, 1, TimeSpan.FromMilliseconds(220)));
             };
@@ -91,7 +98,7 @@ public partial class MainWindow
     {
         var small = compact && !local;
         var body = new DockPanel();
-        var art = Artwork(id, hash, title);
+        var art = Artwork(id, hash, small ? "" : title);
         var frame = new Border
         {
             BorderBrush = Brushes.Transparent, BorderThickness = new Thickness(2), Padding = new Thickness(2),
@@ -102,7 +109,10 @@ public partial class MainWindow
             frame.BorderBrush = Lime;
             selectionFrame = frame;
         }
-        if (small) frame.Width = 68;
+        if (small)
+        {
+            frame.Width = 68;
+        }
         else
         {
             DockPanel.SetDock(frame, Dock.Top);
@@ -170,7 +180,7 @@ public partial class MainWindow
         var cover = Artwork(entry.Id, entry.CoverSha256, entry.Title);
         cover.HorizontalAlignment = HorizontalAlignment.Right;
         cover.Margin = new Thickness(0, 12, 60, 12);
-        cover.Width = 180;
+        cover.Width = 170;
         panel.Children.Add(cover);
         var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(38, 0, 270, 0) };
         info.Children.Add(Label($"{entry.PlatformName}    /    {FormatSize(entry.Size)}", 14, Lime));

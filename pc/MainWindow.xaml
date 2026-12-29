@@ -5,7 +5,7 @@
         Title="Rewind" Width="1220" Height="810" MinWidth="740" MinHeight="580"
         Background="{StaticResource WindowBackgroundBrush}" Foreground="{StaticResource TextPrimaryBrush}"
         FontFamily="{StaticResource AppFontFamily}" WindowStartupLocation="CenterScreen"
-        PreviewKeyDown="OnKeyDown" Deactivated="ResetGameInput">
+        SizeChanged="ResizeHome" PreviewKeyDown="OnKeyDown" Deactivated="ResetGameInput">
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="48" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="0" UseAeroCaptionButtons="False"/>
     </WindowChrome.WindowChrome>
@@ -35,6 +35,7 @@
         <Style x:Key="Caption" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
             <Setter Property="Width" Value="40"/>
+            <Setter Property="Focusable" Value="False"/>
             <Setter Property="Padding" Value="0"/>
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
@@ -118,7 +119,8 @@
                 <MenuItem x:Name="logoutMenuItem" Header="退出登录" Click="Logout" IsEnabled="False" />
             </MenuItem>
             </Menu>
-            <Grid Visibility="{Binding Visibility, ElementName=homeView}">
+            <Grid>
+                <Grid Visibility="{Binding Visibility, ElementName=homeView}">
                 <Grid x:Name="libraryHeader" MaxWidth="310" Margin="12,0" VerticalAlignment="Center"
                       Visibility="{Binding Visibility, ElementName=libraryPage}" WindowChrome.IsHitTestVisibleInChrome="True">
                     <TextBox x:Name="librarySearchBox" Padding="12,6,38,6" MinHeight="34" TextChanged="OnLibrarySearchChanged"/>
@@ -126,6 +128,7 @@
                                VerticalAlignment="Center" IsHitTestVisible="False"/>
                     <Button x:Name="clearLibrarySearchButton" Style="{StaticResource LinkButtonStyle}" HorizontalAlignment="Right"
                             Visibility="Collapsed" Click="ClearLibrarySearch" Content="×" ToolTip="清除"/>
+                </Grid>
                 </Grid>
             </Grid>
         </DockPanel>

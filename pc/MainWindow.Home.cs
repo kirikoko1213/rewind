@@ -572,7 +572,6 @@ public partial class MainWindow
             var first = entries.FirstOrDefault(g => g.Id == featuredId)
                 ?? entries.FirstOrDefault(g => g.CoverSha256.Length > 0) ?? entries[0];
             hero.Visibility = Visibility.Visible;
-            hero.Height = Math.Clamp(ActualHeight * 0.30, 174, 310);
             Feature(first, owned.GetValueOrDefault(first.Id));
         }
         libraryShelf.Display(entries.Count, 165, compact ? 1 : 6, i =>
@@ -750,12 +749,18 @@ public partial class MainWindow
     {
         if (account is not { } current || lobbyRefreshing || session is not null)
             return;
+        var unchanged = false;
         lobbyRefreshing = true;
         try
         {
             var rooms = await current.ListRooms(lifetime.Token);
             if (windowClosed || account != current || session is not null)
                 return;
+            if (!showError && lobbyError == null && rooms.SequenceEqual(lobbyRooms))
+            {
+                unchanged = true;
+                return;
+            }
             lobbyRooms = rooms;
             lobbyError = null;
         }
@@ -773,7 +778,7 @@ public partial class MainWindow
         finally
         {
             lobbyRefreshing = false;
-            if (!windowClosed && account == current && session is null && activeTab == HomeTab.Lobby)
+            if (!unchanged && !windowClosed && account == current && session is null && activeTab == HomeTab.Lobby)
                 RebuildLobby();
         }
     }
@@ -800,7 +805,11 @@ public partial class MainWindow
 
     private void RebuildLobby()
     {
-        if (activeTab != HomeTab.Lobby) return;
+        if (activeTab != HomeTab.Lobby)
+        {
+            if (activeTab == HomeTab.MyGames) details.IsEnabled = pendingLobby == null;
+            return;
+        }
         if (pendingLobby is { } pending)
         {
             lobbyCurrentPanel.Visibility = Visibility.Visible;
@@ -842,6 +851,8 @@ public partial class MainWindow
             info.Children.Add(new TextBlock
             {
                 Text = room.GameTitle,
+                Foreground = Brushes.White,
+                ToolTip = room.GameTitle,
                 FontSize = 15,
                 FontWeight = FontWeights.SemiBold,
                 TextTrimming = TextTrimming.CharacterEllipsis,
@@ -874,7 +885,7 @@ public partial class MainWindow
             }
             else if (local is null)
             {
-                buttonText = "去游戏库获取";
+                buttonText = "去下载";
                 enabled = pendingLobby is null && downloadingId is null;
                 action = () =>
                 {
