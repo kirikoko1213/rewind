@@ -118,7 +118,13 @@ public partial class MainWindow : Window
     private void OnRendering(object? sender, EventArgs args)
     {
         if (session is null)
+        {
+            if (gamepads != null && IsActive && homeView.IsVisible && !mainMenu.IsKeyboardFocusWithin)
+                NavigateHome(gamepads.Poll().First);
+            else
+                previousHomeButtons = 0;
             return;
+        }
         if (GameHasFocus)
         {
             var pads = gamepads?.Poll() ?? (0, 0);

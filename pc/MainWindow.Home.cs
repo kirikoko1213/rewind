@@ -47,6 +47,13 @@ public partial class MainWindow
         if (librarySearchBox is not null)
             librarySearchBox.Text = string.Empty;
         covers = null;
+        libraryShelf.ClearRows();
+        myShelf.ClearRows();
+        roomShelf.ClearRows();
+        details.Children.Clear();
+        hero.Content = null;
+        selectionFrame = null;
+        featuredId = null;
         loginView.Visibility = Visibility.Visible;
         homeView.Visibility = Visibility.Collapsed;
         gameView.Visibility = Visibility.Collapsed;
@@ -533,7 +540,7 @@ public partial class MainWindow
     {
         if (activeTab != HomeTab.Library) return;
         libraryList.Children.Clear();
-        libraryShelf.ItemsSource = null;
+        libraryShelf.ClearRows();
         hero.Visibility = Visibility.Collapsed;
         hero.Content = null;
         var terms = LibrarySearchTerms();
@@ -601,6 +608,7 @@ public partial class MainWindow
     private void RebuildMyGames()
     {
         if (activeTab != HomeTab.MyGames) return;
+        details.IsEnabled = pendingLobby == null;
         myGamesList.Children.Clear();
         details.Children.Clear();
         selectionFrame = null;
@@ -609,7 +617,7 @@ public partial class MainWindow
         if (alphabetical) games = games.OrderBy(g => g.Title).ToList();
         if (games.Count == 0)
         {
-            myShelf.ItemsSource = null;
+            myShelf.ClearRows();
             AddNotice(myGamesList, "这里还没有游戏。请先到「游戏库」下载。");
             return;
         }
@@ -805,11 +813,7 @@ public partial class MainWindow
 
     private void RebuildLobby()
     {
-        if (activeTab != HomeTab.Lobby)
-        {
-            if (activeTab == HomeTab.MyGames) details.IsEnabled = pendingLobby == null;
-            return;
-        }
+        if (activeTab != HomeTab.Lobby) return;
         if (pendingLobby is { } pending)
         {
             lobbyCurrentPanel.Visibility = Visibility.Visible;
@@ -834,7 +838,7 @@ public partial class MainWindow
         lobbyErrorText.Text = lobbyError ?? "";
         lobbyList.Children.Clear();
         roomCount.Text = $"等待加入   {lobbyRooms.Count}";
-        roomShelf.ItemsSource = null;
+        roomShelf.ClearRows();
         if (lobbyRooms.Count == 0)
         {
             AddNotice(lobbyList, "当前没有等待加入的房间。可以在「我的游戏」里启动游戏并选择联机来创建房间。");
@@ -1024,7 +1028,7 @@ public partial class MainWindow
                 lobbyConnection = null;
                 pendingLobby = null;
                 cts.Dispose();
-                RebuildLobby();
+                SelectTab(activeTab);
                 UpdateHomeMenuState();
                 if (error is CloudAuthException auth)
                 {

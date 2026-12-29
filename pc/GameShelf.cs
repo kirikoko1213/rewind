@@ -15,6 +15,12 @@ public sealed class GameShelf : ListBox
 
     public GameShelf() => SizeChanged += (_, _) => LayoutRows();
 
+    internal void ClearRows()
+    {
+        build = null;
+        ItemsSource = null;
+    }
+
     internal void Display(int items, double width, int limit, Func<int, FrameworkElement> factory)
     {
         count = items;

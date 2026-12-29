@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 
@@ -14,6 +15,42 @@ public partial class MainWindow
     private bool alphabetical;
     private Border? selectionFrame;
     private Brush Lime => (Brush)FindResource("AccentBrush");
+
+    private int previousHomeButtons;
+
+    private void NavigateHome(int buttons)
+    {
+        // SDL south confirms, east returns to the current tab. Only act on new presses.
+        var pressed = buttons & ~previousHomeButtons;
+        previousHomeButtons = buttons;
+        if (pressed == 0) return;
+        var tab = activeTab switch
+        {
+            HomeTab.Library => tabLibraryButton,
+            HomeTab.MyGames => tabMyGamesButton,
+            _ => tabLobbyButton
+        };
+        if ((pressed & (1 << 8)) != 0 || Keyboard.FocusedElement is not Button { IsVisible: true, IsEnabled: true } button)
+        {
+            tab.Focus();
+            return;
+        }
+        if ((pressed & 1) != 0)
+        {
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            return;
+        }
+        var direction = (pressed & 0xf0) switch
+        {
+            0x10 => FocusNavigationDirection.Up,
+            0x20 => FocusNavigationDirection.Down,
+            0x40 => FocusNavigationDirection.Left,
+            0x80 => FocusNavigationDirection.Right,
+            _ => (FocusNavigationDirection?)null
+        };
+        if (direction.HasValue)
+            button.MoveFocus(new TraversalRequest(direction.Value));
+    }
 
     private void ResizeHome(object sender, SizeChangedEventArgs args)
     {
@@ -72,9 +109,9 @@ public partial class MainWindow
         name.MaxHeight = 84;
         fallback.Children.Add(name);
         if (!backdrop) layer.Children.Add(fallback);
-        var crop = new Border { Opacity = backdrop ? 0.82 : 0.32 };
+        var crop = new Border { Opacity = backdrop ? 0.82 : 0.32, CornerRadius = new CornerRadius(6) };
         if (!backdrop) crop.Effect = new System.Windows.Media.Effects.BlurEffect { Radius = 18 };
-        var full = new Border();
+        var full = new Border { CornerRadius = new CornerRadius(6) };
         layer.Children.Add(crop);
         if (!backdrop) layer.Children.Add(full);
         if (covers is { } cache && !string.IsNullOrEmpty(hash))
@@ -84,6 +121,7 @@ public partial class MainWindow
                 if (crop.Background is not null || cache != covers || await cache.Get(id, hash) is not { } image)
                     return;
                 fallback.Visibility = Visibility.Collapsed;
+                if (!backdrop) layer.Background = Brushes.Transparent;
                 crop.Background = new ImageBrush(image) { Stretch = Stretch.UniformToFill };
                 full.Background = new ImageBrush(image) { Stretch = Stretch.Uniform };
                 if (SystemParameters.ClientAreaAnimation)
@@ -217,8 +255,10 @@ public partial class MainWindow
         var tools = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center };
         if (BuiltinCheats.ForFile(game.FilePath) != null || catalog.Any(e => e.Id == game.Id && e.CheatRevision.Length > 0))
             tools.Children.Add(ActionButton("金手指", () => _ = OpenCheatsAsync(game)));
-        tools.Children.Add(ActionButton("删除游戏", () => DeleteLocalGame(game)));
+        var delete = ActionButton("删除游戏", () => DeleteLocalGame(game));
+        tools.Children.Add(delete);
         foreach (Button button in tools.Children) button.Style = (Style)FindResource("LinkButtonStyle");
+        delete.Foreground = MutedText;
         info.Children.Add(tools);
         info.IsEnabled = pendingLobby == null && downloadingId == null && session == null;
         layout.Children.Add(info);
