@@ -20,13 +20,14 @@ public partial class KeyBindingsWindow : Window
 
     internal KeyBindings Result => working;
 
-    internal KeyBindingsWindow(KeyBindings settings, GamePlatform initialProfile, SdlGamepads? gamepads)
+    internal KeyBindingsWindow(KeyBindings settings, GamePlatform initialProfile, SdlGamepads? gamepads, bool showShortcuts)
     {
         InitializeComponent();
         this.gamepads = gamepads;
         Loaded += (_, _) => System.Windows.Media.CompositionTarget.Rendering += TestGamepads;
         Closed += (_, _) => System.Windows.Media.CompositionTarget.Rendering -= TestGamepads;
         working = settings.Clone();
+        if (showShortcuts) sectionBox.SelectedIndex = 1;
         profileBox.ItemsSource = Platforms.All;
         profileBox.DisplayMemberPath = nameof(PlatformDefinition.Name);
         profileBox.SelectedItem = Platforms.All.FirstOrDefault(item => item.Platform == initialProfile)

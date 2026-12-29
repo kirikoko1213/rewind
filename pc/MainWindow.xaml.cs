@@ -183,7 +183,7 @@ public partial class MainWindow : Window
 
     private void OpenKeyBindings(object sender, RoutedEventArgs args)
     {
-        var dialog = new KeyBindingsWindow(keyBindings, activeProfile, gamepads) { Owner = this };
+        var dialog = new KeyBindingsWindow(keyBindings, activeProfile, gamepads, sender == shortcutMenuItem) { Owner = this };
         if (dialog.ShowDialog() == true)
         {
             keyBindings = dialog.Result;
