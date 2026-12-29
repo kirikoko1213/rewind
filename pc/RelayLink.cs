@@ -89,7 +89,7 @@ internal sealed class RelayLink : GameLink
 
     private static string ReadControl(ClientWebSocket socket, CancellationToken token)
     {
-        var (kind, payload) = Receive(socket, token, new byte[MaxMessage]).GetAwaiter().GetResult();
+        var (kind, payload) = Receive(socket, token).GetAwaiter().GetResult();
         if (kind != WebSocketMessageType.Text)
             throw new InvalidDataException("中继服务器返回了无效的房间状态。");
         return Encoding.UTF8.GetString(payload);
@@ -97,15 +97,12 @@ internal sealed class RelayLink : GameLink
 
     private async Task ReceiveLoop()
     {
-        // Most packets are six-byte inputs. Reuse the large assembly buffer
-        // instead of allocating 32 KiB per incoming frame.
-        var buffer = new byte[MaxMessage];
         Exception? failure = null;
         try
         {
             while (!lifetime.IsCancellationRequested)
             {
-                var (kind, data) = await Receive(socket, lifetime.Token, buffer).ConfigureAwait(false);
+                var (kind, data) = await Receive(socket, lifetime.Token).ConfigureAwait(false);
                 if (kind != WebSocketMessageType.Binary)
                     throw new InvalidDataException("中继服务器返回了无效的联机数据。");
                 await incoming.Writer.WriteAsync(data, lifetime.Token).ConfigureAwait(false);
@@ -122,8 +119,9 @@ internal sealed class RelayLink : GameLink
         }
     }
 
-    private static async Task<(WebSocketMessageType Kind, byte[] Payload)> Receive(ClientWebSocket socket, CancellationToken token, byte[] buffer)
+    private static async Task<(WebSocketMessageType Kind, byte[] Payload)> Receive(ClientWebSocket socket, CancellationToken token)
     {
+        var buffer = new byte[MaxMessage];
         var count = 0;
         while (count < buffer.Length)
         {
@@ -203,15 +201,10 @@ internal sealed class RelayLink : GameLink
         return deadline;
     }
 
-    public void Abort()
+    public override void Dispose()
     {
         lifetime.Cancel();
         socket.Abort();
-    }
-
-    public override void Dispose()
-    {
-        Abort();
         receiveTask.GetAwaiter().GetResult();
         socket.Dispose();
         lifetime.Dispose();

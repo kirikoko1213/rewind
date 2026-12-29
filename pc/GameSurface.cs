@@ -8,8 +8,7 @@ public sealed class GameSurface : HwndHost
     protected override HandleRef BuildWindowCore(HandleRef parent)
     {
         const int childDisabled = 0x40000000 | 0x08000000;
-        const int blackRectangle = 0x04; // SS_BLACKRECT until the first Present
-        var hwnd = CreateWindowExW(0, "STATIC", "", childDisabled | blackRectangle, 0, 0, 1, 1,
+        var hwnd = CreateWindowExW(0, "STATIC", "", childDisabled, 0, 0, 1, 1,
             parent.Handle, 0, 0, 0);
         if (hwnd == 0)
             throw new System.ComponentModel.Win32Exception();

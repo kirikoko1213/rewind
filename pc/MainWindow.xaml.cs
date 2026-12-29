@@ -21,8 +21,7 @@ public partial class MainWindow : Window
     private PlayerSession? session;
     private OnlineAccount? account;
     private WriteableBitmap? bitmap;
-    private Task sessionShutdown = Task.CompletedTask;
-    private bool closing;
+    private Task rendererShutdown = Task.CompletedTask;
     private readonly string idleStatus;
 
     public MainWindow()
@@ -76,13 +75,9 @@ public partial class MainWindow : Window
         logoutMenuItem.IsEnabled = false;
         saveMenuItem.IsEnabled = loadMenuItem.IsEnabled = false;
         ShowGameView();
-        loadingText.Visibility = Visibility.Visible;
-        loadingText.Text = sessionShutdown.IsCompleted ? running.Status : "正在结束上一局…";
+        surface.Visibility = running.UseD3d ? Visibility.Visible : Visibility.Collapsed;
         try
         {
-            // Never overlap two owners of the process-wide emulator core and keyboard.
-            await sessionShutdown.WaitAsync(TimeSpan.FromSeconds(5));
-            if (session != running || closing) return;
             var hwnd = new WindowInteropHelper(this).EnsureHandle();
             inputSource = HwndSource.FromHwnd(hwnd);
             running.Keys = new RawKeyboard(hwnd);
@@ -96,8 +91,7 @@ public partial class MainWindow : Window
             if (session == running)
             {
                 CloseGame();
-                statusText.Text = error is TimeoutException
-                    ? "上一局尚未释放资源，请稍后重试。" : error.Message;
+                statusText.Text = error.Message;
             }
         }
     }
@@ -113,10 +107,8 @@ public partial class MainWindow : Window
         }
         if (session.Pipeline is { } frames)
         {
-            loadingText.Visibility = Visibility.Collapsed;
-            if (frames.UseD3d && surface.Visibility != Visibility.Visible)
-                surface.Visibility = Visibility.Visible;
-            frames.Update(surface.Handle);
+            if (rendererShutdown.IsCompleted)
+                frames.Update(surface.Handle);
             if (!frames.UseD3d)
                 PresentFrame(frames);
             if (frames.Presented && !session.IsOnline && !saveMenuItem.IsEnabled)
@@ -125,8 +117,6 @@ public partial class MainWindow : Window
             if (statsOption.IsChecked)
                 renderStats.Text = frames.Description;
         }
-        else if (sessionShutdown.IsCompleted)
-            loadingText.Text = session.Status;
         if (statusText.Text != session.Status)
             statusText.Text = session.Status;
     }
@@ -286,17 +276,9 @@ public partial class MainWindow : Window
         if (inputSource is { IsDisposed: false })
             inputSource.RemoveHook(KeyboardMessage);
         inputSource = null;
-        if (previous is not null)
-        {
-            // The network, SDL and DXGI can all block on teardown. Keep pumping
-            // window messages while the worker exits and the swap chain closes.
-            var cleanup = Task.Run(async () =>
-            {
-                previous.Dispose();
-                await previous.Shutdown.ConfigureAwait(false);
-            });
-            sessionShutdown = sessionShutdown.IsCompleted ? cleanup : Task.WhenAll(sessionShutdown, cleanup);
-        }
+        previous?.Dispose();
+        if (previous?.Pipeline is { Started: true })
+            rendererShutdown = previous.Shutdown;
         surface.Visibility = Visibility.Collapsed;
         renderStats.Visibility = Visibility.Collapsed;
         currentGamePath = null;
@@ -306,28 +288,15 @@ public partial class MainWindow : Window
         stopMenuItem.IsEnabled = false;
         saveMenuItem.IsEnabled = loadMenuItem.IsEnabled = false;
         ApplyProfile();
-        if (!windowClosed && !closing)
+        if (!windowClosed)
             ShowHome();
     }
 
     protected override void OnClosing(CancelEventArgs args)
     {
         base.OnClosing(args);
-        if (args.Cancel || closing) return;
-        SaveWindowSettings();
-        if (session is null && sessionShutdown.IsCompleted) return;
-        args.Cancel = true;
-        closing = true;
-        IsEnabled = false;
-        CloseGame();
-        _ = FinishClose();
-    }
-
-    private async Task FinishClose()
-    {
-        await Task.Yield();
-        await Task.WhenAny(sessionShutdown, Task.Delay(3000));
-        if (!windowClosed) Close();
+        if (!args.Cancel)
+            SaveWindowSettings();
     }
 
     protected override void OnClosed(EventArgs args)
@@ -343,7 +312,7 @@ public partial class MainWindow : Window
         updateCancellation.Dispose();
         CloseGame();
         gamepads?.Dispose();
-        if (enableAudio && sessionShutdown.IsCompleted)
+        if (enableAudio)
             SdlAudio.Shutdown();
         lifetime.Dispose();
         base.OnClosed(args);

@@ -11,8 +11,7 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
     private readonly CancellationTokenSource stop = new();
     private readonly ConcurrentQueue<StateCommand> stateCommands = new();
     private volatile FramePipeline? pipeline;
-    private volatile bool ready;
-    public FramePipeline? Pipeline => ready ? pipeline : null;
+    public FramePipeline? Pipeline => pipeline;
     public bool UseD3d { get; init; }
     public Task Shutdown { get; private set; } = Task.CompletedTask;
     public RawKeyboard? Keys { get; set; }
@@ -43,26 +42,15 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
         if (room is not null)
             status = "正在准备联机游戏文件…";
         using var ownedLink = preopenedLink;
-        // Lobby cancellation ends when the socket is handed to the player.
-        // Bind it to this session until just before its owner disposes it.
-        using var cancelRelay = ownedLink is RelayLink socket ? stop.Token.Register(socket.Abort) : default;
         using var game = room is null ? null : LanGame.Prepare(path, stop.Token);
         var link = room is null ? null : ownedLink ?? Connect(room, game!);
         using var connectedLink = ReferenceEquals(link, ownedLink) ? null : link;
         if (room is not null && ownedLink is not null)
-        {
-            status = "正在等待对方校验游戏文件…";
             ownedLink.MatchContent(room.Host, game!.Fingerprint);
-        }
         var cartridge = string.Equals(Path.GetExtension(path), ".nes", StringComparison.OrdinalIgnoreCase);
         CheatWrite[]? sharedCheats = null;
         if (link is not null && room is RelayRoom { CheatSummary.Length: > 0 } relay)
-        {
-            status = "正在同步联机金手指…";
             sharedCheats = link.ExchangeSharedCheats(room.Host, cartridge, relay.SharedCheats);
-        }
-        stop.Token.ThrowIfCancellationRequested();
-        status = "正在载入模拟器核心…";
         EmulatorCore.SetNetplay(link is not null);
         using var core = EmulatorCore.Load(game?.ContentPath ?? path, game?.CoreDataDirectory);
         IReadOnlyList<CheatWrite>? activeCheats = room is null ? cheats : sharedCheats;
@@ -86,7 +74,6 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
         pipeline = frames;
         using var interrupt = stop.Token.Register(frames.Stop);
         var samples = new short[video.AudioCapacity];
-        status = "正在初始化音频…";
         using var audio = enableAudio ? new SdlAudio((int)Math.Round(video.SampleRate)) : null;
         var displayTitle = string.IsNullOrWhiteSpace(title) ? Path.GetFileNameWithoutExtension(path) : title;
         var playing = audio?.Available == true ? displayTitle : $"{displayTitle} · 音频设备不可用";
@@ -117,7 +104,6 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
         }
         if (noticeUntil == 0) status = playing;
 
-        ready = true;
         uint singleFrame = 0;
         byte[]? quickState = null;
         while (frames.WaitForFrame())
@@ -236,7 +222,7 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
         {
             execution?.GetAwaiter().GetResult();
         }
-        catch when (execution is { IsFaulted: true } or { IsCanceled: true })
+        catch when (execution is { IsFaulted: true })
         {
             // The window observes and displays the worker failure separately.
         }
