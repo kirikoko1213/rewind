@@ -592,10 +592,10 @@ public partial class MainWindow
         {
             var entry = entries[i];
             var local = owned.GetValueOrDefault(entry.Id);
-            var action = local != null ? "打开" : downloadingId == entry.Id ? "下载中" : "获取";
+            var action = local != null ? "开始" : downloadingId == entry.Id ? "下载中" : "获取";
             var tile = Tile(entry.Id, entry.CoverSha256, entry.Title, $"{entry.PlatformName} · {FormatSize(entry.Size)}",
                 action, _ => Activate(entry, local));
-            tile.IsEnabled = local != null || downloadingId == null;
+            tile.IsEnabled = downloadingId == null && pendingLobby == null;
             void Preview()
             {
                 if (hero.IsVisible) Feature(entry, local);

@@ -164,7 +164,7 @@ public partial class MainWindow
         return layer;
     }
 
-    private Button Tile(string id, string hash, string title, string caption, string action,
+    private FrameworkElement Tile(string id, string hash, string title, string caption, string action,
         Action<Border> click, bool local = false)
     {
         var small = compact && !local;
@@ -191,59 +191,60 @@ public partial class MainWindow
         }
         body.Children.Add(frame);
         var metadata = new DockPanel { Margin = new Thickness(6, 2, 6, 0), VerticalAlignment = VerticalAlignment.Center };
+        var button = ActionButton(action, () => click(frame));
+        button.ToolTip = title + "  " + action;
         if (!local)
         {
-            var hint = Label(action, 13, Accent);
-            hint.FontWeight = FontWeights.Bold;
-            var pill = new Border
-            {
-                Background = new SolidColorBrush(Color.FromRgb(240, 240, 245)), CornerRadius = new CornerRadius(18),
-                Padding = new Thickness(11, 2, 11, 2), Margin = new Thickness(4, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center, Child = hint
-            };
-            DockPanel.SetDock(pill, Dock.Right);
-            metadata.Children.Add(pill);
+            button.Background = new SolidColorBrush(Color.FromRgb(230, 241, 255));
+            button.Foreground = Accent;
+            button.FontWeight = FontWeights.Bold;
+            button.MinHeight = 28;
+            button.Padding = new Thickness(11, 2, 11, 2);
+            button.Margin = new Thickness(4, 0, 0, 0);
+            button.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel.SetDock(button, Dock.Right);
+            metadata.Children.Add(button);
         }
         var labels = new StackPanel();
         labels.Children.Add(Label(title, 16));
         labels.Children.Add(Label(caption, 13, MutedText));
         metadata.Children.Add(labels);
         body.Children.Add(metadata);
-        var button = new Button
+        FrameworkElement tile = body;
+        if (local)
         {
-            Content = body, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(0),
-            Background = Brushes.Transparent, BorderThickness = new Thickness(0), Margin = new Thickness(3, 2, 3, 12),
-            ToolTip = title + "  " + action
-        };
+            button.Content = body;
+            button.HorizontalContentAlignment = HorizontalAlignment.Stretch;
+            button.Padding = new Thickness(0);
+            button.BorderThickness = new Thickness(0);
+            button.Background = Brushes.Transparent;
+            tile = button;
+        }
+        else body.Background = Brushes.Transparent;
+        tile.Margin = new Thickness(3, 2, 3, 12);
         var zoom = new ScaleTransform();
         frame.RenderTransformOrigin = new Point(0.5, 0.5);
         frame.RenderTransform = zoom;
         void Highlight()
         {
-            var hot = button.IsMouseOver || button.IsKeyboardFocused;
+            var hot = tile.IsMouseOver || button.IsKeyboardFocused;
             frame.BorderBrush = hot || selectionFrame == frame ? Accent : Brushes.Transparent;
             if (!SystemParameters.ClientAreaAnimation) return;
             var scale = new DoubleAnimation(hot ? 1.018 : 1, TimeSpan.FromMilliseconds(140));
             zoom.BeginAnimation(ScaleTransform.ScaleXProperty, scale);
             zoom.BeginAnimation(ScaleTransform.ScaleYProperty, scale);
         }
-        button.MouseEnter += (_, _) => Highlight();
-        button.MouseLeave += (_, _) => Highlight();
+        tile.MouseEnter += (_, _) => Highlight();
+        tile.MouseLeave += (_, _) => Highlight();
         button.GotKeyboardFocus += (_, _) => Highlight();
         button.LostKeyboardFocus += (_, _) => Highlight();
-        button.Click += (_, _) => click(frame);
-        return button;
+        return tile;
     }
 
     private void Activate(CatalogGame entry, LocalGame? owned)
     {
         if (owned is null) _ = DownloadGameAsync(entry);
-        else
-        {
-            selectedGame = owned.Id;
-            selectedCategory = "all";
-            ShowMyGames(this, new RoutedEventArgs());
-        }
+        else _ = LaunchFromMyGames(owned);
     }
 
     private Grid Banner(string id, string hash, string title, string subtitle, StackPanel actions, bool local)
@@ -314,8 +315,8 @@ public partial class MainWindow
         if (featuredId == entry.Id && hero.Content != null) return;
         featuredId = entry.Id;
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
-        var start = ActionButton(owned != null ? "▶   打开" : downloadingId == entry.Id ? "下载中…" : "↓   下载",
-            () => { if (owned != null) _ = LaunchFromMyGames(owned); else _ = DownloadGameAsync(entry); });
+        var start = ActionButton(owned != null ? "▶   开始" : downloadingId == entry.Id ? "下载中…" : "↓   获取",
+            () => Activate(entry, owned));
         start.FontSize = 16;
         start.FontWeight = FontWeights.Bold;
         start.Padding = new Thickness(23, 9, 23, 9);
