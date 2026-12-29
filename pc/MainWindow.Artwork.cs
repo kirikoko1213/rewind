@@ -58,7 +58,9 @@ public partial class MainWindow
         if (hero == null || details == null) return;
         sidebar.Width = Math.Clamp(ActualWidth * 0.17, 170, 245);
         pageTitle.FontSize = ActualWidth < 930 ? 30 : 41;
-        hero.Height = details.Height = Math.Clamp(Math.Min(ActualHeight * 0.395, (ActualWidth - sidebar.Width) * 0.33), 162, 420);
+        var contentWidth = ActualWidth - sidebar.Width - 42;
+        var bannerHeight = Math.Min(ActualHeight * 0.395, contentWidth * 0.34);
+        hero.Height = details.Height = Math.Clamp(Math.Min(bannerHeight, ActualHeight - 420), 154, 420);
     }
 
     private void MinimizeWindow(object sender, RoutedEventArgs args) => WindowState = WindowState.Minimized;
@@ -257,7 +259,7 @@ public partial class MainWindow
             panel.Background = new LinearGradientBrush(baseColor, Mix(tint, Colors.White, 0.16), 10);
             var gradient = new LinearGradientBrush { StartPoint = new Point(0, 0.5), EndPoint = new Point(1, 0.5) };
             gradient.GradientStops.Add(new GradientStop(baseColor, 0.15));
-            gradient.GradientStops.Add(new GradientStop(Color.FromArgb(240, baseColor.R, baseColor.G, baseColor.B), 0.41));
+            gradient.GradientStops.Add(new GradientStop(baseColor, 0.365));
             gradient.GradientStops.Add(new GradientStop(Color.FromArgb(0, baseColor.R, baseColor.G, baseColor.B), 0.70));
             fade.Background = gradient;
         }
@@ -265,11 +267,24 @@ public partial class MainWindow
         LoadArt(panel, id, hash, image =>
         {
             Paint(CoverCache.ColorOf(image, Tint(id)));
-            picture.Background = new ImageBrush(image)
+            // Keep 4:3 title screens intact. Extend the left edge beneath the text gradient.
+            picture.Background = new ImageBrush(image) { Stretch = Stretch.UniformToFill };
+            picture.Effect = new System.Windows.Media.Effects.BlurEffect { Radius = 24 };
+            var focus = new Border
             {
-                Stretch = Stretch.UniformToFill, AlignmentX = AlignmentX.Center,
-                Viewport = new Rect(0.34, 0, 0.66, 1), ViewportUnits = BrushMappingMode.RelativeToBoundingBox
+                Background = new ImageBrush(image) { Stretch = Stretch.UniformToFill },
+                HorizontalAlignment = HorizontalAlignment.Right
             };
+            panel.Children.Insert(1, focus);
+            var mask = new LinearGradientBrush { StartPoint = new Point(0, 0.5), EndPoint = new Point(1, 0.5) };
+            mask.GradientStops.Add(new GradientStop(Colors.Transparent, 0));
+            mask.GradientStops.Add(new GradientStop(Colors.Black, 0.22));
+            focus.OpacityMask = mask;
+            var aspect = (double)image.PixelWidth / image.PixelHeight;
+            void SizePicture() => focus.Width =
+                Math.Clamp(panel.ActualHeight * aspect, panel.ActualWidth * 0.43, panel.ActualWidth * 0.66);
+            SizePicture();
+            panel.SizeChanged += (_, _) => SizePicture();
         });
         var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(28, 0, 0, 0) };
         var eyebrow = Label(subtitle, 16, local ? MutedText : Brushes.White);
@@ -283,7 +298,8 @@ public partial class MainWindow
         panel.SizeChanged += (_, e) =>
         {
             var narrow = e.NewSize.Width < 720;
-            name.FontSize = narrow ? 28 : 42;
+            name.FontSize = Math.Clamp(e.NewSize.Width * 0.52 / Math.Max(1, title.Length), narrow ? 21 : 26, narrow ? 28 : 42);
+            actions.Margin = new Thickness(0, narrow ? 8 : 16, 0, 0);
             name.Width = eyebrow.Width = e.NewSize.Width * 0.55;
             name.HorizontalAlignment = eyebrow.HorizontalAlignment = HorizontalAlignment.Left;
             info.Margin = new Thickness(narrow ? 17 : 32, 0, 0, 0);
@@ -337,6 +353,8 @@ public partial class MainWindow
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
         var play = ActionButton("▶   单机游玩", () => _ = PlayGame(game), true);
         var online = ActionButton("联机房间", () => StartHostLobby(game));
+        play.FontSize = online.FontSize = 15;
+        play.Padding = online.Padding = new Thickness(18, 8, 18, 8);
         online.Background = Brushes.White;
         online.Foreground = Accent;
         online.FontWeight = FontWeights.SemiBold;

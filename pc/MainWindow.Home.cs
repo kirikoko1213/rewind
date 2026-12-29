@@ -55,6 +55,7 @@ public partial class MainWindow
         hero.Content = null;
         selectionFrame = null;
         featuredId = null;
+        featuredGames = [];
         loginView.Visibility = Visibility.Visible;
         homeView.Visibility = Visibility.Collapsed;
         gameView.Visibility = Visibility.Collapsed;
@@ -274,7 +275,7 @@ public partial class MainWindow
     private void SelectCategory(string platform)
     {
         var hadSearch = activeTab == HomeTab.Library && LibrarySearchTerms().Length > 0;
-        if ((selectedCategory == platform && !hadSearch))
+        if (selectedCategory == platform && !hadSearch)
             return;
         selectedCategory = platform;
         if (hadSearch)
