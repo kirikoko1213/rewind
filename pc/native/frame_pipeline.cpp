@@ -1,6 +1,7 @@
 #define NOMINMAX
 #include "video_bridge.h"
 #include <algorithm>
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -115,7 +116,7 @@ class Pipeline {
             auto &f = drawing.info;
             UINT displayed = 0;
             hr = presenter_draw(device, drawing.pixels.get(), f.width, f.height, f.rotation,
-                drawing.aspect, &displayed);
+                drawing.aspect, bilinear.load(std::memory_order_relaxed), &displayed);
             if (FAILED(hr)) return hr;
             if (!last) SetEvent(first.value);
             if (hr != S_OK) continue;
@@ -161,6 +162,8 @@ public:
         for (auto slot : {&writing, &pending, &drawing})
             slot->pixels.reset(new uint32_t[capacity]);
     }
+
+    std::atomic<bool> bilinear{true};
 
     void start(HWND window)
     {
@@ -236,6 +239,7 @@ API Pipeline *pipeline_create(double fps, double aspect, int syncFirst)
     catch (...) { return nullptr; }
 }
 API void pipeline_start(Pipeline *p, HWND window) { p->start(window); }
+API void pipeline_set_bilinear(Pipeline *p, int enabled) { p->bilinear.store(enabled != 0, std::memory_order_relaxed); }
 API void pipeline_stop(Pipeline *p) { p->cancel(); }
 API void pipeline_destroy(Pipeline *p) { delete p; }
 API void pipeline_restart(Pipeline *p) { p->restart(); }

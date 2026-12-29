@@ -92,7 +92,7 @@ static HRESULT resize(Presenter *p, UINT width, UINT height)
 }
 
 HRESULT presenter_draw(Presenter *p, const UINT *pixels, UINT w, UINT h,
-    int rotation, double aspect, UINT *displayed)
+    int rotation, double aspect, int bilinear, UINT *displayed)
 {
     RECT rect;
     if (!GetClientRect(p->window, &rect)) return E_HANDLE;
@@ -122,7 +122,7 @@ HRESULT presenter_draw(Presenter *p, const UINT *pixels, UINT w, UINT h,
     ID2D1RenderTarget_Clear(p->target, &black);
     ID2D1RenderTarget_SetTransform(p->target, &transform);
     ID2D1RenderTarget_DrawBitmap(p->target, p->source, &dest, 1,
-        D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, NULL);
+        bilinear ? D2D1_BITMAP_INTERPOLATION_MODE_LINEAR : D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR, NULL);
     CHECK(ID2D1RenderTarget_EndDraw(p->target, NULL, NULL));
     HRESULT result = IDXGISwapChain1_Present(p->chain, 1, 0);
     DXGI_FRAME_STATISTICS stats;

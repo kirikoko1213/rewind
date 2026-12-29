@@ -19,7 +19,7 @@ typedef struct Presenter Presenter;
 HRESULT presenter_open(HWND window, Presenter **out);
 HRESULT presenter_wait(Presenter *p);
 HRESULT presenter_draw(Presenter *p, const UINT *pixels, UINT w, UINT h,
-    int rotation, double aspect, UINT *displayed);
+    int rotation, double aspect, int bilinear, UINT *displayed);
 void presenter_close(Presenter *p);
 
 #ifdef __cplusplus

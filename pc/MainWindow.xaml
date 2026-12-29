@@ -22,6 +22,7 @@
                           Click="RestoreState" IsEnabled="False" />
             </MenuItem>
             <MenuItem Header="设置(_O)">
+                <MenuItem x:Name="bilinearOption" Header="双线性平滑（Bilinear）" IsCheckable="True" IsChecked="True" />
                 <MenuItem x:Name="d3dOption" Header="使用 Direct3D 11（下次启动游戏生效）" IsCheckable="True" IsChecked="True" />
                 <MenuItem x:Name="statsOption" Header="显示渲染统计" IsCheckable="True" />
                 <MenuItem Header="自定义键位…" Click="OpenKeyBindings" />
@@ -216,7 +217,18 @@
                     <Grid>
                         <local:GameSurface x:Name="surface" Focusable="False" Visibility="Collapsed" />
                         <Viewbox StretchDirection="Both">
-                            <Image x:Name="screen" Stretch="Fill" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+                            <Image x:Name="screen" Stretch="Fill">
+                                <Image.Style>
+                                    <Style TargetType="Image">
+                                        <Setter Property="RenderOptions.BitmapScalingMode" Value="Linear" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding IsChecked, ElementName=bilinearOption}" Value="False">
+                                                <Setter Property="RenderOptions.BitmapScalingMode" Value="NearestNeighbor" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Image.Style>
+                            </Image>
                         </Viewbox>
                     </Grid>
                 </Border>

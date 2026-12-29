@@ -108,7 +108,7 @@ public partial class MainWindow : Window
         if (session.Pipeline is { } frames)
         {
             if (rendererShutdown.IsCompleted)
-                frames.Update(surface.Handle);
+                frames.Update(surface.Handle, bilinearOption.IsChecked);
             if (!frames.UseD3d)
                 PresentFrame(frames);
             if (frames.Presented && !session.IsOnline && !saveMenuItem.IsEnabled)

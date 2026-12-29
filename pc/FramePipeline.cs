@@ -20,6 +20,7 @@ internal sealed class FramePipeline : SafeHandleZeroOrMinusOneIsInvalid
 
     [DllImport(Library)] private static extern nint pipeline_create(double fps, double aspect, int syncFirst);
     [DllImport(Library)] private static extern void pipeline_start(FramePipeline pipeline, nint window);
+    [DllImport(Library)] private static extern void pipeline_set_bilinear(FramePipeline pipeline, int enabled);
     [DllImport(Library)] private static extern void pipeline_stop(FramePipeline pipeline);
     [DllImport(Library)] private static extern void pipeline_destroy(nint pipeline);
     [DllImport(Library)] private static extern void pipeline_restart(FramePipeline pipeline);
@@ -66,9 +67,16 @@ internal sealed class FramePipeline : SafeHandleZeroOrMinusOneIsInvalid
     public string Description { get; private set; }
     private uint lastSample;
 
-    public void Update(nint window)
+    private bool? bilinearEnabled;
+
+    public void Update(nint window, bool bilinear)
     {
         if (!UseD3d || window == 0) return;
+        if (bilinearEnabled != bilinear)
+        {
+            pipeline_set_bilinear(this, bilinear ? 1 : 0);
+            bilinearEnabled = bilinear;
+        }
         if (!Started)
         {
             pipeline_start(this, window);
