@@ -6,6 +6,8 @@ using System.Windows.Media.Imaging;
 
 namespace Rewind.Pc;
 
+internal enum VideoFilter { Nearest, Bilinear, Xbrz3x }
+
 internal sealed class FramePipeline : SafeHandleZeroOrMinusOneIsInvalid
 {
     private const string Library = "rewind_native";
@@ -20,7 +22,7 @@ internal sealed class FramePipeline : SafeHandleZeroOrMinusOneIsInvalid
 
     [DllImport(Library)] private static extern nint pipeline_create(double fps, double aspect, int syncFirst);
     [DllImport(Library)] private static extern void pipeline_start(FramePipeline pipeline, nint window);
-    [DllImport(Library)] private static extern void pipeline_set_bilinear(FramePipeline pipeline, int enabled);
+    [DllImport(Library)] private static extern void pipeline_set_filter(FramePipeline pipeline, VideoFilter mode);
     [DllImport(Library)] private static extern void pipeline_stop(FramePipeline pipeline);
     [DllImport(Library)] private static extern void pipeline_destroy(nint pipeline);
     [DllImport(Library)] private static extern void pipeline_restart(FramePipeline pipeline);
@@ -67,16 +69,16 @@ internal sealed class FramePipeline : SafeHandleZeroOrMinusOneIsInvalid
     public string Description { get; private set; }
     private uint lastSample;
 
-    private bool? bilinearEnabled;
+    private VideoFilter? activeFilter;
 
-    public void Update(nint window, bool bilinear)
+    public void Update(nint window, VideoFilter filter)
     {
-        if (!UseD3d || window == 0) return;
-        if (bilinearEnabled != bilinear)
+        if (activeFilter != filter)
         {
-            pipeline_set_bilinear(this, bilinear ? 1 : 0);
-            bilinearEnabled = bilinear;
+            pipeline_set_filter(this, filter);
+            activeFilter = filter;
         }
+        if (!UseD3d || window == 0) return;
         if (!Started)
         {
             pipeline_start(this, window);

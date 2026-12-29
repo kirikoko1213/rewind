@@ -1,5 +1,6 @@
 #define NOMINMAX
 #include "video_bridge.h"
+#include "xbrz/xbrz.h"
 #include <algorithm>
 #include <atomic>
 #include <memory>
@@ -88,7 +89,29 @@ class Pipeline {
     Statistics stats;
     // Producer and consumer exclusively own their slots. Only the pending slot is shared.
     Frame writing, pending, drawing;
+    std::unique_ptr<uint32_t[]> scaled;
+    size_t scaledCapacity = 0;
     bool ready = false;
+
+    // Only the active consumer (render worker or WPF) touches this scratch buffer.
+    const uint32_t *output(rewind_frame_info &info, int mode)
+    {
+        info = drawing.info;
+        if (mode != 2) return drawing.pixels.get();
+        constexpr UINT factor = 3;
+        const size_t count = size_t(info.width) * info.height * factor * factor;
+        if (count > scaledCapacity) {
+            auto buffer = new (std::nothrow) uint32_t[count];
+            if (!buffer) return drawing.pixels.get();
+            scaled.reset(buffer);
+            scaledCapacity = count;
+        }
+        xbrz::scale(factor, drawing.pixels.get(), scaled.get(), info.width, info.height,
+                    xbrz::ColorFormat::ARGB_UNBUFFERED);
+        info.width *= factor;
+        info.height *= factor;
+        return scaled.get();
+    }
 
     bool take()
     {
@@ -113,10 +136,12 @@ class Pipeline {
             } while (hr == S_FALSE);
             if (FAILED(hr)) return hr;
             if (!take()) continue;
-            auto &f = drawing.info;
+            rewind_frame_info f;
+            const int mode = filter.load(std::memory_order_relaxed);
+            const auto pixels = output(f, mode);
             UINT displayed = 0;
-            hr = presenter_draw(device, drawing.pixels.get(), f.width, f.height, f.rotation,
-                drawing.aspect, bilinear.load(std::memory_order_relaxed), &displayed);
+            hr = presenter_draw(device, pixels, f.width, f.height, f.rotation,
+                drawing.aspect, mode != 0, &displayed);
             if (FAILED(hr)) return hr;
             if (!last) SetEvent(first.value);
             if (hr != S_OK) continue;
@@ -163,7 +188,7 @@ public:
             slot->pixels.reset(new uint32_t[capacity]);
     }
 
-    std::atomic<bool> bilinear{true};
+    std::atomic<int> filter{2}; // 0 nearest, 1 bilinear, 2 xBRZ 3x
 
     void start(HWND window)
     {
@@ -223,9 +248,8 @@ public:
     const uint32_t *read(rewind_frame_info *info, double *ratio)
     {
         if (!take()) return nullptr;
-        *info = drawing.info;
         *ratio = drawing.aspect;
-        return drawing.pixels.get();
+        return output(*info, filter.load(std::memory_order_relaxed));
     }
 };
 }
@@ -239,7 +263,7 @@ API Pipeline *pipeline_create(double fps, double aspect, int syncFirst)
     catch (...) { return nullptr; }
 }
 API void pipeline_start(Pipeline *p, HWND window) { p->start(window); }
-API void pipeline_set_bilinear(Pipeline *p, int enabled) { p->bilinear.store(enabled != 0, std::memory_order_relaxed); }
+API void pipeline_set_filter(Pipeline *p, int mode) { p->filter.store(mode, std::memory_order_relaxed); }
 API void pipeline_stop(Pipeline *p) { p->cancel(); }
 API void pipeline_destroy(Pipeline *p) { delete p; }
 API void pipeline_restart(Pipeline *p) { p->restart(); }

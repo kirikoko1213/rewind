@@ -96,6 +96,13 @@ public partial class MainWindow : Window
         }
     }
 
+    private void ChooseFilter(object sender, RoutedEventArgs args)
+    {
+        nearestOption.IsChecked = sender == nearestOption;
+        bilinearOption.IsChecked = sender == bilinearOption;
+        xbrzOption.IsChecked = sender == xbrzOption;
+    }
+
     private void OnRendering(object? sender, EventArgs args)
     {
         if (session is null)
@@ -108,7 +115,8 @@ public partial class MainWindow : Window
         if (session.Pipeline is { } frames)
         {
             if (rendererShutdown.IsCompleted)
-                frames.Update(surface.Handle, bilinearOption.IsChecked);
+                frames.Update(surface.Handle, xbrzOption.IsChecked ? VideoFilter.Xbrz3x :
+                    bilinearOption.IsChecked ? VideoFilter.Bilinear : VideoFilter.Nearest);
             if (!frames.UseD3d)
                 PresentFrame(frames);
             if (frames.Presented && !session.IsOnline && !saveMenuItem.IsEnabled)

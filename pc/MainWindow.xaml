@@ -22,7 +22,11 @@
                           Click="RestoreState" IsEnabled="False" />
             </MenuItem>
             <MenuItem Header="设置(_O)">
-                <MenuItem x:Name="bilinearOption" Header="双线性平滑（Bilinear）" IsCheckable="True" IsChecked="True" />
+                <MenuItem Header="画面滤镜">
+                    <MenuItem x:Name="nearestOption" Header="原始像素" IsCheckable="True" Click="ChooseFilter" />
+                    <MenuItem x:Name="bilinearOption" Header="双线性平滑（Bilinear）" IsCheckable="True" Click="ChooseFilter" />
+                    <MenuItem x:Name="xbrzOption" Header="xBRZ 3x" IsCheckable="True" IsChecked="True" Click="ChooseFilter" />
+                </MenuItem>
                 <MenuItem x:Name="d3dOption" Header="使用 Direct3D 11（下次启动游戏生效）" IsCheckable="True" IsChecked="True" />
                 <MenuItem x:Name="statsOption" Header="显示渲染统计" IsCheckable="True" />
                 <MenuItem Header="自定义键位…" Click="OpenKeyBindings" />
@@ -222,7 +226,7 @@
                                     <Style TargetType="Image">
                                         <Setter Property="RenderOptions.BitmapScalingMode" Value="Linear" />
                                         <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsChecked, ElementName=bilinearOption}" Value="False">
+                                            <DataTrigger Binding="{Binding IsChecked, ElementName=nearestOption}" Value="True">
                                                 <Setter Property="RenderOptions.BitmapScalingMode" Value="NearestNeighbor" />
                                             </DataTrigger>
                                         </Style.Triggers>
