@@ -50,7 +50,9 @@ input::file-selector-button { margin-right: 8px; padding: 4px 8px; border: 1px s
 .muted { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .status { font-size: 12px; color: var(--muted); }
 .status.live { color: var(--good); }
-#games { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 3px; }
+.library { position: sticky; top: 12px; }
+#games { max-height: max(140px, calc(100dvh - 220px)); overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin;
+  list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 3px; }
 #games .platform-heading {
   margin: 10px 0 2px; padding: 5px 2px 4px; list-style: none;
   border-bottom: 1px solid var(--rule); color: var(--accent);
@@ -72,5 +74,7 @@ summary { cursor: pointer; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 @media (max-width: 650px) {
   .layout, .file-grid { grid-template-columns: 1fr; }
+  .library { position: static; }
+  #games { max-height: 40dvh; }
   main { padding: 14px 11px; }
 }
