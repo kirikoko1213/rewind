@@ -14,6 +14,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -328,10 +331,23 @@ private fun GameList(
         itemsIndexed(entries, key = { _, item -> item.id }) { index, item ->
             val top = if (index == 0) 22.dp else 0.dp
             val bottom = if (index == entries.lastIndex) 22.dp else 0.dp
+            val game = item.game
+            val hasMenu = game != null && (cloudSaves != null || deleteLocalGame != null)
+            var expanded by remember { mutableStateOf(false) }
+            val actions = if (hasMenu && !busy) {
+                Modifier.pointerInput(Unit) {
+                    detectTapGestures(onLongPress = { expanded = true })
+                }.semantics {
+                    onLongClick("更多操作") { expanded = true; true }
+                }
+            } else Modifier
             Column(Modifier.background(MaterialTheme.colorScheme.surface,
-                RoundedCornerShape(top, top, bottom, bottom)).padding(horizontal = 12.dp)) {
+                RoundedCornerShape(top, top, bottom, bottom)).then(actions).padding(horizontal = 12.dp)) {
                 if (index > 0) HorizontalDivider(Modifier.padding(start = 60.dp), thickness = .5.dp)
-                GameRow(item, profile, store, busy, play, download, cloudSaves, deleteLocalGame)
+                GameRow(item, profile, store, busy, play, download)
+                if (hasMenu && game != null) {
+                    DownloadedMenu(game, expanded, { expanded = false }, cloudSaves, deleteLocalGame)
+                }
             }
         }
     }
@@ -340,8 +356,7 @@ private fun GameList(
 @Composable
 private fun GameRow(
     item: HomeGame, profile: CloudProfile, store: GameStore, busy: Boolean,
-    play: (CatalogGame?, Game) -> Unit, download: (CatalogGame) -> Unit, cloudSaves: ((Game) -> Unit)?,
-    deleteLocalGame: ((Game) -> Unit)?,
+    play: (CatalogGame?, Game) -> Unit, download: (CatalogGame) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -361,8 +376,6 @@ private fun GameRow(
         }
         if (entry != null && !entry.playable) {
             Text("暂不支持", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-        } else if (game != null && (cloudSaves != null || deleteLocalGame != null)) {
-            DownloadedActions(game, busy, { play(entry, game) }, cloudSaves, deleteLocalGame)
         } else FilledTonalButton(
             modifier = Modifier.widthIn(min = 62.dp).height(34.dp),
             enabled = !busy,
@@ -381,57 +394,36 @@ private fun GameRow(
 }
 
 @Composable
-private fun DownloadedActions(
-    game: Game, busy: Boolean, play: () -> Unit,
+private fun DownloadedMenu(
+    game: Game, expanded: Boolean, dismiss: () -> Unit,
     cloudSaves: ((Game) -> Unit)?, deleteLocalGame: ((Game) -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
-    var expanded by remember(game.id) { mutableStateOf(false) }
-    val moreBackground by animateColorAsState(
-        if (expanded) colors.primaryContainer else Color.Transparent, label = "更多操作背景",
-    )
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = play, enabled = !busy) {
-            Box(Modifier.size(36.dp).background(colors.primaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                val action = if (game.lastPlayed > 0L) "继续" else "开始"
-                Icon(painterResource(R.drawable.ic_play), "$action${game.title}", Modifier.size(21.dp),
-                    tint = colors.primary.copy(alpha = if (busy) .38f else 1f))
-            }
+    DropdownMenu(
+        expanded = expanded, onDismissRequest = dismiss,
+        modifier = Modifier.width(204.dp),
+        shape = RoundedCornerShape(20.dp),
+        containerColor = colors.surface.copy(alpha = .98f),
+        tonalElevation = 0.dp, shadowElevation = 12.dp,
+        border = BorderStroke(.5.dp, colors.outlineVariant),
+    ) {
+        if (cloudSaves != null) {
+            DropdownMenuItem(
+                text = { Text("云端记录", style = MaterialTheme.typography.bodyLarge) },
+                trailingIcon = { Icon(painterResource(R.drawable.ic_cloud_history), null, Modifier.size(22.dp)) },
+                onClick = { dismiss(); cloudSaves(game) },
+            )
         }
-        Box {
-            IconButton(onClick = { expanded = true }, enabled = !busy,
-                colors = IconButtonDefaults.iconButtonColors(contentColor = colors.primary)) {
-                Box(Modifier.size(36.dp).background(moreBackground, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(painterResource(R.drawable.ic_more), "${game.title}的更多操作")
-                }
-            }
-            DropdownMenu(
-                expanded = expanded, onDismissRequest = { expanded = false },
-                modifier = Modifier.width(204.dp),
-                shape = RoundedCornerShape(20.dp),
-                containerColor = colors.surface.copy(alpha = .98f),
-                tonalElevation = 0.dp, shadowElevation = 12.dp,
-                border = BorderStroke(.5.dp, colors.outlineVariant),
-            ) {
-                if (cloudSaves != null) {
-                    DropdownMenuItem(
-                        text = { Text("云端记录", style = MaterialTheme.typography.bodyLarge) },
-                        trailingIcon = { Icon(painterResource(R.drawable.ic_cloud_history), null, Modifier.size(22.dp)) },
-                        onClick = { expanded = false; cloudSaves(game) },
-                    )
-                }
-                if (cloudSaves != null && deleteLocalGame != null) {
-                    HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = .5.dp)
-                }
-                if (deleteLocalGame != null) {
-                    DropdownMenuItem(
-                        text = { Text("删除本地游戏", style = MaterialTheme.typography.bodyLarge) },
-                        trailingIcon = { Icon(painterResource(R.drawable.ic_trash), null, Modifier.size(21.dp)) },
-                        colors = MenuDefaults.itemColors(textColor = colors.error, trailingIconColor = colors.error),
-                        onClick = { expanded = false; deleteLocalGame(game) },
-                    )
-                }
-            }
+        if (cloudSaves != null && deleteLocalGame != null) {
+            HorizontalDivider(Modifier.padding(horizontal = 16.dp), thickness = .5.dp)
+        }
+        if (deleteLocalGame != null) {
+            DropdownMenuItem(
+                text = { Text("删除本地游戏", style = MaterialTheme.typography.bodyLarge) },
+                trailingIcon = { Icon(painterResource(R.drawable.ic_trash), null, Modifier.size(21.dp)) },
+                colors = MenuDefaults.itemColors(textColor = colors.error, trailingIconColor = colors.error),
+                onClick = { dismiss(); deleteLocalGame(game) },
+            )
         }
     }
 }
