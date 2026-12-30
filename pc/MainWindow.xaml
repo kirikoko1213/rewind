@@ -7,7 +7,7 @@
         FontFamily="{StaticResource AppFontFamily}" WindowStartupLocation="CenterScreen"
         SizeChanged="ResizeHome" PreviewKeyDown="OnKeyDown" Deactivated="ResetGameInput">
     <WindowChrome.WindowChrome>
-        <WindowChrome CaptionHeight="30" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="16" UseAeroCaptionButtons="False"/>
+        <WindowChrome CaptionHeight="44" ResizeBorderThickness="6" GlassFrameThickness="0" CornerRadius="16" UseAeroCaptionButtons="False"/>
     </WindowChrome.WindowChrome>
     <Window.Resources>
         <Style x:Key="Nav" TargetType="Button">
@@ -96,6 +96,14 @@
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
         </Style>
+        <Style x:Key="WindowButton" TargetType="Button" BasedOn="{StaticResource Caption}">
+            <Setter Property="Width" Value="42"/>
+            <Setter Property="MinHeight" Value="34"/>
+            <Setter Property="Height" Value="34"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="#454B55"/>
+            <Setter Property="Margin" Value="4,0,0,0"/>
+        </Style>
         <Style TargetType="local:GameShelf">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="BorderThickness" Value="0"/>
@@ -117,8 +125,19 @@
         </Style>
     </Window.Resources>
     <Grid>
+        <Grid.Style>
+            <Style TargetType="Grid">
+                <Style.Triggers>
+                    <!-- Custom chrome extends beyond the work area when maximized. -->
+                    <DataTrigger Binding="{Binding WindowState, RelativeSource={RelativeSource AncestorType=Window}}" Value="Maximized">
+                        <Setter Property="Margin" Value="6,8,6,6"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+        </Grid.Style>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
-        <Border x:Name="sidebar" Width="204" Visibility="{Binding Visibility, ElementName=homeView}">
+        <Border x:Name="sidebar" Grid.RowSpan="2" Width="204" Visibility="{Binding Visibility, ElementName=homeView}">
             <Border.Background>
                 <LinearGradientBrush StartPoint="0,0" EndPoint="0.6,1">
                     <GradientStop Color="#F4EFF5" Offset="0"/>
@@ -130,7 +149,7 @@
             </Border.Background>
             <DockPanel Margin="10,0">
                 <StackPanel Orientation="Horizontal" DockPanel.Dock="Top" Margin="10,25,0,24">
-                    <Image Source="Rewind.ico" Width="34" Height="34" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
+                    <Image Source="Rewind.png" UseLayoutRounding="True" SnapsToDevicePixels="True" Width="34" Height="34" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
                     <TextBlock Text="Rewind" FontWeight="{StaticResource TitleWeight}" FontSize="24" VerticalAlignment="Center" Margin="7,0,0,0"/>
                 </StackPanel>
                 <Grid x:Name="libraryHeader" DockPanel.Dock="Top" Margin="2,0,2,18" VerticalAlignment="Center">
@@ -152,6 +171,8 @@
                     <Button x:Name="tabLibraryButton" Style="{StaticResource Nav}" Tag="&#xF0E2;" Content="游戏库" Click="ShowLibrary"/>
                     <Button x:Name="tabMyGamesButton" Style="{StaticResource Nav}" Tag="&#xE7FC;" Content="我的游戏" Click="ShowMyGames"/>
                     <Button x:Name="tabLobbyButton" Style="{StaticResource Nav}" Tag="&#xE716;" Content="联机大厅" Click="ShowLobby"/>
+                    <TextBlock x:Name="padStatus" Visibility="Collapsed" Margin="10,16,6,0" FontSize="12" TextWrapping="Wrap"
+                               Foreground="{StaticResource TextSecondaryBrush}" ToolTip="十字键或左摇杆移动，A 确认，B 返回当前标签。"/>
                 </StackPanel>
             </DockPanel>
         </Border>
@@ -159,15 +180,17 @@
               WindowChrome.IsHitTestVisibleInChrome="True" MenuItem.SubmenuClosed="OnMenuClosed">
             <Menu.Style>
                 <Style TargetType="Menu" BasedOn="{StaticResource {x:Type Menu}}">
+                    <Setter Property="Grid.RowSpan" Value="2"/>
                     <Setter Property="VerticalAlignment" Value="Bottom"/>
                     <Setter Property="HorizontalAlignment" Value="Right"/>
                     <Setter Property="Margin" Value="0,0,9,18"/>
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding Visibility, ElementName=gameView}" Value="Visible">
                             <Setter Property="Grid.Column" Value="1"/>
-                            <Setter Property="VerticalAlignment" Value="Top"/>
+                            <Setter Property="Grid.RowSpan" Value="1"/>
+                            <Setter Property="VerticalAlignment" Value="Center"/>
                             <Setter Property="HorizontalAlignment" Value="Left"/>
-                            <Setter Property="Margin" Value="10,0,0,0"/>
+                            <Setter Property="Margin" Value="22,0,0,0"/>
                         </DataTrigger>
                     </Style.Triggers>
                 </Style>
@@ -176,12 +199,13 @@
                 <MenuItem x:Name="refreshLibraryMenuItem" Header="刷新游戏库" Click="RefreshLibraryMenu" />
                 <MenuItem x:Name="refreshLobbyMenuItem" Header="刷新联机大厅" Click="RefreshLobbyMenu" />
                 <Separator />
+                <MenuItem x:Name="cheatMenuItem" Header="金手指…" Click="OpenRunningCheats" Visibility="Collapsed" />
                 <MenuItem x:Name="stopMenuItem" Header="退出游戏" Click="StopGame" IsEnabled="False" />
             </MenuItem>
             <MenuItem Header="存档(_S)" Visibility="{Binding Visibility, ElementName=gameView}">
-                <MenuItem x:Name="saveMenuItem" Header="临时存档" InputGestureText="F5"
+                <MenuItem x:Name="saveMenuItem" Header="即时存档"
                           Click="CaptureState" IsEnabled="False" />
-                <MenuItem x:Name="loadMenuItem" Header="恢复临时存档" InputGestureText="F8"
+                <MenuItem x:Name="loadMenuItem" Header="即时读档"
                           Click="RestoreState" IsEnabled="False" />
             </MenuItem>
             <MenuItem ToolTip="设置" Padding="7,9">
@@ -198,6 +222,7 @@
                 <MenuItem x:Name="d3dOption" Header="使用 Direct3D 11（下次启动游戏生效）" IsCheckable="True" IsChecked="True" Click="SaveDisplayOptions" />
                 <MenuItem x:Name="statsOption" Header="显示渲染统计" IsCheckable="True" Click="SaveDisplayOptions" />
                 <MenuItem Header="自定义键位…" Click="OpenKeyBindings" />
+                <MenuItem x:Name="shortcutMenuItem" Header="快捷键…" Click="OpenKeyBindings" />
                 <MenuItem Header="当前机型键位">
                     <MenuItem x:Name="profileAutoItem" Header="自动（按游戏机型）" IsCheckable="True"
                               Click="ChooseAutoProfile" />
@@ -211,6 +236,7 @@
                     <MenuItem x:Name="profileNeoGeoItem" Header="Neo Geo（合金弹头）" Tag="NeoGeo" IsCheckable="True"
                               Click="ChooseProfile" />
                 </MenuItem>
+                <MenuItem Header="关于" Click="ShowAbout" />
                 <MenuItem x:Name="checkUpdateMenuItem" Header="检查更新" Click="CheckUpdate" />
                 <MenuItem x:Name="installUpdateMenuItem" Header="更新并重启" Click="InstallUpdate"
                           Visibility="Collapsed" />
@@ -218,35 +244,42 @@
                 <MenuItem x:Name="logoutMenuItem" Header="退出登录" Click="Logout" IsEnabled="False" />
             </MenuItem>
         </Menu>
-        <DockPanel Grid.Column="1">
-            <StackPanel Orientation="Horizontal" DockPanel.Dock="Top" HorizontalAlignment="Right" Height="38" WindowChrome.IsHitTestVisibleInChrome="True">
-                <Button Style="{StaticResource Caption}" Content="&#xE921;" Click="MinimizeWindow" ToolTip="最小化"/>
-                <Button Style="{StaticResource Caption}" Content="&#xE922;" Click="ToggleWindow" ToolTip="最大化 / 还原"/>
-                <Button Style="{StaticResource Caption}" Content="&#xE8BB;" Click="CloseWindow" ToolTip="关闭"/>
-            </StackPanel>
-            <Border x:Name="statusBar" DockPanel.Dock="Bottom" Margin="24,4,24,12" Background="Transparent"
-                    BorderThickness="0" Padding="0">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                    </Grid.RowDefinitions>
-                    <TextBlock x:Name="renderStats" Grid.Row="2" Grid.ColumnSpan="2" Visibility="Collapsed"
-                               FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" />
-                    <TextBlock x:Name="updateText" Grid.Row="0" Grid.Column="0" Margin="0,0,14,0"
-                               Foreground="{StaticResource TextSecondaryBrush}" FontSize="11" TextTrimming="CharacterEllipsis"
-                               VerticalAlignment="Center" />
-                    <TextBlock x:Name="statusText" Grid.Column="1" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"
-                               Text="就绪" TextWrapping="Wrap" VerticalAlignment="Center"/>
-                    <TextBlock x:Name="controlsText" Grid.Row="1" Grid.ColumnSpan="2" Margin="3,6,0,0"
-                               FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" TextWrapping="Wrap" />
-                </Grid>
-            </Border>
+        <StackPanel x:Name="windowButtons" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right"
+                    VerticalAlignment="Center" Margin="22,13,22,13" WindowChrome.IsHitTestVisibleInChrome="True">
+            <Button Style="{StaticResource WindowButton}" Content="&#xE921;" Click="MinimizeWindow" ToolTip="最小化"/>
+            <Button Click="ToggleWindow">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource WindowButton}">
+                        <Setter Property="Content" Value="&#xE922;"/>
+                        <Setter Property="ToolTip" Value="最大化"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding WindowState, RelativeSource={RelativeSource AncestorType=Window}}" Value="Maximized">
+                                <Setter Property="Content" Value="&#xE923;"/>
+                                <Setter Property="ToolTip" Value="还原"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+            </Button>
+            <Button Content="&#xE8BB;" Click="CloseWindow" ToolTip="关闭">
+                <Button.Style>
+                    <Style TargetType="Button" BasedOn="{StaticResource WindowButton}">
+                        <Style.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="#E34247"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                        </Style.Triggers>
+                    </Style>
+                </Button.Style>
+            </Button>
+        </StackPanel>
+        <DockPanel Grid.Column="1" Grid.Row="1">
+            <TextBlock x:Name="renderStats" DockPanel.Dock="Bottom" Margin="24,4,24,10"
+                       FontSize="11.5" Visibility="Collapsed" Foreground="{StaticResource TextSecondaryBrush}" />
+            <TextBlock x:Name="statusBar" DockPanel.Dock="Bottom" Margin="24,6,24,10"
+                       FontSize="12" Visibility="Collapsed" Foreground="{StaticResource TextSecondaryBrush}"
+                       TextWrapping="Wrap" TextAlignment="Center" />
             <Grid>
                 <ScrollViewer x:Name="loginView" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" VerticalContentAlignment="Center">
                     <Border Width="450" Padding="36,26,36,24" Margin="0,12" Background="{StaticResource SurfaceGradientBrush}"
@@ -336,7 +369,7 @@
                     </Grid>
                 </DockPanel>
                 <DockPanel x:Name="gameView" Focusable="True" InputMethod.IsInputMethodEnabled="False"
-                           LostKeyboardFocus="ResetGameInput" Visibility="Collapsed" Margin="22,14,22,0">
+                           LostKeyboardFocus="ResetGameInput" Visibility="Collapsed" Margin="22,0,22,16">
                     <Border Background="#05070D" BorderBrush="{StaticResource SurfaceBorderBrush}" BorderThickness="1" CornerRadius="22">
                         <Grid>
                             <local:GameSurface x:Name="surface" Focusable="False" Visibility="Collapsed" />
@@ -357,16 +390,6 @@
                         </Grid>
                     </Border>
                 </DockPanel>
-                <Border x:Name="updateToast" Panel.ZIndex="20" HorizontalAlignment="Center" VerticalAlignment="Bottom"
-                        Margin="0,0,0,28" MaxWidth="560" Padding="20,12" CornerRadius="16"
-                        Background="{StaticResource ElevatedSurfaceBrush}" BorderBrush="{StaticResource AccentSoftBrush}"
-                        BorderThickness="1" Visibility="Collapsed" IsHitTestVisible="False">
-                    <Border.Effect>
-                        <DropShadowEffect BlurRadius="24" ShadowDepth="8" Opacity="0.4" Color="#000000" />
-                    </Border.Effect>
-                    <TextBlock x:Name="updateToastText" FontSize="13" Foreground="{StaticResource TextPrimaryBrush}"
-                               TextWrapping="Wrap" TextAlignment="Center" />
-                </Border>
             </Grid>
         </DockPanel>
     </Grid>

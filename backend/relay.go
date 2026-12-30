@@ -342,8 +342,10 @@ func relayRead(room *relayRoom, peer *relayPeer, conn *websocket.Conn) {
 		switch len(data) {
 		case 6, 32, 37: // RWL2 input, state digest, and initial handshake.
 		case relayReadMax:
-			// Fixed-size shared cheat configuration, exchanged only in entertainment rooms.
-			if !strings.HasPrefix(string(data[:4]), "RWC1") {
+			// All rooms support snapshots. Only rooms advertising cheats exchange settings.
+			snapshot := string(data[:8]) == "RWC1SYN\x01"
+			cheats := room.cheatSummary != "" && string(data[:4]) == "RWC1" && data[7] == 0
+			if !snapshot && !cheats {
 				return
 			}
 		default:

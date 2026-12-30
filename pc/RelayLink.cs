@@ -9,7 +9,7 @@ namespace Rewind.Pc;
 internal sealed class RelayLink : GameLink
 {
     private static readonly TimeSpan TransferTimeout = TimeSpan.FromSeconds(10);
-    private const int MaxMessage = SharedCheatProtocol.PacketSize;
+    private const int MaxMessage = SnapshotPacketSize;
 
     private readonly ClientWebSocket socket;
     private readonly CancellationTokenSource lifetime;

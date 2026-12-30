@@ -1,7 +1,6 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using System.Windows;
-using System.Windows.Threading;
 using Velopack;
 
 namespace Rewind.Pc;
@@ -14,12 +13,19 @@ public partial class MainWindow
     private bool updateBusy;
     private bool downloadedUpdate;
     private bool windowClosed;
-    private DispatcherTimer? updateToastTimer;
 
     private async void OnFirstRender(object? sender, EventArgs args)
     {
         ContentRendered -= OnFirstRender;
         await CheckForUpdates(manual: false);
+    }
+
+    private void ShowAbout(object sender, RoutedEventArgs args)
+    {
+        var version = updateManager?.CurrentVersion?.ToString()
+            ?? typeof(App).Assembly.GetName().Version!.ToString(3);
+        new AboutWindow(version) { Owner = this }.ShowDialog();
+        if (session is not null) gameView.Focus();
     }
 
     private async void CheckUpdate(object sender, RoutedEventArgs args) => await CheckForUpdates(manual: true);
@@ -41,20 +47,19 @@ public partial class MainWindow
             if (!updateManager.IsInstalled)
             {
                 notice = "请从 Rewind 安装包或可更新便携包启动。";
-                updateText.Text = notice;
             }
             else
             {
                 installed = $"当前版本 {updateManager.CurrentVersion}";
-                updateText.Text = $"{installed} · 正在检查更新…";
+                if (manual) ShowStatus("正在检查更新…");
                 release = await updateManager.CheckForUpdatesAsync();
                 if (windowClosed)
                     return;
                 if (availableUpdate?.TargetFullRelease.Version != release?.TargetFullRelease.Version)
                     downloadedUpdate = false;
                 availableUpdate = release;
-                updateText.Text = release is null ? $"{installed} · 已是最新版本"
-                    : $"{installed} · 发现新版 {release.TargetFullRelease.Version}";
+                if (!manual && release is not null)
+                    ShowStatus($"发现新版 {release.TargetFullRelease.Version}");
             }
         }
         catch (Exception error)
@@ -64,7 +69,6 @@ public partial class MainWindow
             {
                 notice = error is CryptographicException ? $"{installed} · 更新索引签名校验失败"
                     : manual ? $"{installed} · 检查失败，请确认更新源可以访问。" : installed;
-                updateText.Text = notice;
             }
         }
         finally
@@ -76,12 +80,12 @@ public partial class MainWindow
             return;
         if (notice is not null)
         {
-            ShowUpdateToast(notice);
+            ShowStatus(notice);
             return;
         }
         if (release is null)
         {
-            ShowUpdateToast($"{installed} · 已是最新版本");
+            ShowStatus($"{installed} · 已是最新版本");
             return;
         }
 
@@ -113,11 +117,15 @@ public partial class MainWindow
         {
             if (!downloadedUpdate)
             {
-                updateText.Text = $"正在下载 {target.Version}…";
+                updateProgress = $"正在下载 {target.Version}…";
+                RefreshActivity();
                 IProgress<int> progress = new Progress<int>(percent =>
                 {
                     if (!windowClosed && updateBusy && !downloadedUpdate)
-                        updateText.Text = $"正在下载 {target.Version} · {percent}%";
+                    {
+                        updateProgress = $"正在下载 {target.Version} · {percent}%";
+                        RefreshActivity();
+                    }
                 });
                 await updateManager.DownloadUpdatesAsync(update, progress.Report, updateCancellation.Token);
                 downloadedUpdate = true;
@@ -127,12 +135,12 @@ public partial class MainWindow
                 return;
             if (session is not null || lobbyConnection is not null)
             {
-                updateText.Text = $"{target.Version} 已下载 · 退出游戏后可重启更新";
+                ShowStatus($"{target.Version} 已下载 · 退出游戏后可重启更新");
                 return;
             }
             if (HasOtherPlayerInstance())
             {
-                updateText.Text = $"{target.Version} 已下载 · 请关闭其他 Rewind 窗口再重启更新";
+                ShowStatus($"{target.Version} 已下载 · 请关闭其他 Rewind 窗口再重启更新");
                 return;
             }
 
@@ -141,12 +149,12 @@ public partial class MainWindow
                 return;
             if (session is not null || lobbyConnection is not null)
             {
-                updateText.Text = $"{target.Version} 已下载 · 退出游戏后可重启更新";
+                ShowStatus($"{target.Version} 已下载 · 退出游戏后可重启更新");
                 return;
             }
 
             RewindData.PreserveArcadeCore();
-            updateText.Text = $"正在重启并安装 {target.Version}…";
+            ShowStatus($"正在重启并安装 {target.Version}…");
             updateManager.WaitExitThenApplyUpdates(target, silent: true);
             Close();
         }
@@ -156,9 +164,9 @@ public partial class MainWindow
             if (error is CryptographicException)
                 downloadedUpdate = false;
             if (!windowClosed)
-                updateText.Text = downloadedUpdate
+                ShowStatus(downloadedUpdate
                     ? "无法准备重启更新，请检查文件访问权限后重试。"
-                    : "更新下载或校验失败，请重试。";
+                    : "更新下载或校验失败，请重试。");
         }
         finally
         {
@@ -168,6 +176,8 @@ public partial class MainWindow
 
     private void FinishUpdateOperation()
     {
+        updateProgress = null;
+        RefreshActivity();
         updateBusy = false;
         if (windowClosed)
             return;
@@ -183,30 +193,6 @@ public partial class MainWindow
         installUpdateMenuItem.IsEnabled = !updateBusy && session is null && lobbyConnection is null;
         installUpdateMenuItem.ToolTip = session is null && lobbyConnection is null
             ? availableUpdate?.TargetFullRelease.NotesMarkdown : "退出游戏或取消联机房间后可以更新。";
-    }
-
-    private void ShowUpdateToast(string message)
-    {
-        if (windowClosed)
-            return;
-
-        updateToastText.Text = message;
-        updateToast.Visibility = Visibility.Visible;
-        updateToastTimer?.Stop();
-        var timer = new DispatcherTimer(DispatcherPriority.Normal, Dispatcher)
-        {
-            Interval = TimeSpan.FromSeconds(2.6),
-        };
-        timer.Tick += (_, _) =>
-        {
-            timer.Stop();
-            if (!ReferenceEquals(updateToastTimer, timer))
-                return;
-            updateToast.Visibility = Visibility.Collapsed;
-            updateToastTimer = null;
-        };
-        updateToastTimer = timer;
-        timer.Start();
     }
 
     private static bool HasOtherPlayerInstance()

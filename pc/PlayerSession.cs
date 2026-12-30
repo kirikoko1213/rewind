@@ -4,12 +4,13 @@ using System.Net.Sockets;
 
 namespace Rewind.Pc;
 
-internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? room = null, GameLink? preopenedLink = null, string? title = null, IReadOnlyList<CheatWrite>? cheats = null) : IDisposable
+internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? room = null, GameLink? preopenedLink = null, IReadOnlyList<CheatWrite>? cheats = null) : IDisposable
 {
     internal enum StateCommand { Capture, Restore }
 
     private readonly CancellationTokenSource stop = new();
     private readonly ConcurrentQueue<StateCommand> stateCommands = new();
+    private readonly ConcurrentQueue<(CheatWrite[] Writes, TaskCompletionSource<bool> Result)> cheatChanges = new();
     private volatile FramePipeline? pipeline;
     public FramePipeline? Pipeline => pipeline;
     public bool UseD3d { get; init; }
@@ -18,9 +19,11 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
     private int player1;
     private int player2;
     private Task? execution;
-    private volatile string status = "正在打开游戏…";
-
-    public string Status => status;
+    private string? notice;
+    private volatile string? activity;
+    public string? Activity => activity;
+    public string? TakeNotice() => Interlocked.Exchange(ref notice, null);
+    private void Notify(string text) => Interlocked.Exchange(ref notice, text);
     public bool IsOnline => room is not null;
     public Task Start() => execution = Task.Factory.StartNew(
         Run, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
@@ -37,10 +40,30 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
             stateCommands.Enqueue(command);
     }
 
+    public Task<bool> ChangeCheatsAsync(CheatWrite[] writes)
+    {
+        if (IsOnline || execution is not { IsCompleted: false } || stop.IsCancellationRequested)
+            return Task.FromResult(false);
+        var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        cheatChanges.Enqueue((writes, result));
+        return result.Task;
+    }
+
+    // Called only by the simulation thread, between frames.
+    private static bool ConfigureCheats(EmulatorCore core, bool cartridge, IReadOnlyList<CheatWrite> writes,
+        ref IReadOnlyList<CheatWrite>? arcadeCheats)
+    {
+        if (writes.Any(write => write.IsFc != cartridge)) return false;
+        if (cartridge)
+            return core.SetFcCheats(writes.Select(write => (write.Address << 8) | write.Value).ToArray());
+        arcadeCheats = writes;
+        return true;
+    }
+
     private void Run()
     {
         if (room is not null)
-            status = "正在准备联机游戏文件…";
+            activity = "正在准备联机游戏文件…";
         using var ownedLink = preopenedLink;
         using var game = room is null ? null : LanGame.Prepare(path, stop.Token);
         var link = room is null ? null : ownedLink ?? Connect(room, game!);
@@ -48,112 +71,144 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
         if (room is not null && ownedLink is not null)
             ownedLink.MatchContent(room.Host, game!.Fingerprint);
         var cartridge = string.Equals(Path.GetExtension(path), ".nes", StringComparison.OrdinalIgnoreCase);
-        CheatWrite[]? sharedCheats = null;
-        if (link is not null && room is RelayRoom { CheatSummary.Length: > 0 } relay)
-            sharedCheats = link.ExchangeSharedCheats(room.Host, cartridge, relay.SharedCheats);
         EmulatorCore.SetNetplay(link is not null);
         using var core = EmulatorCore.Load(game?.ContentPath ?? path, game?.CoreDataDirectory);
-        IReadOnlyList<CheatWrite>? activeCheats = room is null ? cheats : sharedCheats;
-        var fcCheats = cartridge ? activeCheats : null;
-        if (fcCheats is { Count: > 0 })
-        {
-            var packed = new int[fcCheats.Count];
-            for (var index = 0; index < fcCheats.Count; index++)
-            {
-                var write = fcCheats[index];
-                if (!write.IsFc)
-                    throw new InvalidDataException("该金手指不适用于 FC 游戏。");
-                packed[index] = (write.Address << 8) | write.Value;
-            }
-            if (!core.SetFcCheats(packed))
-                throw new InvalidDataException("金手指包含无效的 FC 内存地址。");
-        }
-        var arcadeCheats = cartridge ? null : activeCheats;
+        IReadOnlyList<CheatWrite>? activeCheats = IsOnline ? null : cheats;
+        if (room is RelayRoom { CheatSummary.Length: > 0 } relay)
+            activeCheats = link!.ExchangeSharedCheats(relay.Host, cartridge, relay.SharedCheats);
+        IReadOnlyList<CheatWrite>? arcadeCheats = null;
+        if (activeCheats is { Count: > 0 } && !ConfigureCheats(core, cartridge, activeCheats, ref arcadeCheats))
+            throw new InvalidDataException("金手指与当前游戏不匹配。");
         var video = core.Info;
         var frames = new FramePipeline(video, UseD3d, IsOnline);
         pipeline = frames;
         using var interrupt = stop.Token.Register(frames.Stop);
         var samples = new short[video.AudioCapacity];
         using var audio = enableAudio ? new SdlAudio((int)Math.Round(video.SampleRate)) : null;
-        var displayTitle = string.IsNullOrWhiteSpace(title) ? Path.GetFileNameWithoutExtension(path) : title;
-        var playing = audio?.Available == true ? displayTitle : $"{displayTitle} · 音频设备不可用";
-        if (room is not null)
-            playing = $"{playing} · 联机 {room.PlayerLabel}";
-        if (activeCheats is { Count: > 0 })
-            playing = room is null
-                ? $"{playing} · 金手指 {activeCheats.Count} 项"
-                : $"{playing} · 娱乐模式 · 金手指 {activeCheats.Count} 项";
-        long noticeUntil = 0;
+        var info = new List<string>();
+        if (enableAudio && audio?.Available != true) info.Add("音频设备不可用");
+        if (room is not null) info.Add($"联机 {room.PlayerLabel}");
+        if (activeCheats is { Count: > 0 }) info.Add($"金手指 {activeCheats.Count} 项");
         RollbackSession? rollback = null;
         if (link is not null && room is not null)
         {
-            status = "正在校验双方的初始模拟状态…";
+            activity = "正在校验游戏状态…";
             rollback = new RollbackSession(core, link, room.Host,
                 (frame, first, second, sound, present) => Step(core, frame, first, second, sound, present, arcadeCheats), audio,
                 (frame, restored) =>
                 {
                     if (!restored)
                     {
-                        status = $"第 {frame} 帧 · 正在同步游戏状态…";
+                        activity = "正在同步游戏状态…";
                         return;
                     }
                     frames.RestartClock();
-                    status = $"{playing} · 游戏状态已同步";
-                    noticeUntil = Environment.TickCount64 + 2000;
+                    activity = null;
+                    Notify("游戏状态已同步");
                 });
         }
-        if (noticeUntil == 0) status = playing;
+        activity = null;
+        if (info.Count > 0) Notify(string.Join(" · ", info));
 
         uint singleFrame = 0;
         byte[]? quickState = null;
+        uint savedFrame = 0;
+        var history = rollback is null ? new RewindHistory(core) : null;
+        Shortcut previous = 0;
+        bool skipRewindTick = false;
         while (frames.WaitForFrame())
         {
+            // Keep local commands out of both the emulated controller and netplay.
+            uint keys = Keys?.Sample() ?? 0;
+            var input = (ushort)(Volatile.Read(ref player1) | (ushort)keys);
+            var first = (ushort)(input & ~(ushort)Shortcut.All);
+            if (rollback is not null)
+            {
+                rollback.Advance(first);
+                continue;
+            }
+
+            while (cheatChanges.TryDequeue(out var change))
+            {
+                bool applied = ConfigureCheats(core, cartridge, change.Writes, ref arcadeCheats);
+                change.Result.TrySetResult(applied);
+            }
+
+            var held = (Shortcut)input & Shortcut.All;
+            var pressed = held & ~previous;
+            const Shortcut speed = Shortcut.FastForward | Shortcut.Rewind;
+            if ((held & speed) != (previous & speed))
+            {
+                audio?.Clear();
+                frames.RestartClock();
+                skipRewindTick = false;
+                activity = (held & Shortcut.FastForward) != 0 ? "快进 ×3" : null;
+            }
+            previous = held;
+            if ((pressed & Shortcut.Save) != 0) Request(StateCommand.Capture);
+            if ((pressed & Shortcut.Load) != 0) Request(StateCommand.Restore);
             if (stateCommands.TryDequeue(out var command))
             {
                 if (command == StateCommand.Capture)
                 {
                     var state = core.CaptureState();
                     if (state is not null)
+                    {
                         quickState = state;
-                    status = state is null ? $"{playing} · 核心无法生成即时档" : $"{playing} · 已保存临时即时档";
+                        savedFrame = singleFrame;
+                    }
+                    Notify(state is null ? "存档失败" : "已存档");
                 }
                 else if (quickState is null)
                 {
-                    status = $"{playing} · 还没有临时即时档";
+                    Notify("暂无存档");
                 }
                 else if (core.RestoreState(quickState))
                 {
                     audio?.Clear();
-                    status = $"{playing} · 已恢复临时即时档";
+                    singleFrame = savedFrame;
+                    history!.Clear();
+                    frames.RestartClock();
+                    Notify("已读档");
                 }
                 else
                 {
-                    status = $"{playing} · 无法恢复即时档";
+                    Notify("读档失败");
                 }
             }
 
-            // Sample once per new simulation tick. Rollback reuses its recorded input.
-            uint keys = Keys?.Sample() ?? 0;
-            var first = (ushort)(Volatile.Read(ref player1) | (ushort)keys);
-            if (rollback is not null)
+            if ((held & Shortcut.Rewind) != 0)
             {
-                rollback.Advance(first);
-                if (noticeUntil != 0 && Environment.TickCount64 >= noticeUntil)
+                if (skipRewindTick)
                 {
-                    status = playing;
-                    noticeUntil = 0;
+                    skipRewindTick = false;
+                    continue;
                 }
+                if (history!.TryRestore(out var snapshot))
+                {
+                    // State is captured before the frame. Replay its original input to redraw it.
+                    singleFrame = snapshot.Frame;
+                    Step(core, singleFrame++, snapshot.First, snapshot.Second, samples, true, arcadeCheats);
+                    skipRewindTick = true;
+                    activity = "倒带中";
+                }
+                else
+                    activity = history.Available ? "已到倒带起点" : "当前核心无法倒带";
+                continue;
             }
-            else
+
+            var second = (ushort)(Volatile.Read(ref player2) | (ushort)(keys >> 16));
+            bool fast = (held & Shortcut.FastForward) != 0;
+            for (int remaining = fast ? 3 : 1; remaining > 0; remaining--)
             {
-                var second = (ushort)(Volatile.Read(ref player2) | (ushort)(keys >> 16));
-                var count = Step(core, singleFrame++, first, second, samples, present: true, arcadeCheats);
-                audio?.Submit(samples, count);
+                if (singleFrame % 4 == 0) history!.Record(singleFrame, first, second);
+                var count = Step(core, singleFrame++, first, second, samples, remaining == 1, arcadeCheats);
+                if (!fast) audio?.Submit(samples, count);
             }
         }
     }
 
-    // Neo Geo BIOS 自检结束前不写工作 RAM；按模拟帧号判断，回滚重放时也会得到相同结果。
+    // Neo Geo BIOS 自检结束前不写工作 RAM。
     private const uint ArcadeCheatWarmupFrames = 720;
 
     private int Step(EmulatorCore core, uint frameIndex, ushort first, ushort second, short[] samples, bool present,
@@ -196,7 +251,7 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
 
     private LanLink ConnectLan(LanRoom room)
     {
-        status = room.Host ? $"等待 2P 加入 · {room.Endpoint}" : $"正在连接 · {room.Endpoint}";
+        activity = room.Host ? $"等待 2P 加入 · {room.Endpoint}" : $"正在连接 · {room.Endpoint}";
         try
         {
             return LanLink.Open(room, stop.Token);
@@ -216,6 +271,8 @@ internal sealed class PlayerSession(string path, bool enableAudio, GameRoom? roo
     public void Dispose()
     {
         stop.Cancel();
+        while (cheatChanges.TryDequeue(out var change))
+            change.Result.TrySetResult(false);
         if (execution is null)
             preopenedLink?.Dispose();
         try

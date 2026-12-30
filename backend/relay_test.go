@@ -120,17 +120,27 @@ func TestRelayRoomRequiresAccountsAndForwardsFrames(t *testing.T) {
 	// Entertainment rooms exchange fixed-size cheat configuration through the same relay.
 	config := make([]byte, relayReadMax)
 	copy(config, "RWC1")
+	config[4] = 1
+	config[8] = 42
 	if err := owner.WriteMessage(websocket.BinaryMessage, config); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(guest, websocket.BinaryMessage); !bytes.Equal(got, config) {
 		t.Fatal("relay changed cheat configuration from host")
 	}
+	clear(config[4:])
 	if err := guest.WriteMessage(websocket.BinaryMessage, config); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(owner, websocket.BinaryMessage); !bytes.Equal(got, config) {
 		t.Fatal("relay changed cheat configuration from guest")
+	}
+	copy(config, "RWC1SYN\x01")
+	if err := owner.WriteMessage(websocket.BinaryMessage, config); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(guest, websocket.BinaryMessage); !bytes.Equal(got, config) {
+		t.Fatal("relay changed resynchronization snapshot")
 	}
 	dial(roomPath, thirdAccount.Session, http.StatusConflict)
 	for i, from := range []*websocket.Conn{owner, guest} {

@@ -12,8 +12,7 @@
             <DropShadowEffect BlurRadius="32" ShadowDepth="4" Opacity="0.10" Color="#000000" />
         </Border.Effect>
         <StackPanel>
-            <TextBlock x:Name="titleText" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />
-            <TextBlock Text="请选择单机或联机启动" Foreground="{StaticResource TextSecondaryBrush}" Margin="0,8,0,20" />
+            <TextBlock x:Name="titleText" Margin="0,0,0,20" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />
             <Button Content="单机游玩" Click="Single" Style="{StaticResource PrimaryButtonStyle}" Margin="0,0,0,10" />
             <Button Content="联机房间" Click="Online" Margin="0,0,0,10" />
             <Button Content="取消" IsCancel="True" Style="{StaticResource LinkButtonStyle}" HorizontalAlignment="Right" />

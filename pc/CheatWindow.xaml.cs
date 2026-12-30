@@ -11,10 +11,16 @@ public partial class CheatWindow : Window
 
     internal IReadOnlyDictionary<string, int> Result { get; private set; } = new Dictionary<string, int>();
 
-    internal CheatWindow(string gameTitle, CheatPack pack, IReadOnlyDictionary<string, int>? selected)
+    internal CheatWindow(string gameTitle, CheatPack pack, IReadOnlyDictionary<string, int>? selected, bool creatingRoom = false)
     {
         InitializeComponent();
         titleText.Text = $"金手指 · {gameTitle}";
+        if (creatingRoom)
+        {
+            Title = "创建联机房间";
+            subtitleText.Text = "金手指对双方生效，开局后不可修改。全部关闭即可创建普通房间。";
+            confirmButton.Content = "创建房间";
+        }
         for (var index = 0; index < pack.Groups.Length; index++)
         {
             var group = pack.Groups[index];

@@ -17,7 +17,7 @@ internal sealed record SharedCheatPlan(string Summary, CheatWrite[] Writes);
 
 internal static class SharedCheatProtocol
 {
-    internal const int PacketSize = 32 * 1024;
+    internal const int PacketSize = GameLink.SnapshotPacketSize;
     private const int HeaderSize = 8;
     private const int RecordSize = 3;
     internal const int MaxWrites = (PacketSize - HeaderSize) / RecordSize;

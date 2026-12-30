@@ -187,7 +187,7 @@ internal sealed unsafe partial class EmulatorCore : IDisposable
 
     public bool SetFcCheats(int[] writes)
     {
-        if (writes.Length == 0 || writes.Length > 0x2800)
+        if (writes.Length > 0x2800)
             return false;
         fixed (int* pointer = writes)
             return FcSetCheats(pointer, (nuint)writes.Length) != 0;
