@@ -30,7 +30,6 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -441,24 +440,22 @@ private fun GameControls(
     }
 
     Box(Modifier.fillMaxSize().pointerInput(emulator, slideRegions) {
-        val slidingPointers = mutableSetOf<PointerId>()
+        val sliding = SlidingKeyInput(slideRegions)
         try {
             awaitPointerEventScope {
                 while (true) {
                     val event = awaitPointerEvent()
-                    val points = buildList<Offset> {
-                        for (change in event.changes) {
-                            if (!change.pressed) {
-                                slidingPointers.remove(change.id)
-                                continue
-                            }
-                            // Direct-touch controls consume down before it reaches this parent.
-                            if (!change.previousPressed && !change.isConsumed) slidingPointers.add(change.id)
-                            if (change.id in slidingPointers) add(change.position)
+                    for (change in event.changes) {
+                        val id = change.id.value
+                        when {
+                            !change.pressed -> sliding.up(id)
+                            change.previousPressed -> sliding.move(id, change.position)
+                            // Direct controls consume the initial down before this parent.
+                            !change.isConsumed -> sliding.down(id, change.position)
                         }
                     }
                     val held = mutableSetOf<TouchKey>()
-                    publish(input.slide(resolveSlidingKeys(points, slideRegions) { held.add(it) }))
+                    publish(input.slide(sliding.mask { held.add(it) }))
                     heldCombos = held
                 }
             }

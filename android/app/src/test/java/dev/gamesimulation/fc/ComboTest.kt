@@ -37,11 +37,17 @@ class ComboTest {
             SlidingKeyRegion(TouchKey.Combo2, Rect(50f, 0f, 100f, 50f), Buttons.B or Buttons.UP),
             SlidingKeyRegion(TouchKey.A, Rect(100f, 0f, 150f, 50f)),
         )
-        val fingers = listOf(Offset(25f, 25f), Offset(75f, 25f), Offset(125f, 25f))
-        assertEquals(ab or Buttons.UP, resolveSlidingKeys(fingers, regions))
-        assertEquals(ab or Buttons.UP, resolveSlidingKeys(fingers.drop(1), regions))
-        assertEquals(Buttons.A, resolveSlidingKeys(fingers.drop(2), regions))
-        assertEquals(0, resolveSlidingKeys(emptyList(), regions))
+        val input = SlidingKeyInput(regions)
+        input.down(1, Offset(25f, 25f))
+        input.down(2, Offset(75f, 25f))
+        input.down(3, Offset(125f, 25f))
+        assertEquals(ab or Buttons.UP, input.mask())
+        input.up(1)
+        assertEquals(ab or Buttons.UP, input.mask())
+        input.up(2)
+        assertEquals(Buttons.A, input.mask())
+        input.up(3)
+        assertEquals(0, input.mask())
     }
 
     @Test
