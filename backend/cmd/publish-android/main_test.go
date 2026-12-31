@@ -1,6 +1,20 @@
 package main
 
-import "testing"
+import (
+	"net/url"
+	"testing"
+)
+
+func TestReleaseRequiresHTTPS(t *testing.T) {
+	feed, err := url.Parse(publicFeed)
+	if err != nil || !httpsURL(feed) {
+		t.Fatal("invalid default update URL")
+	}
+	feed.Scheme = "http"
+	if httpsURL(feed) {
+		t.Fatal("accepted cleartext update URL")
+	}
+}
 
 func TestNextVersion(t *testing.T) {
 	for _, test := range []struct {

@@ -58,7 +58,7 @@ keytool -genkeypair -keystore "$HOME/rewind-android-release.p12" -storetype PKCS
 ```
 
 把 [签名模板](android/release.env.example) 复制到 `android/release.env`，填写签名文件、密码和基准版本。
-`REWIND_CLOUD_BASE_URL` 必填，填写游戏后端地址，例如 `http://服务器IP:18766`。
+`REWIND_CLOUD_BASE_URL` 默认使用 `https://rewind.kinokoko.online`，正式版仅允许 HTTPS。
 签名文件路径相对于 `android/`，也可以填绝对路径。使用上述 PKCS12 文件时，两个密码字段填写同一个密码。
 ```sh
 ./android/build-release.sh
@@ -124,7 +124,7 @@ Windows 可从 PowerShell 调用 Ubuntu WSL 里的 Docker Engine 和 Buildx。
 ```
 
 [部署模板](deploy/.env.example) 中的 `REWIND_HTTP_BIND` 和 `REWIND_HTTP_PORT` 控制宿主机映射，默认对外端口为 18766。
-管理页地址为 `http://服务器地址:18766/admin`，安卓连接地址为 `http://服务器地址:18766`。
+生产环境通过 Nginx 访问 `https://rewind.kinokoko.online/admin`，客户端使用同域名的 HTTPS 接口。
 脚本会从 ACR 拉取后端镜像、更新容器并等待健康检查。
 查看容器状态用 `./deploy.sh status`，查看日志用 `./deploy.sh logs`。
 同一 MySQL 库保存账号、用户会话、管理员会话、云存档和目录数据。请把该库纳入备份。
@@ -182,8 +182,8 @@ VS Code 的启动任务、F5 调试和 `./backend/run-local.sh` 都会读取 `ba
 | `REWIND_ADMIN_TOKEN` | Web 管理员密码，本地与生产环境均支持 1–128 位字母、数字、下划线和连字符 |
 | `REWIND_OSS_BUCKET`、`REWIND_OSS_REGION` | 私有桶名称和所在地域，例如 `cn-hangzhou` |
 | `OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET` | OSS 服务端凭据；使用临时凭据时再设置 `OSS_SESSION_TOKEN` |
-| `REWIND_OSS_ENDPOINT`、`REWIND_OSS_USE_CNAME` | 可选 OSS HTTP 或 HTTPS 入口，使用自定义域名时将后者设为 `1` |
-| `REWIND_OSS_DOWNLOAD_ENDPOINT`、`REWIND_OSS_DOWNLOAD_USE_CNAME` | 可选的客户端可访问 HTTP 或 HTTPS 入口，适用于服务端通过内网上传的部署 |
+| `REWIND_OSS_ENDPOINT`、`REWIND_OSS_USE_CNAME` | 可选 OSS HTTPS 入口，使用自定义域名时将后者设为 `1` |
+| `REWIND_OSS_DOWNLOAD_ENDPOINT`、`REWIND_OSS_DOWNLOAD_USE_CNAME` | 可选的客户端可访问 HTTPS 入口，适用于服务端通过内网上传的部署 |
 
 本地默认访问 `http://127.0.0.1:18766/admin`。通过部署环境注入变量并在 `backend/` 执行 `go run .` 后，
 可直接通过后端 HTTP 地址访问 `/admin`，也可在已有的反向代理下访问。
@@ -235,7 +235,8 @@ go run .
 以文件名显示游戏标题，并按 ROM 内容去重。添加或更换游戏后，重启服务并在手机上点「刷新」。
 容器部署可以把 ROM 目录只读挂载到 `/roms`，同时配置 `REWIND_ROM_DIR=/roms`。
 
-首次打开安卓应用时注册或登录。测试版默认连接 `http://127.0.0.1:18766`，
+首次打开安卓应用时注册或登录。测试版默认连接 `https://rewind.kinokoko.online`。
+调试本机服务时设置 `REWIND_CLOUD_BASE_URL=http://127.0.0.1:18766`，
 可通过 ADB reverse 访问电脑上的服务。
 通过局域网连接时，后端设置 `REWIND_SYNC_ADDR=0.0.0.0:18766`，然后用电脑的局域网地址构建测试版：
 

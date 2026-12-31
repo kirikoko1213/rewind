@@ -73,16 +73,16 @@ $Bucket = $Bucket ? $Bucket : (Get-Setting 'REWIND_OSS_BUCKET')
 $Region = $Region ? $Region : (Get-Setting 'REWIND_OSS_REGION')
 $Prefix = ($Prefix ? $Prefix : ((Get-Setting 'REWIND_OSS_PREFIX') ?? 'rewind/windows/x64')).Trim('/')
 $UpdateUrl = $UpdateUrl ? $UpdateUrl : (Get-Setting 'REWIND_UPDATE_URL')
-$CloudUrl = $CloudUrl ? $CloudUrl : (Get-Setting 'REWIND_CLOUD_BASE_URL')
+$CloudUrl = $CloudUrl ? $CloudUrl : ((Get-Setting 'REWIND_CLOUD_BASE_URL') ?? 'https://rewind.kinokoko.online')
 if (!$UpdateUrl -and $Bucket -and $Region) {
-    $UpdateUrl = "http://$Bucket.oss-$Region.aliyuncs.com/$Prefix/"
+    $UpdateUrl = "https://$Bucket.oss-$Region.aliyuncs.com/$Prefix/"
 }
-if (!$UpdateUrl -or $UpdateUrl -notmatch '^http://[a-zA-Z0-9.-]+(?::[0-9]+)?(?:/[a-zA-Z0-9._/-]*)?$') {
-    throw 'Provide REWIND_UPDATE_URL or -UpdateUrl as the absolute HTTP base URL of the OSS update directory.'
+if (!$UpdateUrl -or $UpdateUrl -notmatch '^https://[a-zA-Z0-9.-]+(?::[0-9]+)?(?:/[a-zA-Z0-9._/-]*)?$') {
+    throw 'Provide REWIND_UPDATE_URL or -UpdateUrl as the absolute HTTPS base URL of the OSS update directory.'
 }
 $feed = [uri]::new($UpdateUrl.TrimEnd('/') + '/')
-if (!$CloudUrl -or $CloudUrl -notmatch '^https?://[a-zA-Z0-9.-]+(?::[0-9]+)?/?(?:[a-zA-Z0-9._/-]*)?$') {
-    throw 'Provide REWIND_CLOUD_BASE_URL (or -CloudUrl) as the absolute HTTP base URL of the Rewind backend.'
+if (!$CloudUrl -or $CloudUrl -notmatch '^https://[a-zA-Z0-9.-]+(?::[0-9]+)?/?(?:[a-zA-Z0-9._/-]*)?$') {
+    throw 'Provide REWIND_CLOUD_BASE_URL (or -CloudUrl) as the absolute HTTPS base URL of the Rewind backend.'
 }
 if (!$FbneoCore -or !(Test-Path -LiteralPath $FbneoCore -PathType Leaf)) {
     throw 'FBNeo core is missing. Pass -FbneoCore with a Windows x64 fbneo_libretro.dll to build a complete release.'

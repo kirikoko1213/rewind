@@ -12,7 +12,7 @@ PC 构建和发布时会将 [refinec/PingFangSC](https://github.com/refinec/Ping
 主界面支持手柄方向键移动焦点，下方按键确认，右侧按键返回当前标签。
 游戏库可切换封面和列表视图。「全部」「FC」「街机」分别列出所有游戏、FC 游戏和 ARC 游戏。
 左侧搜索框支持跨分类搜索，空格分隔多个关键词，忽略英文大小写。点击分类会清空搜索。
-封面通过游戏库 HTTP 接口下载并校验 SHA-256，缓存到 `%LOCALAPPDATA%\Rewind\covers`。没有封面或无法解码时显示游戏标题。
+封面通过游戏库 HTTPS 接口下载并校验 SHA-256，缓存到 `%LOCALAPPDATA%\Rewind\covers`。没有封面或无法解码时显示游戏标题。
 窗口底部显示版本和操作消息，进入游戏后还会显示按键提示。下载时会核对游戏大小和 SHA-256 摘要，
 文件保存在 `%LOCALAPPDATA%\Rewind\games\<用户 ID>\`。街机 ROM 集会保留服务端给出的原始文件名；
 后端会自动识别 Neo Geo 等内部机型，播放器据此默认使用对应的键位配置，不需要用户另外选择分类。
@@ -144,8 +144,8 @@ Neo Geo BIOS 开机自检期间不会写入，约 12 秒后开始应用。当前
 ```
 
 如果使用旧快捷方式，请将目标改为新目录中的 `Rewind.exe`。输入法问题请参阅[用户名或搜索框无法输入中文](#用户名或搜索框无法输入中文)。
-后端地址在构建时通过 `-CloudUrl` 或环境变量 `REWIND_CLOUD_BASE_URL` 固定，默认使用本机
-`http://127.0.0.1:18766`，客户端运行时不需要也不提供后端地址输入框。
+后端地址在构建时通过 `-CloudUrl` 或环境变量 `REWIND_CLOUD_BASE_URL` 固定，默认使用
+`https://rewind.kinokoko.online`，在线联机使用 WSS，客户端运行时不需要也不提供后端地址输入框。
 SDL3 的运行库和许可证可从 [SDL 发布页](https://github.com/libsdl-org/SDL/releases) 获取。
 原生 DLL 从仓库锁定的 FCEUmm 源码构建，输出目录包含其版权和许可证文件。
 
@@ -158,8 +158,8 @@ Windows 发布由两个脚本完成，要求 PowerShell 7.4+、ossutil 2.x 和�
 | --- | --- |
 | `REWIND_OSS_BUCKET`、`REWIND_OSS_REGION` | OSS Bucket 名称和地域 ID |
 | `REWIND_OSS_PREFIX` | 对象前缀，默认 `rewind/windows/x64` |
-| `REWIND_UPDATE_URL` | 客户端直连的 OSS HTTP 目录，默认 `http://<bucket>.oss-<region>.aliyuncs.com/<prefix>/` |
-| `REWIND_CLOUD_BASE_URL` | 客户端连接的 Rewind 后端地址，例如 `http://服务器地址:10105` |
+| `REWIND_UPDATE_URL` | 客户端直连的 OSS HTTPS 目录，默认 `https://<bucket>.oss-<region>.aliyuncs.com/<prefix>/` |
+| `REWIND_CLOUD_BASE_URL` | 客户端连接的 Rewind 后端地址，例如 `https://rewind.kinokoko.online` |
 | `REWIND_OSS_PROFILE` | 可选的 ossutil profile；也可在环境中提供 `OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET`，临时凭据再提供 `OSS_SESSION_TOKEN` |
 | `REWIND_OSS_ENDPOINT` | 使用自定义上传域名时填写 HTTPS CNAME 地址 |
 | `FbneoCore` 参数 | 打包用的 FBNeo Windows x64 核心，默认 `%LOCALAPPDATA%\RewindDev\fbneo\fbneo_libretro.dll` |
@@ -183,7 +183,7 @@ Windows 发布由两个脚本完成，要求 PowerShell 7.4+、ossutil 2.x 和�
 - `Rewind-<版本>-win-x64-full.nupkg`：Velopack 更新包，和便携 ZIP 同一份构建。
 - `releases.win-x64.json`、`releases.win-x64.signed.json`：更新清单和 RSA-PSS 签名信封。
 
-脚本把官方 OSS HTTP 地址和更新公钥写进程序。首次使用用 `-InitializeSigningKey` 创建签名私钥，
+脚本把官方 OSS HTTPS 地址和更新公钥写进程序。首次使用用 `-InitializeSigningKey` 创建签名私钥，
 默认位于 `%LOCALAPPDATA%\RewindRelease\update-signing.pem`，也可用 `-SigningKey` 指定；私钥需备份并妥善保管。
 构建结束会核对签名、nupkg 哈希和 ZIP 内的 FBNeo 核心。若 `pc/build/releases/<版本>` 已存在，
 必须换新版本号，或明确传 `-ReuseExisting` 复用已经验证的同一份产物。
@@ -197,7 +197,7 @@ Windows 发布由两个脚本完成，要求 PowerShell 7.4+、ossutil 2.x 和�
 
 该脚本先调用上面的构建脚本；本地已有同版本有效产物时会验证后复用。随后执行：
 
-1. 上传不可变的 `packages/<nupkg-sha256>/Rewind-<版本>-win-x64-full.nupkg` 并匿名 HTTP 下载校验 SHA-256。
+1. 上传不可变的 `packages/<nupkg-sha256>/Rewind-<版本>-win-x64-full.nupkg` 并匿名 HTTPS 下载校验 SHA-256。
 2. 上传稳定地址 `Rewind-win-x64-Portable.zip`，同样公开下载校验。
 3. 最后上传 `releases.win-x64.signed.json`，校验公开索引。客户端看到新索引时对应的包和 ZIP 已全部就绪。
 
@@ -209,15 +209,15 @@ Windows 发布由两个脚本完成，要求 PowerShell 7.4+、ossutil 2.x 和�
 从可信 OSS 地址下载并解压官方便携 ZIP 后直接运行即可，无需另装 .NET、FCEUmm、FBNeo 核心或 Neo Geo BIOS。
 应用启动后在后台请求 `REWIND_UPDATE_URL/releases.win-x64.signed.json`，也可以用「设置 → 检查更新」手动检查。
 更新源只接受已配置公钥验证的签名清单；程序按清单中的 SHA-256 地址下载 nupkg，下载后再次核对大小和 SHA-256。
-更新检查不走系统代理，直接访问配置的 OSS HTTP 地址。
+更新检查不走系统代理，直接访问配置的 OSS HTTPS 地址。
 
 启动时的后台检查不会弹窗，发现新版后只在菜单中显示「更新并重启」。手动点击「设置 → 检查更新」时，
 发现新版会弹出确认框，确认后直接下载、校验并重启安装；已是最新版本或检查失败时在窗口底部显示短暂提示，不打断当前操作。
 游戏或联机期间需要先退出，同一程序目录有其他实例时要先关闭其他窗口。
 应用在重启前把程序旁旧路径的 FBNeo 核心保留到用户数据目录，更新后继续使用；窗口大小、登录状态、按键、下载游戏和存档不会随程序更新丢失。
 
-当前正式更新源：<http://kr-rewind.oss-cn-beijing.aliyuncs.com/rewind/windows/x64/releases.win-x64.signed.json>；
-便携 ZIP 固定下载地址：<http://kr-rewind.oss-cn-beijing.aliyuncs.com/rewind/windows/x64/Rewind-win-x64-Portable.zip>。
+当前正式更新源：<https://kr-rewind.oss-cn-beijing.aliyuncs.com/rewind/windows/x64/releases.win-x64.signed.json>；
+便携 ZIP 固定下载地址：<https://kr-rewind.oss-cn-beijing.aliyuncs.com/rewind/windows/x64/Rewind-win-x64-Portable.zip>。
 
 窗口大小和最大化状态保存在 `%LOCALAPPDATA%\Rewind\window.json`，登录会话在 `session.json`，
 键位配置在 `keybindings.json`，已下载游戏在 `games\<用户 ID>\`。FBNeo 核心、BIOS 和其他持久化数据也在用户数据目录。

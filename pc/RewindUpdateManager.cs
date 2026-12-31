@@ -25,10 +25,10 @@ internal sealed class RewindUpdateManager(IUpdateSource source) : UpdateManager(
             return new(new SimpleWebSource(loopback, new UpdateDownloader(loopback), timeout: 1));
         }
 
-        if (!Uri.TryCreate(url, UriKind.Absolute, out var root) || root.Scheme != Uri.UriSchemeHttp
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var root) || root.Scheme != Uri.UriSchemeHttps
             || root.UserInfo.Length != 0 || root.Query.Length != 0 || root.Fragment.Length != 0
             || !root.AbsolutePath.EndsWith('/') || string.IsNullOrWhiteSpace(publicKey))
-            throw new InvalidOperationException("The signed HTTP update source is misconfigured.");
+            throw new InvalidOperationException("The signed HTTPS update source is misconfigured.");
 
         return new(new SignedSource(root, Convert.FromBase64String(publicKey)));
     }
@@ -104,7 +104,7 @@ internal sealed class RewindUpdateManager(IUpdateSource source) : UpdateManager(
         public static HttpClientHandler CreateHandler(Uri root) => new()
         {
             AllowAutoRedirect = false,
-            // OSS direct HTTP is the release source; do not depend on a user proxy for update checks.
+            // OSS direct HTTPS is the release source; do not depend on a user proxy for update checks.
             UseProxy = false,
             UseCookies = false,
         };

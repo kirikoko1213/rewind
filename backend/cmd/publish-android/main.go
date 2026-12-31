@@ -25,7 +25,7 @@ import (
 
 const (
 	packageName = "dev.gamesimulation.fc.release"
-	publicFeed  = "http://oss-kr-rewind.kinokoko.online/android"
+	publicFeed  = "https://oss-kr-rewind.kinokoko.online/android"
 	latestKey   = "android/latest.json"
 	lockKey     = "android/.publish-lock"
 	maxIndex    = 32 * 1024
@@ -106,8 +106,8 @@ func run(ctx context.Context, notes string, offline bool) (err error) {
 	}
 	feed := strings.TrimRight(env("REWIND_ANDROID_UPDATE_BASE_URL", publicFeed), "/")
 	feedURL, err := url.Parse(feed)
-	if err != nil || !webURL(feedURL) || feedURL.EscapedPath() != "/android" {
-		return errors.New("REWIND_ANDROID_UPDATE_BASE_URL 必须指向 HTTP 或 HTTPS 的 /android 更新目录")
+	if err != nil || !httpsURL(feedURL) || feedURL.EscapedPath() != "/android" {
+		return errors.New("REWIND_ANDROID_UPDATE_BASE_URL 必须指向 HTTPS 的 /android 更新目录")
 	}
 	code, err := strconv.Atoi(env("REWIND_ANDROID_VERSION_CODE", "10"))
 	name := env("REWIND_ANDROID_VERSION_NAME", "0.10.0")
@@ -214,8 +214,8 @@ func run(ctx context.Context, notes string, offline bool) (err error) {
 	return nil
 }
 
-func webURL(u *url.URL) bool {
-	return (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" && u.User == nil &&
+func httpsURL(u *url.URL) bool {
+	return u.Scheme == "https" && u.Hostname() != "" && u.User == nil &&
 		u.RawQuery == "" && !u.ForceQuery && u.Fragment == ""
 }
 

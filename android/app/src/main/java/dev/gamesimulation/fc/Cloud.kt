@@ -12,14 +12,20 @@ import java.net.URI
 import java.util.concurrent.FutureTask
 
 private fun URI.isWebAddress(): Boolean =
-    (scheme.equals("http", ignoreCase = true) || scheme.equals("https", ignoreCase = true)) &&
+    scheme.equals("https", ignoreCase = true) &&
         host != null && rawUserInfo == null && rawFragment == null
+
+// Preserve the existing local save and preferences namespace across the production URL change.
+internal fun cloudStorageScope(endpoint: String, userId: String): String {
+    val namespace = if (endpoint == "https://rewind.kinokoko.online") "http://123.57.3.96:10105" else endpoint
+    return sha256("$namespace\n$userId".toByteArray())
+}
 
 internal data class CloudProfile(
     val userId: String, val username: String, val session: String, val expiresAt: Long,
 ) {
     val endpoint: String get() = BuildConfig.CLOUD_BASE_URL
-    val scope: String get() = sha256("$endpoint\n$userId".toByteArray())
+    val scope: String get() = cloudStorageScope(endpoint, userId)
 
     fun write(context: Context) = synchronized(lock) {
         if (this != read(context)) context.getSystemService(JobScheduler::class.java).cancel(CloudJob.Id)

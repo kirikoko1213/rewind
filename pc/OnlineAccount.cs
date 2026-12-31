@@ -82,9 +82,9 @@ internal sealed class OnlineAccount
             .ToDictionary(attribute => attribute.Key, attribute => attribute.Value);
         metadata.TryGetValue("RewindCloudUrl", out var url);
         if (string.IsNullOrWhiteSpace(url))
-            url = "http://127.0.0.1:18766";
+            url = "https://rewind.kinokoko.online";
         if (!Uri.TryCreate(url.Trim().TrimEnd('/') + "/", UriKind.Absolute, out var server) ||
-            (server.Scheme != Uri.UriSchemeHttp && server.Scheme != Uri.UriSchemeHttps) ||
+            (server.Scheme != Uri.UriSchemeHttps && !(server.IsLoopback && server.Scheme == Uri.UriSchemeHttp)) ||
             string.IsNullOrEmpty(server.Host) || server.UserInfo.Length != 0 ||
             server.Query.Length != 0 || server.Fragment.Length != 0)
             throw new InvalidOperationException("Rewind 云端服务地址配置无效。");
@@ -273,7 +273,7 @@ internal sealed class OnlineAccount
             var location = response.Headers.Location ?? throw new InvalidDataException("下载地址缺失。");
             if (!location.IsAbsoluteUri)
                 location = new Uri(BaseUri, location);
-            if (!IsWebAddress(location))
+            if (!IsHttpsAddress(location))
                 throw new InvalidDataException("云端资源的下载地址无效。");
             using var assetResponse = await SendAsset(location, token);
             if (!assetResponse.IsSuccessStatusCode)
@@ -286,28 +286,6 @@ internal sealed class OnlineAccount
 
     private static async Task<HttpResponseMessage> SendAsset(Uri location, CancellationToken token)
     {
-        // The Windows Schannel client can fail on some machines for HTTPS assets. The
-        // Rewind backend is HTTP-first, so try the same signed OSS URL over HTTP first.
-        if (location.Scheme == Uri.UriSchemeHttps)
-        {
-            var plain = new UriBuilder(location) { Scheme = Uri.UriSchemeHttp, Port = -1 }.Uri;
-            try
-            {
-                using var attempt = CancellationTokenSource.CreateLinkedTokenSource(token);
-                attempt.CancelAfter(TimeSpan.FromSeconds(20));
-                using var request = new HttpRequestMessage(HttpMethod.Get, plain);
-                var response = await Asset.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, attempt.Token);
-                if (response.IsSuccessStatusCode)
-                    return response;
-                response.Dispose();
-            }
-            catch (HttpRequestException)
-            {
-            }
-            catch (OperationCanceledException) when (!token.IsCancellationRequested)
-            {
-            }
-        }
         using var httpsRequest = new HttpRequestMessage(HttpMethod.Get, location);
         return await Asset.SendAsync(httpsRequest, HttpCompletionOption.ResponseHeadersRead, token);
     }
@@ -361,8 +339,8 @@ internal sealed class OnlineAccount
         return rooms.DistinctBy(room => room.Id).ToList();
     }
 
-    private static bool IsWebAddress(Uri uri) =>
-        (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) &&
+    private static bool IsHttpsAddress(Uri uri) =>
+        uri.Scheme == Uri.UriSchemeHttps &&
         !string.IsNullOrEmpty(uri.Host) && uri.UserInfo.Length == 0 && uri.Fragment.Length == 0;
 
     private static async Task EnsureSuccess(HttpResponseMessage response, string action)

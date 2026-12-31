@@ -27,10 +27,13 @@ if ($dotnetCommand) {
 # Keep nested dotnet/MSBuild output ASCII so it is readable in both Windows PowerShell code pages.
 $env:DOTNET_CLI_UI_LANGUAGE = 'en'
 if (-not $CloudUrl) {
-    $CloudUrl = if ($env:REWIND_CLOUD_BASE_URL) { $env:REWIND_CLOUD_BASE_URL } else { 'http://127.0.0.1:18766' }
+    $CloudUrl = if ($env:REWIND_CLOUD_BASE_URL) { $env:REWIND_CLOUD_BASE_URL } else { 'https://rewind.kinokoko.online' }
 }
-if ($CloudUrl -notmatch '^https?://[a-zA-Z0-9.-]+(?::[0-9]+)?/?(?:[a-zA-Z0-9._/-]*)?$') {
-    throw 'CloudUrl must be the absolute HTTP base URL of the Rewind backend.'
+if ($CloudUrl -notmatch '^https://[a-zA-Z0-9.-]+(?::[0-9]+)?/?(?:[a-zA-Z0-9._/-]*)?$') {
+    throw 'CloudUrl must be the absolute HTTPS base URL of the Rewind backend.'
+}
+if ($UpdateUrl -and $UpdateUrl -notmatch '^https://[a-zA-Z0-9.-]+(?::[0-9]+)?(?:/[a-zA-Z0-9._/-]*)?/$') {
+    throw 'UpdateUrl must be an HTTPS directory URL ending in /.'
 }
 if ([bool]$UpdateUrl -ne [bool]$UpdatePublicKey) {
     throw 'UpdateUrl and UpdatePublicKey must be supplied together.'

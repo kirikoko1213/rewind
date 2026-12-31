@@ -11,12 +11,12 @@ val coreCommit = rootProject.file("../native/fceumm.commit").readText().trim()
 require(coreCommit.matches(Regex("[0-9a-f]{40}")))
 
 val updateServer = providers.environmentVariable("REWIND_ANDROID_UPDATE_BASE_URL")
-    .orElse("http://oss-kr-rewind.kinokoko.online/android").get().trim().trimEnd('/')
+    .orElse("https://oss-kr-rewind.kinokoko.online/android").get().trim().trimEnd('/')
 val updateUri = URI(updateServer)
-require(updateUri.scheme in setOf("http", "https") && updateUri.host != null &&
+require(updateUri.scheme == "https" && updateUri.host != null &&
     updateUri.rawPath == "/android" && updateUri.rawUserInfo == null &&
     updateUri.rawQuery == null && updateUri.rawFragment == null) {
-    "REWIND_ANDROID_UPDATE_BASE_URL 必须指向 HTTP 或 HTTPS 的 /android 更新目录"
+    "REWIND_ANDROID_UPDATE_BASE_URL 必须指向 HTTPS 的 /android 更新目录"
 }
 val publishedVersion = Properties().apply {
     val versionFile = rootProject.layout.projectDirectory.file(".published-release.properties")
@@ -47,7 +47,10 @@ val cloudServer = providers.environmentVariable("REWIND_CLOUD_BASE_URL").orNull
         }
         uri.toASCIIString()
     }
-require(releaseKeystore == null || cloudServer != null) { "签名正式版需要配置 REWIND_CLOUD_BASE_URL" }
+    ?: "https://rewind.kinokoko.online"
+require(releaseKeystore == null || URI(cloudServer).scheme.equals("https", true)) {
+    "签名正式版必须使用 HTTPS 后端"
+}
 
 android {
     namespace = "dev.gamesimulation.fc"
@@ -66,7 +69,7 @@ android {
         }
         buildConfigField("String", "CORE_COMMIT", "\"$coreCommit\"")
         buildConfigField("String", "UPDATE_BASE_URL", "\"\"")
-        buildConfigField("String", "CLOUD_BASE_URL", "\"${cloudServer ?: "http://127.0.0.1:18766"}\"")
+        buildConfigField("String", "CLOUD_BASE_URL", "\"$cloudServer\"")
         manifestPlaceholders["appLabel"] = "Rewind 测试版"
     }
 
@@ -83,7 +86,6 @@ android {
         applicationIdSuffix = ".release"
         manifestPlaceholders["appLabel"] = "Rewind"
         buildConfigField("String", "UPDATE_BASE_URL", "\"$updateServer\"")
-        buildConfigField("String", "CLOUD_BASE_URL", "\"${cloudServer.orEmpty()}\"")
         signingConfig = signingConfigs.findByName("production")
     }
 

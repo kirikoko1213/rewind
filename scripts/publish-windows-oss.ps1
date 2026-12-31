@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
 Build (or reuse) a signed Windows release with build-windows-release.ps1, publish it to OSS,
-and make the signed direct-HTTP update feed available.
+and make the signed direct-HTTPS update feed available.
 #>
 param(
     [Parameter(Mandatory)]
@@ -70,18 +70,18 @@ $Prefix = ($Prefix ? $Prefix : ((Get-Setting 'REWIND_OSS_PREFIX') ?? 'rewind/win
 $OssProfile = $OssProfile ? $OssProfile : (Get-Setting 'REWIND_OSS_PROFILE')
 $OssEndpoint = $OssEndpoint ? $OssEndpoint : (Get-Setting 'REWIND_OSS_ENDPOINT')
 $UpdateUrl = $UpdateUrl ? $UpdateUrl : (Get-Setting 'REWIND_UPDATE_URL')
-$CloudUrl = $CloudUrl ? $CloudUrl : (Get-Setting 'REWIND_CLOUD_BASE_URL')
+$CloudUrl = $CloudUrl ? $CloudUrl : ((Get-Setting 'REWIND_CLOUD_BASE_URL') ?? 'https://rewind.kinokoko.online')
 if ($Bucket -notmatch '^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$' -or $Region -notmatch '^[a-z0-9]+(?:-[a-z0-9]+)+$') {
     throw 'Provide valid REWIND_OSS_BUCKET and REWIND_OSS_REGION values.'
 }
 if ($Prefix -notmatch '^[a-zA-Z0-9_-]+(?:/[a-zA-Z0-9_-]+)*$') { throw 'Invalid OSS object prefix.' }
-if (!$UpdateUrl) { $UpdateUrl = "http://$Bucket.oss-$Region.aliyuncs.com/$Prefix/" }
-if ($UpdateUrl -notmatch '^http://[a-zA-Z0-9.-]+(?::[0-9]+)?(?:/[a-zA-Z0-9._/-]*)?$') {
-    throw 'REWIND_UPDATE_URL must be the absolute direct HTTP base URL of the OSS update directory.'
+if (!$UpdateUrl) { $UpdateUrl = "https://$Bucket.oss-$Region.aliyuncs.com/$Prefix/" }
+if ($UpdateUrl -notmatch '^https://[a-zA-Z0-9.-]+(?::[0-9]+)?(?:/[a-zA-Z0-9._/-]*)?$') {
+    throw 'REWIND_UPDATE_URL must be the absolute direct HTTPS base URL of the OSS update directory.'
 }
 $feed = [uri]::new($UpdateUrl.TrimEnd('/') + '/')
-if (!$CloudUrl -or $CloudUrl -notmatch '^https?://[a-zA-Z0-9.-]+(?::[0-9]+)?/?(?:[a-zA-Z0-9._/-]*)?$') {
-    throw 'Provide REWIND_CLOUD_BASE_URL (or -CloudUrl) as the absolute HTTP base URL of the Rewind backend.'
+if (!$CloudUrl -or $CloudUrl -notmatch '^https://[a-zA-Z0-9.-]+(?::[0-9]+)?/?(?:[a-zA-Z0-9._/-]*)?$') {
+    throw 'Provide REWIND_CLOUD_BASE_URL (or -CloudUrl) as the absolute HTTPS base URL of the Rewind backend.'
 }
 $resolvedOss = Get-Command $OssUtil -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 if (!$resolvedOss) {
@@ -141,7 +141,7 @@ function Assert-PublicFile([string]$ObjectPath, [string]$ExpectedHash) {
     try {
         $response = $http.GetAsync($uri, [Net.Http.HttpCompletionOption]::ResponseHeadersRead, $timeout.Token).GetAwaiter().GetResult()
         if (!$response.IsSuccessStatusCode) {
-            throw "Anonymous HTTP GET returned $([int]$response.StatusCode) for $ObjectPath."
+            throw "Anonymous HTTPS GET returned $([int]$response.StatusCode) for $ObjectPath."
         }
         $stream = $response.Content.ReadAsStream()
         try {

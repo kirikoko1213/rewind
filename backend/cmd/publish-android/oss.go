@@ -25,10 +25,10 @@ type releaseBucket struct {
 func newReleaseBucket() (*releaseBucket, error) {
 	bucket := env("REWIND_ANDROID_OSS_BUCKET", "kr-rewind")
 	region := env("REWIND_ANDROID_OSS_REGION", "cn-beijing")
-	endpoint := env("REWIND_ANDROID_OSS_ENDPOINT", "http://oss-kr-rewind.kinokoko.online")
+	endpoint := env("REWIND_ANDROID_OSS_ENDPOINT", "https://oss-kr-rewind.kinokoko.online")
 	uri, err := url.Parse(endpoint)
-	if err != nil || !webURL(uri) || (uri.Path != "" && uri.Path != "/") {
-		return nil, errors.New("REWIND_ANDROID_OSS_ENDPOINT 必须是 OSS CNAME 的 HTTP 或 HTTPS 根地址")
+	if err != nil || !httpsURL(uri) || (uri.Path != "" && uri.Path != "/") {
+		return nil, errors.New("REWIND_ANDROID_OSS_ENDPOINT 必须是 OSS CNAME 的 HTTPS 根地址")
 	}
 	if !regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$`).MatchString(bucket) {
 		return nil, errors.New("REWIND_ANDROID_OSS_BUCKET 无效")
