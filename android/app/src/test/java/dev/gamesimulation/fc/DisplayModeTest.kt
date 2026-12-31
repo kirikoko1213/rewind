@@ -7,22 +7,6 @@ class DisplayModeTest {
     private val fourByThree = 4f / 3f
 
     @Test
-    fun adaptiveFillsWideScreenAndCropsTopAndBottom() {
-        val size = gameSurfaceSize(2400f, 1080f, fourByThree, DisplayMode.Adaptive)
-
-        assertEquals(2400f, size.width, 0.01f)
-        assertEquals(1800f, size.height, 0.01f)
-    }
-
-    @Test
-    fun adaptiveFillsTallScreenAndCropsSides() {
-        val size = gameSurfaceSize(1000f, 1000f, fourByThree, DisplayMode.Adaptive)
-
-        assertEquals(1333.33f, size.width, 0.01f)
-        assertEquals(1000f, size.height, 0.01f)
-    }
-
-    @Test
     fun stretchAlwaysUsesTheWholeViewport() {
         val size = gameSurfaceSize(2400f, 1080f, fourByThree, DisplayMode.Stretch)
 
@@ -42,19 +26,19 @@ class DisplayModeTest {
     }
 
     @Test
-    fun missingOrUnknownPreferenceFallsBackToAdaptive() {
-        assertEquals(DisplayMode.Adaptive, DisplayMode.fromStorage(null))
-        assertEquals(DisplayMode.Adaptive, DisplayMode.fromStorage("unknown"))
-        assertEquals(DisplayMode.Stretch, DisplayMode.fromStorage(DisplayMode.Stretch.name))
-        assertEquals(DisplayMode.Fit, DisplayMode.fromStorage(DisplayMode.Fit.name))
+    fun missingLegacyOrUnknownPreferenceFallsBackToFit() {
+        assertEquals(DisplayMode.Fit, DisplayMode.fromStorage(null))
+        assertEquals(DisplayMode.Fit, DisplayMode.fromStorage("unknown"))
+        assertEquals(DisplayMode.Fit, DisplayMode.fromStorage("Adaptive"))
+        DisplayMode.entries.forEach { assertEquals(it, DisplayMode.fromStorage(it.name)) }
     }
 
     @Test
     fun invalidAspectRatioFallsBackToFourByThree() {
-        val expected = gameSurfaceSize(2000f, 1000f, fourByThree, DisplayMode.Adaptive)
+        val expected = gameSurfaceSize(2000f, 1000f, fourByThree, DisplayMode.Fit)
 
-        assertEquals(expected, gameSurfaceSize(2000f, 1000f, 0f, DisplayMode.Adaptive))
-        assertEquals(expected, gameSurfaceSize(2000f, 1000f, Float.NaN, DisplayMode.Adaptive))
+        assertEquals(expected, gameSurfaceSize(2000f, 1000f, 0f, DisplayMode.Fit))
+        assertEquals(expected, gameSurfaceSize(2000f, 1000f, Float.NaN, DisplayMode.Fit))
     }
 
     @Test

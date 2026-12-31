@@ -1,7 +1,6 @@
 package dev.gamesimulation.fc
 
 import kotlin.math.floor
-import kotlin.math.max
 import kotlin.math.min
 
 internal const val DisplayModePreference = "display_mode"
@@ -24,13 +23,12 @@ internal enum class VideoFilter(override val label: String, override val descrip
 }
 
 internal enum class DisplayMode(override val label: String, override val description: String) : PictureOption {
-    Adaptive("自适应", "保持画面比例铺满屏幕，超出部分会被裁切"),
-    Stretch("拉伸", "把画面拉伸铺满屏幕，比例可能发生变化"),
     Fit("完整显示", "保持画面比例完整显示，可能留有黑边"),
+    Stretch("拉伸", "把画面拉伸铺满屏幕，比例可能发生变化"),
     IntegerScale("整数缩放", "按原始像素整倍放大，保留方形像素和黑边");
 
     companion object {
-        val Default = Adaptive
+        val Default = Fit
 
         fun fromStorage(value: String?): DisplayMode =
             entries.firstOrNull { it.name == value } ?: Default
@@ -56,10 +54,6 @@ internal fun gameSurfaceSize(
         DisplayMode.Fit -> {
             val fitWidth = min(width, height * aspect)
             GameSurfaceSize(fitWidth, fitWidth / aspect)
-        }
-        DisplayMode.Adaptive -> {
-            val coverWidth = max(width, height * aspect)
-            GameSurfaceSize(coverWidth, coverWidth / aspect)
         }
     }
 }
